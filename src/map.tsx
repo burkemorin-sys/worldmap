@@ -652,7 +652,8 @@ export default function WorldMap() {
 
   const setView = (v: View) => { viewRef.current = v; setViewState(v); };
 
-  const landColors = useMemo(() => ROWS.map((r) => SHADE_PALETTE[dark ? "dark" : "light"][r.cont][r.c8 % 6]), [dark]);
+  // Russia is coloured from the Asia family (most of its landmass is in Asia); its continent and tap behaviour are unchanged.
+  const landColors = useMemo(() => ROWS.map((r, i) => i === RUSSIA ? SHADE_PALETTE[dark ? "dark" : "light"][1][5] : SHADE_PALETTE[dark ? "dark" : "light"][r.cont][r.c8 % 6]), [dark]);
 
   // world fit
   const base = Math.min((size.w * 0.985) / MAP_W, (size.h * 0.92) / MAP_H);
