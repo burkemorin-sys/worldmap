@@ -628,6 +628,51 @@ function FlagPicture({ code, name, h, dark }: { code: string; name: string; h: n
   );
 }
 
+// ---------------------------------------------------------------------------
+// "Find the country" quiz
+// ---------------------------------------------------------------------------
+const QUIZ_KEY = "worldmap.quiz.stats.v1";
+// Sovereign countries: the 193 UN members, the 2 observers (Vatican City, Palestine), Taiwan and Kosovo.
+const QUIZ_POOL: number[] = ROWS.filter((r) => !r.note || r.note === "UN observer state" || r.note === "Partially recognised state" || r.note === "Self-governed, claimed by China").map((r) => r.i);
+const QUIZ_CONTINENTS = [0, 1, 2, 3, 4, 5];
+const MISSED_MIN_COUNTRIES = 3;
+
+type CStat = { a: number; f: number; m: number };
+type QuizStats = { v: 1; c: Record<string, CStat>; answered: number; first: number; streak: number; best: number; cont: { a: number; f: number }[] };
+type QuizMode = { kind: "all" } | { kind: "cont"; c: number } | { kind: "missed" };
+type QuizState = {
+  mode: QuizMode; target: number; phase: "ask" | "correct" | "revealed"; tries: number;
+  used: number[]; asked: number; correct: number; streak: number;
+};
+type WrongFlash = { i: number; n: number; key: number };
+
+const emptyStats = (): QuizStats => ({ v: 1, c: {}, answered: 0, first: 0, streak: 0, best: 0, cont: [0, 1, 2, 3, 4, 5, 6].map(() => ({ a: 0, f: 0 })) });
+// Storage: localStorage in the app (kept across launches). If storage is unavailable, stats live in memory for this visit.
+let QUIZ_MEM: QuizStats | null = null;
+let QUIZ_PERSIST = true;
+function loadQuizStats(): QuizStats {
+  try {
+    const raw = window.localStorage.getItem(QUIZ_KEY);
+    if (!raw) return QUIZ_MEM ? QUIZ_MEM : emptyStats();
+    const s = JSON.parse(raw) as QuizStats;
+    const e = emptyStats();
+    return { ...e, ...s, c: s.c || {}, cont: Array.isArray(s.cont) && s.cont.length === 7 ? s.cont : e.cont };
+  } catch { QUIZ_PERSIST = false; return QUIZ_MEM ? QUIZ_MEM : emptyStats(); }
+}
+function saveQuizStats(s: QuizStats) {
+  QUIZ_MEM = s;
+  try { window.localStorage.setItem(QUIZ_KEY, JSON.stringify(s)); QUIZ_PERSIST = true; } catch { QUIZ_PERSIST = false; }
+}
+const missedCountries = (s: QuizStats) => QUIZ_POOL.filter((i) => { const c = s.c[ROWS[i].a3]; return !!c && c.m > 0; });
+const inQuizContinent = (i: number, c: number) => ROWS[i].cont === c || (i === RUSSIA && (c === 1 || c === 2));
+function quizPool(mode: QuizMode, s: QuizStats): number[] {
+  if (mode.kind === "cont") return QUIZ_POOL.filter((i) => inQuizContinent(i, mode.c));
+  if (mode.kind === "missed") return missedCountries(s);
+  return QUIZ_POOL.slice();
+}
+const modeLabel = (m: QuizMode) => m.kind === "all" ? "All countries" : m.kind === "missed" ? "Most missed" : CONTINENTS[m.c];
+const pct = (a: number, b: number) => (b > 0 ? Math.round((100 * a) / b) + "%" : "–");
+
 export default function WorldMap() {
   const theme = useGrokTheme();
   const dark = theme.kind === "dark";
@@ -649,6 +694,148 @@ export default function WorldMap() {
   const gesture = useRef({ moved: false, startX: 0, startY: 0, pinchDist: 0, pinchK: 1, lastTap: 0, lastX: 0, lastY: 0 });
   const anim = useRef<number | null>(null);
   const fittedOnce = useRef(false);
+
+  // ---- quiz ----
+  const [stats, setStatsState] = useState<QuizStats>(loadQuizStats);
+  const statsRef = useRef(stats);
+  const setStats = (s: QuizStats) => { statsRef.current = s; setStatsState(s); saveQuizStats(s); };
+  const [quiz, setQuizState] = useState<QuizState | null>(null);
+  const quizRef = useRef<QuizState | null>(null);
+  const setQuiz = (q: QuizState | null) => { quizRef.current = q; setQuizState(q); };
+  const [picker, setPicker] = useState<null | "modes" | "continents">(null);
+  const [showStats, setShowStats] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [wrongFlash, setWrongFlash] = useState<WrongFlash | null>(null);
+  const wrongTimer = useRef<number | null>(null);
+  const nextTimer = useRef<number | null>(null);
+  const flashKey = useRef(0);
+
+  const clearQuizTimers = () => {
+    if (wrongTimer.current !== null) { window.clearTimeout(wrongTimer.current); wrongTimer.current = null; }
+    if (nextTimer.current !== null) { window.clearTimeout(nextTimer.current); nextTimer.current = null; }
+  };
+
+  const goToContinent = (c: number) => {
+    setSelected(null); setHover(null);
+    setContinent(c); continentRef.current = c;
+    animateView(continentView(c), c === OCEANIA ? 1 : 0, 900);
+  };
+
+  // Zoom in on a country so even microstates are easy to see and tap.
+  const focusCountry = (i: number, prefer: number | null) => {
+    const r = ROWS[i];
+    let c = r.cont;
+    if (i === RUSSIA) c = prefer === 1 || prefer === 2 ? prefer : (continentRef.current === 2 ? 2 : 1);
+    const oce = c === OCEANIA;
+    const tiny = oce ? r.otiny : r.tiny;
+    const cx = oce ? (tiny ? r.ocx : r.olx) : (tiny ? r.cx : r.lx);
+    const cy = oce ? (tiny ? r.ocy : r.oly) : (tiny ? r.cy : r.ly);
+    const lr = Math.max(0.05, oce ? r.olr : r.lr);
+    setContinent(c); continentRef.current = c;
+    const cv = continentView(c);
+    let k: number;
+    if (tiny || lr < 3) k = Math.max(cv.k * 2.5, 7);
+    else k = Math.min(cv.k * 2.2, Math.max(cv.k, (0.2 * Math.min(size.w, size.h)) / (lr * base)));
+    k = Math.min(60, k);
+    const s = base * k;
+    animateView(clampView({ k, x: size.w / 2 - cx * s, y: size.h * 0.46 - cy * s }), oce ? 1 : 0, 900);
+  };
+
+  const startQuestion = (mode: QuizMode, prev: QuizState | null) => {
+    clearQuizTimers();
+    setWrongFlash(null);
+    const pool = quizPool(mode, statsRef.current);
+    if (!pool.length) return;
+    let used = prev ? prev.used.filter((u) => pool.includes(u)) : [];
+    let cand = pool.filter((i) => !used.includes(i));
+    if (!cand.length) { used = []; cand = pool.slice(); }
+    if (prev && cand.length > 1) cand = cand.filter((i) => i !== prev.target);
+    let target: number;
+    if (mode.kind === "missed") {
+      const w = cand.map((i) => { const c = statsRef.current.c[ROWS[i].a3]; return c && c.a > 0 ? Math.max(0.02, c.m / c.a) : 0.02; });
+      let t = Math.random() * w.reduce((a, b) => a + b, 0);
+      target = cand[cand.length - 1];
+      for (let j = 0; j < cand.length; j++) { t -= w[j]; if (t <= 0) { target = cand[j]; break; } }
+    } else target = cand[Math.floor(Math.random() * cand.length)];
+    const q: QuizState = { mode, target, phase: "ask", tries: 0, used: [...used, target], asked: prev ? prev.asked : 0, correct: prev ? prev.correct : 0, streak: prev ? prev.streak : statsRef.current.streak };
+    setQuiz(q);
+    setSelected(null); setHover(null);
+    // A reveal zooms in on the answer, so afterwards return to the mode's starting view; otherwise keep the user's view.
+    const revealed = !!prev && prev.phase === "revealed";
+    if (mode.kind === "cont") {
+      if (!prev || revealed || continentRef.current !== mode.c) goToContinent(mode.c);
+    } else if (!prev || revealed) {
+      if (continentRef.current !== null) goWorld();
+    }
+  };
+
+  const startQuiz = (mode: QuizMode) => {
+    setPicker(null); setShowStats(false);
+    setQuiz(null);
+    startQuestion(mode, null);
+  };
+
+  const nextQuestion = () => { const q = quizRef.current; if (q && q.phase !== "ask") startQuestion(q.mode, q); };
+
+  const recordResult = (target: number, firstTry: boolean, misses: number, mode: QuizMode) => {
+    const s0 = statsRef.current;
+    const s: QuizStats = { ...s0, c: { ...s0.c }, cont: s0.cont.map((x) => ({ ...x })) };
+    const key = ROWS[target].a3;
+    const c0 = s.c[key] || { a: 0, f: 0, m: 0 };
+    s.c[key] = { a: c0.a + 1, f: c0.f + (firstTry ? 1 : 0), m: c0.m + misses };
+    s.answered += 1;
+    if (firstTry) s.first += 1;
+    s.streak = firstTry ? s.streak + 1 : 0;
+    s.best = Math.max(s.best, s.streak);
+    const conts = target === RUSSIA ? (mode.kind === "cont" ? [mode.c] : [1, 2]) : [ROWS[target].cont];
+    for (const c of conts) { s.cont[c].a += 1; if (firstTry) s.cont[c].f += 1; }
+    setStats(s);
+    return s;
+  };
+
+  const finishCorrect = () => {
+    const q = quizRef.current;
+    if (!q || q.phase !== "ask") return;
+    const firstTry = q.tries === 0;
+    const s = recordResult(q.target, firstTry, q.tries, q.mode);
+    setQuiz({ ...q, phase: "correct", asked: q.asked + 1, correct: q.correct + (firstTry ? 1 : 0), streak: s.streak });
+    setSelected(q.target);
+    setWrongFlash(null);
+    if (nextTimer.current !== null) window.clearTimeout(nextTimer.current);
+    nextTimer.current = window.setTimeout(() => { nextTimer.current = null; nextQuestion(); }, 2800);
+  };
+
+  const revealAnswer = () => {
+    const q = quizRef.current;
+    if (!q || q.phase !== "ask") return;
+    const extra = q.tries === 0 ? 1 : 0; // skipping without a wrong tap still counts as a miss
+    const s = recordResult(q.target, false, q.tries + extra, q.mode);
+    setQuiz({ ...q, phase: "revealed", asked: q.asked + 1, streak: s.streak });
+    setSelected(q.target);
+    setWrongFlash(null);
+    focusCountry(q.target, q.mode.kind === "cont" ? q.mode.c : null);
+  };
+
+  const quizTap = (hit: number | null) => {
+    const q = quizRef.current;
+    if (!q || q.phase !== "ask" || hit === null) return;
+    if (hit === q.target) { finishCorrect(); return; }
+    const tries = q.tries + 1;
+    setQuiz({ ...q, tries });
+    flashKey.current += 1;
+    setWrongFlash({ i: hit, n: tries, key: flashKey.current });
+    if (wrongTimer.current !== null) window.clearTimeout(wrongTimer.current);
+    if (tries >= 3) { wrongTimer.current = window.setTimeout(() => { wrongTimer.current = null; setWrongFlash(null); revealAnswer(); }, 900); }
+    else wrongTimer.current = window.setTimeout(() => { wrongTimer.current = null; setWrongFlash(null); }, 1500);
+  };
+
+  const exitQuiz = () => {
+    clearQuizTimers();
+    setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null);
+    if (continentRef.current !== null) goWorld();
+  };
+
+  useEffect(() => () => clearQuizTimers(), []);
 
   const setView = (v: View) => { viewRef.current = v; setViewState(v); };
 
@@ -880,8 +1067,11 @@ export default function WorldMap() {
     }
     g.lastTap = now; g.lastX = p.x; g.lastY = p.y;
     const hit = hitCountry(e.clientX, e.clientY);
+    const q = quizRef.current;
     if (continentRef.current === null) {
       if (hit !== null) enterContinent(continentOfHit(hit, e.clientX, e.clientY));
+    } else if (q) {
+      quizTap(hit);
     } else {
       setSelected(hit);
     }
@@ -891,6 +1081,7 @@ export default function WorldMap() {
   const s = base * view.k;
   const sel = selected !== null ? ROWS[selected] : null;
 
+
   const btnStyle: CSSProperties = {
     width: 42, height: 42, borderRadius: 13, border: "1px solid " + P.btnEdge, background: P.btn, color: P.btnText,
     fontSize: 22, lineHeight: "38px", textAlign: "center", cursor: "pointer", padding: 0, fontFamily: theme.font.family,
@@ -899,6 +1090,234 @@ export default function WorldMap() {
 
   const sw = (w: number) => w / Math.sqrt(view.k);
   const inContinent = continent !== null;
+
+  const quizOn = quiz !== null;
+  const land = size.w >= size.h;
+  const safeTop = "env(safe-area-inset-top, 0px)";
+  const panelBg = dark ? "rgba(7,17,31,0.94)" : "rgba(255,255,255,0.96)";
+  const accent = dark ? "#4fd1c5" : "#0f8f86";
+  const good = dark ? "#5ee08a" : "#1c9a4b";
+  const bad = dark ? "#ff6b7a" : "#d7263d";
+  const overlayBtn = (bg: string, fg: string): CSSProperties => ({
+    border: "1px solid " + P.btnEdge, background: bg, color: fg, borderRadius: 12, padding: "0 14px", height: 40, fontSize: 15, fontWeight: 600,
+    cursor: "pointer", fontFamily: theme.font.family, touchAction: "manipulation", whiteSpace: "nowrap",
+  });
+  const pillBtn: CSSProperties = { ...btnStyle, width: "auto", padding: "0 14px", display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 600, pointerEvents: "auto" };
+  const missedList = missedCountries(stats);
+  const missedReady = missedList.length >= MISSED_MIN_COUNTRIES;
+  const stop = (e: ReactPointerEvent<HTMLElement>) => e.stopPropagation();
+
+  const quizHeader = quiz && (
+    <div data-quiz-phase={quiz.phase} data-quiz-target={ROWS[quiz.target].a3} data-quiz-mode={quiz.mode.kind === "cont" ? "cont" + quiz.mode.c : quiz.mode.kind}
+      style={{ position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none",
+        padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) 0 calc(env(safe-area-inset-left, 0px) + 12px)",
+        display: "flex", alignItems: "flex-start", gap: 8 }}>
+      {inContinent && (
+        <button aria-label="Back to world" className="wm-ctl" onClick={goWorld}
+          style={{ ...pillBtn, padding: "0 12px 0 9px", flex: "0 0 auto" }}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+          {land ? "World" : ""}
+        </button>
+      )}
+      <div style={{ flex: "1 1 auto", minWidth: 0, display: "flex", justifyContent: "center" }}>
+        <div key={"q" + quiz.target + quiz.asked} data-quiz-banner style={{
+          pointerEvents: "auto", maxWidth: "100%", display: "flex", flexDirection: "column", alignItems: "center",
+          padding: land ? "6px 18px 7px" : "6px 14px 7px", borderRadius: 16, background: P.pill, border: "1px solid " + P.pillEdge,
+          boxShadow: "0 8px 24px rgba(0,0,0,0.35)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", animation: "wmFadeIn 320ms ease both",
+        }}>
+          <div style={{ fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: accent, fontWeight: 700 }}>{modeLabel(quiz.mode) + " · Quiz"}</div>
+          <div style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
+            <span style={{ color: P.pillSub, fontWeight: 500 }}>Find: </span>{ROWS[quiz.target].name}
+          </div>
+          <div data-quiz-score style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>
+            {quiz.correct + " / " + quiz.asked + " first try"}<span style={{ margin: "0 6px", opacity: 0.5 }}>·</span>{(quiz.streak >= 2 ? "🔥 " : "") + "Streak " + quiz.streak}
+            {quiz.phase === "ask" && quiz.tries > 0 && <span style={{ color: bad }}>{"  ·  " + (3 - quiz.tries) + (3 - quiz.tries === 1 ? " try left" : " tries left")}</span>}
+          </div>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 6, flex: "0 0 auto" }}>
+        <button aria-label="Quiz stats" className="wm-ctl" onClick={() => { setShowStats(true); setConfirmReset(false); }} style={{ ...btnStyle, pointerEvents: "auto", fontSize: 18 }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M5 20V11M12 20V4M19 20v-6" /></svg>
+        </button>
+        <button aria-label="Exit quiz" className="wm-ctl" onClick={exitQuiz} style={{ ...btnStyle, pointerEvents: "auto", fontSize: 20 }}>✕</button>
+      </div>
+    </div>
+  );
+
+  const wrongPill = quiz && wrongFlash && quiz.phase !== "correct" && (
+    <div key={"w" + wrongFlash.key} data-quiz-wrong={ROWS[wrongFlash.i].a3} style={{
+      position: "absolute", left: "50%", top: "calc(" + safeTop + " + " + (land ? 92 : 104) + "px)", transform: "translateX(-50%)",
+      pointerEvents: "none", display: "flex", alignItems: "center", gap: 8, padding: "7px 14px", borderRadius: 14,
+      background: dark ? "rgba(70,12,24,0.92)" : "rgba(255,236,239,0.96)", color: dark ? "#ffd9de" : "#8c1226", border: "1px solid " + bad,
+      boxShadow: "0 8px 22px rgba(0,0,0,0.35)", animation: "wmFadeIn 220ms ease both", fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", maxWidth: "90%",
+    }}>
+      <span style={{ color: bad, fontWeight: 800 }}>✕</span>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{ROWS[wrongFlash.i].name}</span>
+      <span style={{ fontWeight: 500, opacity: 0.85, fontSize: 13 }}>{quiz.tries >= 3 ? "· revealing answer" : "· not it"}</span>
+    </div>
+  );
+
+  const skipBtn = quiz && quiz.phase === "ask" && (
+    <button aria-label="Skip and reveal answer" className="wm-ctl" onClick={revealAnswer} style={{
+      ...pillBtn, position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", height: 42,
+    }}>Skip</button>
+  );
+
+  const resultCard = quiz && quiz.phase !== "ask" && (() => {
+    const t = ROWS[quiz.target];
+    const ok = quiz.phase === "correct";
+    const firstTry = ok && quiz.tries === 0;
+    return (
+      <div key={"r" + quiz.target + quiz.asked} data-quiz-result={ok ? "correct" : "revealed"} style={{
+        position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 14px)", transform: "translateX(-50%)",
+        animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px 10px 10px",
+        maxWidth: Math.max(260, Math.min(size.w - 28, 520)), boxSizing: "border-box",
+        background: P.pill, color: P.pillText, border: "1.5px solid " + (ok ? good : accent), borderRadius: 18,
+        boxShadow: "0 12px 32px rgba(0,0,0,0.4)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+      }}>
+        <FlagPicture code={t.flag} name={t.name} h={land ? 52 : 46} dark={dark} />
+        <div style={{ minWidth: 0, textAlign: "left" }}>
+          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: ok ? good : accent, textTransform: "uppercase" }}>
+            {ok ? (firstTry ? "✓ Correct!" : "✓ Found it") : "Answer"}
+          </div>
+          <div style={{ fontSize: t.name.length > 22 ? 16 : 19, fontWeight: 650 as unknown as number, letterSpacing: -0.2, lineHeight: 1.18 }}>{t.name}</div>
+          {t.cap && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 2 }}>{"Capital: " + t.cap}</div>}
+          {ok && !firstTry && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>{quiz.tries + (quiz.tries === 1 ? " wrong try" : " wrong tries")}</div>}
+        </div>
+        <button aria-label="Next question" className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(ok ? good : accent, dark ? "#06121f" : "#ffffff"), height: 42, marginLeft: 4, flex: "0 0 auto" }}>Next ›</button>
+      </div>
+    );
+  })();
+
+  const modeCard = (title: string, sub: string, onClick: () => void, disabled: boolean, tint: string, id: string) => (
+    <button key={id} data-quiz-mode-btn={id} className="wm-ctl" onClick={disabled ? undefined : onClick} aria-disabled={disabled} style={{
+      display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: "11px 14px", borderRadius: 14, cursor: disabled ? "default" : "pointer",
+      border: "1px solid " + P.pillEdge, background: dark ? "rgba(255,255,255,0.05)" : "rgba(20,40,70,0.04)", color: P.pillText, opacity: disabled ? 0.55 : 1,
+      fontFamily: theme.font.family, touchAction: "manipulation",
+    }}>
+      <span style={{ width: 12, height: 12, borderRadius: 4, background: tint, flex: "0 0 auto", boxShadow: "0 0 10px " + tint }} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 16, fontWeight: 650 as unknown as number }}>{title}</span>
+        <span style={{ display: "block", fontSize: 12.5, color: P.pillSub, marginTop: 2 }}>{sub}</span>
+      </span>
+      {!disabled && <span style={{ color: P.pillSub, fontSize: 20 }}>›</span>}
+    </button>
+  );
+
+  const pickerPanel = picker && (
+    <div data-quiz-picker={picker} onPointerDown={stop} onPointerUp={stop} onClick={() => setPicker(null)} style={{
+      position: "absolute", inset: 0, zIndex: 5, background: "rgba(2,8,16,0.55)", display: "flex", alignItems: "center", justifyContent: "center",
+      padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 12px)",
+      animation: "wmFadeIn 200ms ease both",
+    }}>
+      <div onClick={(e) => e.stopPropagation()} style={{
+        width: "100%", maxWidth: 440, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: 16, borderRadius: 20,
+        background: panelBg, border: "1px solid " + P.pillEdge, boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText,
+      }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+          <div>
+            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: -0.3 }}>{picker === "modes" ? "Find the country" : "Choose a continent"}</div>
+            <div style={{ fontSize: 13, color: P.pillSub, marginTop: 2 }}>{picker === "modes" ? "A country is named. Find it on the map." : "You'll start zoomed into that continent."}</div>
+          </div>
+          <button aria-label="Close" className="wm-ctl" onClick={() => setPicker(null)} style={{ ...btnStyle, width: 36, height: 36, fontSize: 17 }}>✕</button>
+        </div>
+        {picker === "modes" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {modeCard("All countries", QUIZ_POOL.length + " sovereign countries, no territories", () => startQuiz({ kind: "all" }), false, dark ? "#4fd1c5" : "#0f8f86", "all")}
+            {modeCard("By continent", "Africa, Asia, Europe, the Americas, Oceania", () => setPicker("continents"), false, dark ? "#f2a63a" : "#d98a1c", "cont")}
+            {modeCard("Most missed", missedReady ? "Countries you miss most come up more often" : "Unlocks after you've missed " + MISSED_MIN_COUNTRIES + " different countries (" + missedList.length + " so far)", () => startQuiz({ kind: "missed" }), !missedReady, dark ? "#f0606c" : "#d7263d", "missed")}
+            <button data-quiz-open-stats className="wm-ctl" onClick={() => { setPicker(null); setShowStats(true); setConfirmReset(false); }} style={{ ...overlayBtn("transparent", P.pillText), marginTop: 4 }}>View stats</button>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {QUIZ_CONTINENTS.map((c) => {
+              const n = quizPool({ kind: "cont", c }, stats).length;
+              return (
+                <button key={c} data-quiz-cont={c} className="wm-ctl" onClick={() => startQuiz({ kind: "cont", c })} style={{
+                  display: "flex", alignItems: "center", gap: 10, padding: "12px 12px", borderRadius: 14, cursor: "pointer", textAlign: "left",
+                  border: "1px solid " + P.pillEdge, background: dark ? "rgba(255,255,255,0.05)" : "rgba(20,40,70,0.04)", color: P.pillText, fontFamily: theme.font.family,
+                }}>
+                  <span style={{ width: 14, height: 14, borderRadius: 5, background: P.cont[c], flex: "0 0 auto" }} />
+                  <span><span style={{ display: "block", fontSize: 15, fontWeight: 650 as unknown as number }}>{CONTINENTS[c]}</span><span style={{ display: "block", fontSize: 12, color: P.pillSub }}>{n + " countries"}</span></span>
+                </button>
+              );
+            })}
+            <button className="wm-ctl" onClick={() => setPicker("modes")} style={{ ...overlayBtn("transparent", P.pillText), gridColumn: "1 / -1" }}>‹ Back</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const statBox = (label: string, value: string) => (
+    <div style={{ flex: "1 1 0", minWidth: 70, padding: "8px 10px", borderRadius: 12, background: dark ? "rgba(255,255,255,0.05)" : "rgba(20,40,70,0.04)", border: "1px solid " + P.pillEdge }}>
+      <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: -0.3 }}>{value}</div>
+      <div style={{ fontSize: 11.5, color: P.pillSub, marginTop: 1 }}>{label}</div>
+    </div>
+  );
+
+  const statsPanel = showStats && (() => {
+    const top = missedList.map((i) => ({ i, c: stats.c[ROWS[i].a3] })).sort((a, b) => (b.c.m / Math.max(1, b.c.a)) - (a.c.m / Math.max(1, a.c.a)) || b.c.m - a.c.m).slice(0, 6);
+    return (
+      <div data-quiz-stats onPointerDown={stop} onPointerUp={stop} onClick={() => setShowStats(false)} style={{
+        position: "absolute", inset: 0, zIndex: 6, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center",
+        padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 12px)",
+        animation: "wmFadeIn 200ms ease both",
+      }}>
+        <div onClick={(e) => e.stopPropagation()} style={{
+          width: "100%", maxWidth: land ? 640 : 440, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: 16, borderRadius: 20,
+          background: panelBg, border: "1px solid " + P.pillEdge, boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText,
+        }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: -0.3 }}>Quiz stats</div>
+            <button aria-label="Close stats" className="wm-ctl" onClick={() => setShowStats(false)} style={{ ...btnStyle, width: 36, height: 36, fontSize: 17 }}>✕</button>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {statBox("Answered", String(stats.answered))}
+            {statBox("Accuracy", pct(stats.first, stats.answered))}
+            {statBox("Streak", String(stats.streak))}
+            {statBox("Best streak", String(stats.best))}
+          </div>
+          <div style={{ display: "flex", gap: 16, marginTop: 14, flexDirection: land ? "row" : "column" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: P.pillSub, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>By continent</div>
+              {QUIZ_CONTINENTS.map((c) => (
+                <div key={c} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, padding: "3px 0" }}>
+                  <span style={{ width: 10, height: 10, borderRadius: 3, background: P.cont[c], flex: "0 0 auto" }} />
+                  <span style={{ flex: 1 }}>{CONTINENTS[c]}</span>
+                  <span style={{ color: P.pillSub, fontSize: 13 }}>{stats.cont[c].a ? stats.cont[c].f + "/" + stats.cont[c].a : "–"}</span>
+                  <span style={{ width: 44, textAlign: "right", fontWeight: 600 }}>{pct(stats.cont[c].f, stats.cont[c].a)}</span>
+                </div>
+              ))}
+              <div style={{ fontSize: 11.5, color: P.pillSub, marginTop: 4 }}>Accuracy = found on the first try. Russia counts for both Europe and Asia.</div>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: P.pillSub, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>Most missed</div>
+              {top.length === 0 && <div style={{ fontSize: 14, color: P.pillSub }}>No misses yet.</div>}
+              {top.map(({ i, c }) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, padding: "3px 0" }}>
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROWS[i].name}</span>
+                  <span style={{ color: P.pillSub, fontSize: 13 }}>{c.m + (c.m === 1 ? " miss" : " misses") + " in " + c.a}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 14, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
+            {!QUIZ_PERSIST && <span style={{ fontSize: 12, color: P.pillSub, marginRight: "auto" }}>Stats are kept for this visit only here.</span>}
+            {confirmReset ? (
+              <>
+                <span style={{ fontSize: 14, marginRight: "auto" }}>Reset all quiz stats?</span>
+                <button className="wm-ctl" onClick={() => setConfirmReset(false)} style={overlayBtn("transparent", P.pillText)}>Cancel</button>
+                <button data-quiz-reset-confirm className="wm-ctl" onClick={() => { setStats(emptyStats()); setConfirmReset(false); }} style={overlayBtn(bad, "#ffffff")}>Reset</button>
+              </>
+            ) : (
+              <button data-quiz-reset className="wm-ctl" onClick={() => setConfirmReset(true)} style={overlayBtn("transparent", bad)}>Reset stats</button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  })();
 
   const renderLayer = (oce: boolean, opacity: number, ref: RefObject<SVGGElement | null>) => {
     if (opacity <= 0.001) return null;
@@ -925,13 +1344,15 @@ export default function WorldMap() {
             if (!d) return null;
             const isSel = selected === r.i;
             const isHover = hover === r.i && !isSel && inContinent;
+            const qz = quizRef.current;
+            const isWrong = !!qz && !!wrongFlash && wrongFlash.i === r.i && !isSel;
+            const pulse = isSel && !!qz && qz.phase !== "ask" ? (qz.phase === "correct" ? "wmQuizPulse 700ms ease-in-out 3" : "wmQuizPulse 1100ms ease-in-out infinite") : undefined;
             return (
-              <path key={r.i} data-c={r.i} d={d}
-                fill={isSel ? mix(landColors[r.i], "#ffffff", dark ? 0.55 : 0.35) : landColors[r.i]}
+              <path key={r.i} data-c={r.i} d={d} style={{ transition: "fill 220ms ease, fill-opacity 220ms ease", animation: pulse }}
+                fill={isWrong ? (dark ? "#ff4d6d" : "#e0243f") : isSel ? (qz ? (qz.phase === "revealed" ? mix(landColors[r.i], dark ? "#7ff5e6" : "#0fa394", 0.6) : mix(landColors[r.i], dark ? "#7dffab" : "#22c55e", 0.6)) : mix(landColors[r.i], "#ffffff", dark ? 0.55 : 0.35)) : landColors[r.i]}
                 fillOpacity={selected !== null && !isSel ? 0.72 : 1}
-                stroke={isSel || isHover ? P.selStroke : P.border}
-                strokeWidth={sw(isSel ? 2.2 : isHover ? 1.4 : 0.6) * MAP_Q}
-                style={{ transition: "fill 220ms ease, fill-opacity 220ms ease" }} />
+                stroke={isWrong ? "#ffffff" : isSel || isHover ? P.selStroke : P.border}
+                strokeWidth={sw(isSel ? 2.2 : isWrong ? 1.6 : isHover ? 1.4 : 0.6) * MAP_Q} />
             );
           })}
         </g>
@@ -939,12 +1360,15 @@ export default function WorldMap() {
           const tiny = oce ? r.otiny : r.tiny;
           if (!tiny) return null;
           const isSel = selected === r.i;
+          const qz = quizRef.current;
+          const isWrong = !!qz && !!wrongFlash && wrongFlash.i === r.i && !isSel;
+          const pulse = isSel && !!qz && qz.phase !== "ask" ? (qz.phase === "correct" ? "wmQuizPulse 700ms ease-in-out 3" : "wmQuizPulse 1100ms ease-in-out infinite") : undefined;
           const rr = Math.max(2.2, 3.2 / Math.pow(view.k, 0.45)) * 1;
           const cx = (oce ? r.ocx : r.cx) * 1, cy = (oce ? r.ocy : r.cy) * 1;
           return (
             <g key={"t" + r.i}>
-              <circle cx={cx} cy={cy} r={rr * 2} fill={landColors[r.i]} fillOpacity={0.25} pointerEvents="none" />
-              <circle data-c={r.i} cx={cx} cy={cy} r={rr} fill={isSel ? "#ffffff" : landColors[r.i]} stroke={isSel ? P.selStroke : P.border} strokeWidth={sw(0.8) * 1} />
+              <circle cx={cx} cy={cy} r={rr * 2} fill={landColors[r.i]} fillOpacity={0.25} pointerEvents="none" style={pulse ? { animation: pulse, transformBox: "fill-box", transformOrigin: "center" } : undefined} />
+              <circle data-c={r.i} cx={cx} cy={cy} r={rr} fill={isWrong ? (dark ? "#ff4d6d" : "#e0243f") : isSel ? (qz ? (qz.phase === "revealed" ? (dark ? "#7ff5e6" : "#0fa394") : (dark ? "#7dffab" : "#22c55e")) : "#ffffff") : landColors[r.i]} stroke={isSel || isWrong ? P.selStroke : P.border} strokeWidth={sw(isSel || isWrong ? 1.4 : 0.8)} style={pulse ? { animation: pulse } : undefined} />
             </g>
           );
         })}
@@ -959,7 +1383,8 @@ export default function WorldMap() {
         "@keyframes wmLabelInBelow { 0% { opacity: 0; transform: translate(-50%, 0) scale(0.86); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
         "@keyframes wmCardIn { 0% { opacity: 0; transform: translate(-50%, 14px) scale(0.94); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
         "@keyframes wmFadeIn { 0% { opacity: 0; transform: translateY(-4px); } 100% { opacity: 1; transform: translateY(0); } }" +
-        ".wm-ctl { -webkit-tap-highlight-color: transparent; }"
+        ".wm-ctl { -webkit-tap-highlight-color: transparent; }" +
+        "@keyframes wmQuizPulse { 0%, 100% { filter: none; } 50% { filter: brightness(1.7) drop-shadow(0 0 6px rgba(255,255,255,0.9)); } }"
       }</style>
       <div
         ref={wrapRef}
@@ -998,7 +1423,7 @@ export default function WorldMap() {
           <rect width={size.w} height={size.h} fill="url(#wmVignette)" pointerEvents="none" />
         </svg>
 
-        {sel && inContinent && (
+        {sel && inContinent && !quiz && (
           <div key={"card" + selected} data-card={sel.a3} style={{
             position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
             transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "none",
@@ -1018,7 +1443,7 @@ export default function WorldMap() {
         )}
       </div>
 
-      <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "calc(env(safe-area-inset-top, 0px) + 14px) calc(env(safe-area-inset-right, 0px) + 16px) 0 calc(env(safe-area-inset-left, 0px) + 16px)", pointerEvents: "none", display: "flex", alignItems: "flex-start", gap: 12 }}>
+      {!quiz && <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "calc(env(safe-area-inset-top, 0px) + 14px) calc(env(safe-area-inset-right, 0px) + 16px) 0 calc(env(safe-area-inset-left, 0px) + 16px)", pointerEvents: "none", display: "flex", alignItems: "flex-start", gap: 12 }}>
         {inContinent && (
           <button
             aria-label="Back to world"
@@ -1034,12 +1459,29 @@ export default function WorldMap() {
           <div style={{ fontSize: 24, fontWeight: 650 as unknown as number, letterSpacing: -0.4, textShadow: P.shadow }}>{inContinent ? CONTINENTS[continent as number] : "World Map"}</div>
           <div style={{ fontSize: 13, color: P.sub, marginTop: 3, textShadow: P.shadow }}>{inContinent ? "Tap a country to see its name" : "Tap a continent to explore it"}</div>
         </div>
-      </div>
+      </div>}
+      {quizHeader}
+      {wrongPill}
 
       <div style={{ position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", flexDirection: "column", gap: 8 }}>
         <button aria-label="Zoom in" className="wm-ctl" style={btnStyle} onClick={() => zoomAt(1.8, size.w / 2, size.h / 2, true)}>+</button>
         <button aria-label="Zoom out" className="wm-ctl" style={btnStyle} onClick={() => zoomAt(1 / 1.8, size.w / 2, size.h / 2, true)}>−</button>
       </div>
+      {!quiz && !inContinent && (
+        <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", gap: 8 }}>
+          <button aria-label="Start quiz" data-quiz-open className="wm-ctl" onClick={() => setPicker("modes")} style={{ ...pillBtn, height: 42, background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
+            Quiz
+          </button>
+          <button aria-label="Quiz stats" data-quiz-stats-open className="wm-ctl" onClick={() => { setShowStats(true); setConfirmReset(false); }} style={{ ...btnStyle }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M5 20V11M12 20V4M19 20v-6" /></svg>
+          </button>
+        </div>
+      )}
+      {skipBtn}
+      {resultCard}
+      {pickerPanel}
+      {statsPanel}
     </div>
   );
 }
