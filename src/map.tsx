@@ -545,6 +545,13 @@ const FRAMES: number[][] = [
 const OCEANIA = 5;
 const RUSSIA = ROWS.findIndex((r) => r.name === "Russia");
 const URAL_X = 1285;
+// Tiny-place marker offsets (screen px at the reference view): row, anchorX, anchorY, dotDx, dotDy, edgeDx, edgeDy, localExtent, hasShape
+const TINY_MARK_STD: number[][] = "6,1176.63,294,-9.5,9.5,-0.3,0.3,1.25,1;37,654.88,403.63,-22.5,-26.5,-0.5,-0.6,0.75,1;38,655,403.88,-26.5,-17.5,-0.5,-0.4,0.5,1;57,1029.75,199.88,-7.2,-12.5,-0.7,-1.3,4.75,1;94,1047.25,216.38,-4.5,16.8,-0.1,0.4,1.25,1;111,1062.5,236.75,-3.4,12.7,0,0.2,0.5,1;119,1635.75,490.88,-14.8,0,-1.8,0,7.5,1;120,1037.25,238.13,0,17.1,0,0.1,0.5,1;128,1008,245.75,6.7,11.6,0.2,0.3,2,1;151,972.13,286.88,-12.6,3.4,-0.1,0,0.25,1;164,1619.13,375.75,13.8,0,0.8,0,2.75,1;165,1063.3,249.8,0,0,0,0,0,0;167,1403.25,291.75,14.7,0,1.6,0,5.5,1;168,1172.25,296.63,-13.4,0,-0.4,0,1.5,1;178,619.63,441.38,-24.9,6,-1.1,0.3,2.25,1;179,614,439.5,-25.4,16.3,-0.8,0.5,1.5,1;180,578.63,360.5,15.9,0,2.9,0,11.25,1;181,610.38,379.63,14.9,0,1.9,0,7.25,1;184,721,217.63,13.2,3.5,0.6,0.2,2.5,1;186,307,677,13.2,0,0.1,0,0.5,1;187,182.25,633.75,13.9,0,0.9,0,5,1;189,1307.75,550,14.5,0,1.5,0,3.75,1;190,125.88,508,13.7,0,0.7,0,2.25,1;191,1949,474.25,15.4,0,2.4,0,5,1;192,660.5,452.88,11.6,30.5,0.8,2.1,6,1;193,659.5,442,30,-4,1.4,-0.2,3.25,1;194,662.75,434.75,18.1,23,1.1,1.4,4.25,1;195,671.88,435.13,16.5,13.6,0.8,0.7,1.75,1;196,664.25,430.5,25,7.2,1.2,0.3,2.5,1;197,662.88,420.88,29.8,3.7,1.3,0.2,2.75,1;198,659,412.25,36,-0.3,0.8,0,1,1;199,661.38,410.13,38.5,-8.2,1.9,-0.4,4.75,1;200,656.38,408.63,-39.1,7.3,-1.1,0.2,2,1;201,645.63,405.88,-36.6,18.1,-1.7,0.8,4.5,1;202,656.25,404.75,-31.2,-8.8,-0.6,-0.2,0.5,1;204,655,402.63,-18.7,-35.1,-0.4,-0.8,1.5,1;205,646.75,401.5,-29.4,2.3,-1.4,0.1,3,1;207,556.38,395.63,-13.5,0,-0.5,0,1.75,1;208,658.13,311.5,13.4,0,0.4,0,1.25,1;209,1351.25,860.38,13.8,0,0.8,0,2.5,1;210,968.63,622.63,13.2,0,0.2,0,0.75,1;211,1313.63,650.25,13.8,0,0.8,0,3.5,1;212,1239.25,594.88,14.7,0,1.6,0,6.5,1;213,1036.75,518.5,-13.4,0,-0.4,0,2.5,1;214,870.25,422.63,14.7,0,1.6,0,7.75,1;215,1075.25,288.38,13.4,0,0.4,0,2.25,1;216,989.63,203.5,-13.4,0,-0.4,0,1.25,1;217,987.38,202,-26.2,0,-0.2,0,2.5,1;218,978.38,172.63,-9.4,-9.4,-0.2,-0.2,2.25,1;219,1090.63,136.75,0,14.2,0,1.2,7,1;220,968.88,125.75,14.9,0,1.9,0,6.25,1;221,1583.88,587.5,13.2,0,0.2,0,1,1;222,1401.38,567.25,13.2,0,0.2,0,1.25,1;223,1576.75,511.25,13.6,0,0.6,0,2,1;224,1895.75,707.25,13.2,0,0.1,0,0.5,1;225,131,656.63,13.2,0,0.1,0,0.5,1;226,46.88,656.25,14.4,0,1.4,0,3.25,1;227,29.38,605.38,13.1,0,0.1,0,0.75,1;228,50,607.63,16.8,0,3.8,0,8,1;229,1886.25,581.75,14.9,0,1.9,0,6.5,1;230,1992.25,574.75,13,0,0,0,4.25,1;231,1407.88,493,13.2,0,0.2,0,0.75,1;232,1927.38,523.38,13.1,0,0.1,0,0.25,1;233,1877.13,475.75,13.4,0,0.4,0,1.25,1;236,1917.13,617.38,16.7,0,3.7,0,7.75,1;237,72.25,642.63,13.3,0,0.3,0,1.25,1;238,60.63,612.13,-11.6,6.7,-0.3,0.2,1.25,1;239,1745.63,471.5,13.4,0,0.4,0,7.75,1;240,1797.63,433.5,13.5,0,0.5,0,2.5,1;241,1801,422.38,-13.4,0,-0.5,0,2.25,1;242,1271.75,352.25,-7,-12.1,-0.5,-0.8,4.75,1;243,396.2,453.8,0,0,0,0,0,0;244,1616.38,377.5,9.3,9.3,0.1,0.1,0.75,1;245,1681.7,600,0,0,0,0,0,0".split(";").map((l) => l.split(",").map(Number));
+const TINY_MARK_OCE: number[][] = "6,105,294,-9.6,9.6,-0.4,0.4,1.5,1;37,1502.88,403.63,10,-28.6,0.2,-0.7,0.75,1;38,1503,403.88,14.2,-19.8,0.4,-0.5,0.5,1;57,1785.38,199.88,-16.5,-9.5,-1.8,-1,5.25,1;94,1814.13,216.38,4.5,16.9,0.1,0.4,1.25,1;111,1842.5,236.75,12.7,3.4,0.2,0,0.5,1;119,498.13,490.88,-14.9,0,-1.9,0,7.5,1;120,1817.88,238.13,8.6,14.8,0.1,0.1,0.25,1;128,1793.13,245.75,6.7,11.6,0.2,0.4,1.75,1;151,1779.2,286.9,0,0,0,0,0,0;164,507.13,375.75,13.8,0,0.8,0,3.25,1;165,1850.8,249.8,0,0,0,0,0,0;167,333.5,291.75,14.5,0,1.5,0,5,1;168,98.88,296.63,-13.4,0,-0.4,0,1.25,1;178,1474.75,441.38,-13.4,-3.6,-0.9,-0.2,2.5,1;179,1469,439.5,13.3,0,0.3,0,1.5,1;180,1415.25,360.5,15.3,0,2.3,0,11.25,1;181,1452.13,379.63,15.3,0,2.3,0,7.5,1;184,1488.75,217.63,13.5,3.6,0.9,0.2,2.5,1;186,1144.13,677,13.1,0,0.1,0,0.5,1;187,1030.63,633.75,13.8,0,0.8,0,4.25,1;189,170,550,14.3,0,1.3,0,6.5,1;190,986.88,508,13.7,0,0.7,0,2.25,1;191,812.75,474.25,15.4,0,2.4,0,5,1;192,1517.38,452.88,-13.9,11.1,-1.6,1.3,5.25,1;193,1514.75,442,-16.9,8.2,-1.3,0.6,3.25,1;194,1516.88,434.75,-22.7,3.2,-1.8,0.2,4.25,1;195,1526,435.13,30.8,24.6,0.8,0.6,1.75,1;196,1517.63,430.5,31.4,18.3,1.1,0.6,2.5,1;197,1514.5,420.88,29,15.1,1.2,0.6,2.75,1;198,1509,412.25,28,11.3,0.7,0.3,1,1;199,1510.88,410.13,22.5,3.5,1.9,0.3,4.75,1;200,1505.38,408.63,21.5,-4.6,1.1,-0.2,2,1;201,1494.13,405.88,-13.5,11.1,-1.4,1.2,4.5,1;202,1504.38,404.75,17.7,-11.3,0.5,-0.3,0.5,1;204,1502.75,402.63,5.7,-37.1,0.1,-0.9,1.25,1;205,1494.25,401.5,-18.1,4.3,-1.3,0.3,2.75,1;207,1402.63,395.63,-13.5,0,-0.5,0,1.75,1;208,1476.25,311.5,13.3,0,0.3,0,1,1;209,371.88,860.38,14,0,1,0,3.25,1;210,1819.5,622.63,13.3,0,0.3,0,1,1;211,196.75,650.25,13.8,0,0.8,0,3.5,1;212,107.75,594.88,15.1,0,2.1,0,6.5,1;213,1897.88,518.5,-13.5,0,-0.5,0,2.5,1;214,1722.13,422.63,14.6,0,1.6,0,7.5,1;215,1883.13,288.38,13.5,0,0.5,0,2.75,1;216,1747.5,203.5,-12.9,3.5,-0.4,0.1,1.5,1;217,1744.38,202,-20.5,5.5,-0.2,0.1,2,1;218,1713.25,172.63,3.6,13.3,0.2,0.7,2.25,1;219,1794.5,136.75,-9.9,-9.9,-0.8,-0.7,6,1;220,1662.5,125.75,16.1,0,3.1,0,8.25,1;221,450.88,587.5,13.2,0,0.2,0,1,1;222,265.38,567.25,13.2,0,0.2,0,1.25,1;223,438,511.25,13.6,0,0.6,0,2,1;224,802.5,707.25,13.2,0,0.1,0,0.5,1;225,974,656.63,13.2,0,0.1,0,0.5,1;226,890.13,656.25,14,0,1,0,2.75,1;227,883.38,605.38,-13.1,0,-0.1,0,0.75,1;228,903.75,607.63,-11.9,6.9,-0.6,0.4,7.5,1;229,752.25,581.75,16.9,0,3.9,0,10.75,1;230,857.13,574.75,13.1,0,0.1,0,4.75,1;231,270,493,13.2,0,0.1,0,3.5,1;232,788.63,523.38,13.1,0,0.1,0,0.25,1;233,740.75,475.75,13.3,0,0.3,0,1,1;236,790.5,617.38,16.8,0,3.8,0,8.25,1;237,918.75,642.63,13.3,0,0.3,0,1.25,1;238,913.63,612.13,13.4,0,0.4,0,1.25,1;239,609.75,471.5,13.6,0,0.6,0,7.75,1;240,668.25,433.5,13.6,0,0.6,0,2.5,1;241,674.38,422.38,-13.7,0,-0.7,0,2.25,1;242,169.5,352.25,13.6,0,0.6,0,4.75,1;243,1253.13,453.88,13.1,0,0.1,0,0.25,1;244,503.63,377.5,9.2,9.2,0,0,0.75,1;245,550.9,600,0,0,0,0,0,0".split(";").map((l) => l.split(",").map(Number));
+const TINY_REF = 0.6; // px per map unit of the view the offsets were laid out for
+const tinyMarkIndex = (arr: number[][]) => { const m = new Map<number, number[]>(); for (const e of arr) m.set(e[0], e); return m; };
+const TINY_STD_MAP = tinyMarkIndex(TINY_MARK_STD);
+const TINY_OCE_MAP = tinyMarkIndex(TINY_MARK_OCE);
 
 type View = { k: number; x: number; y: number };
 
@@ -971,25 +978,29 @@ export default function WorldMap() {
     const hits: number[] = [];
     for (const el of stack) { const at = el.getAttribute("data-c"); if (at !== null && !hits.includes(+at)) { hits.push(+at); els.push(el); } }
     let direct = hits.length ? hits[0] : -1;
-    if (direct >= 0 && els[0].tagName.toLowerCase() === "circle") {
+    // A tap on a tiny place's offset dot or leader line: it wins only when the tap is on the dot itself, or when nothing
+    // else is under it. A tap that lands on another country's own shape goes to that country ("own shape wins"), unless the
+    // tiny place's own shape is under the tap too.
+    const markerTap = direct >= 0 && els[0].getAttribute("data-m") === "1";
+    if (markerTap) {
+      // The dot itself always selects its tiny place. The leader line's wider touch area gives way to a country shape under it.
+      const under = hits.slice(1).find((h) => h !== direct);
+      if (under !== undefined && els[0].tagName.toLowerCase() !== "circle") direct = under;
+    } else if (direct >= 0 && els[0].tagName.toLowerCase() === "circle") {
       const under = hits.find((h) => h !== direct && !(useOce ? ROWS[h].otiny : ROWS[h].tiny));
-      if (under !== undefined) {
-        const t = ROWS[direct];
-        const hasShape = !!(useOce ? t.od : t.d);
-        const ownShape = hasShape && stack.some((el) => el.tagName.toLowerCase() === "path" && +(el.getAttribute("data-c") as string) === direct);
-        if (hasShape && !ownShape) direct = under;
-        else if (!hasShape) {
-          const dpx = Math.hypot((useOce ? t.ocx : t.cx) - mx, (useOce ? t.ocy : t.cy) - my) * s;
-          if (dpx > 7) direct = under;
-        }
-      }
+      if (under !== undefined) direct = under;
     }
     if (direct >= 0) return direct;
     let best = -1, bestPx = 18;
     ROWS.forEach((c) => {
       const tiny = useOce ? c.otiny : c.tiny;
       if (!tiny) return;
-      const px = Math.hypot((useOce ? c.ocx : c.cx) - mx, (useOce ? c.ocy : c.cy) - my) * s;
+      let px = Math.hypot((useOce ? c.ocx : c.cx) - mx, (useOce ? c.ocy : c.cy) - my) * s;
+      const mk = (useOce ? TINY_OCE_MAP : TINY_STD_MAP).get(c.i);
+      if (mk && mk[8] === 1) {
+        const f = Math.max(0.7, Math.min(1.15, Math.sqrt(s / TINY_REF)));
+        px = Math.min(Math.hypot(mk[1] - mx, mk[2] - my) * s, Math.hypot(mk[1] + (mk[3] * f) / s - mx, mk[2] + (mk[4] * f) / s - my) * s);
+      }
       if (px < bestPx) { bestPx = px; best = c.i; }
     });
     return best >= 0 ? best : null;
@@ -1334,6 +1345,42 @@ export default function WorldMap() {
         <path d={bathy[1]} fill={bathyColors[1]} />
         <path d={bathy[2]} fill={bathyColors[2]} />
         <path d={grat} fill="none" stroke={P.grat} strokeWidth={sw(0.8)} />
+        {(() => { const layer = "under" as "under" | "over"; return (<>
+        {/* tiny-place markers: drawn BEFORE the country shapes so a real island shape is never covered by its dot */}
+        {ROWS.map((r) => {
+          const tiny = oce ? r.otiny : r.tiny;
+          if (!tiny) return null;
+          const mk = (oce ? TINY_OCE_MAP : TINY_STD_MAP).get(r.i);
+          if (layer === "under" ? !!(mk && mk[8] === 1) === false : !!(mk && mk[8] === 1)) return null;
+          const isSel = selected === r.i;
+          const qz = quizRef.current;
+          const isWrong = !!qz && !!wrongFlash && wrongFlash.i === r.i && !isSel;
+          const pulse = isSel && !!qz && qz.phase !== "ask" ? (qz.phase === "correct" ? "wmQuizPulse 700ms ease-in-out 3" : "wmQuizPulse 1100ms ease-in-out infinite") : undefined;
+          const rrPx = Math.max(2.2, 3.2 / Math.pow(view.k, 0.45)) * s; // dot radius in screen px
+          const rr = rrPx / s;
+          let ax = oce ? r.ocx : r.cx, ay = oce ? r.ocy : r.cy;
+          let dx = 0, dy = 0, ex = 0, ey = 0, ext = 0, hasShape = false;
+          if (mk) { ax = mk[1]; ay = mk[2]; dx = mk[3]; dy = mk[4]; ex = mk[5]; ey = mk[6]; ext = mk[7]; hasShape = mk[8] === 1; }
+          // Once the real shape is big enough on screen to see and tap, fade the dot and leader out.
+          const shapePx = ext * s;
+          const alpha = !hasShape ? 1 : shapePx <= 14 ? 1 : shapePx >= 18 ? 0 : (18 - shapePx) / 4;
+          if (alpha <= 0.01) return null;
+          // keep the on-screen offset roughly constant, a little shorter when zoomed far out
+          const f = Math.max(0.7, Math.min(1.15, Math.sqrt(s / TINY_REF)));
+          const cx = ax + (dx * f) / s, cy = ay + (dy * f) / s;
+          const lx = ax + (ex * f) / s, ly = ay + (ey * f) / s;
+          const dotFill = isWrong ? (dark ? "#ff4d6d" : "#e0243f") : isSel ? (qz ? (qz.phase === "revealed" ? (dark ? "#7ff5e6" : "#0fa394") : (dark ? "#7dffab" : "#22c55e")) : "#ffffff") : landColors[r.i];
+          const leader = hasShape && (dx !== 0 || dy !== 0);
+          return (
+            <g key={"t" + r.i} opacity={alpha} style={{ transition: "opacity 200ms ease" }} pointerEvents={alpha < 0.5 ? "none" : undefined}>
+              {leader && <line x1={lx} y1={ly} x2={cx} y2={cy} stroke={isSel || isWrong ? P.selStroke : dark ? "rgba(225,238,250,0.55)" : "rgba(20,40,70,0.5)"} strokeWidth={sw(isSel || isWrong ? 1.2 : 0.8)} pointerEvents="none" />}
+              {leader && <line data-c={r.i} data-m="1" x1={ax} y1={ay} x2={cx} y2={cy} stroke="rgba(0,0,0,0)" strokeWidth={6 / s} pointerEvents="stroke" />}
+              <circle cx={cx} cy={cy} r={rr * 2} fill={landColors[r.i]} fillOpacity={0.25} pointerEvents="none" style={pulse ? { animation: pulse, transformBox: "fill-box", transformOrigin: "center" } : undefined} />
+              <circle data-c={r.i} data-m="1" cx={cx} cy={cy} r={rr} fill={dotFill} stroke={isSel || isWrong ? P.selStroke : P.border} strokeWidth={sw(isSel || isWrong ? 1.4 : 0.8)} style={pulse ? { animation: pulse } : undefined} />
+            </g>
+          );
+        })}
+      </>); })()}
         {/* coastline glow */}
         <g transform={"scale(" + 1 / MAP_Q + ")"} fill="none" stroke={P.coastGlow} strokeWidth={sw(3.2) * MAP_Q} strokeLinejoin="round" opacity={0.9} pointerEvents="none">
           {ROWS.map((r) => { const d = oce ? r.od : r.d; return d ? <path key={"g" + r.i} d={d} /> : null; })}
@@ -1356,22 +1403,43 @@ export default function WorldMap() {
             );
           })}
         </g>
+        {(() => { const layer = "over" as "under" | "over"; return (<>
+        {/* tiny-place markers: drawn BEFORE the country shapes so a real island shape is never covered by its dot */}
         {ROWS.map((r) => {
           const tiny = oce ? r.otiny : r.tiny;
           if (!tiny) return null;
+          const mk = (oce ? TINY_OCE_MAP : TINY_STD_MAP).get(r.i);
+          if (layer === "under" ? !!(mk && mk[8] === 1) === false : !!(mk && mk[8] === 1)) return null;
           const isSel = selected === r.i;
           const qz = quizRef.current;
           const isWrong = !!qz && !!wrongFlash && wrongFlash.i === r.i && !isSel;
           const pulse = isSel && !!qz && qz.phase !== "ask" ? (qz.phase === "correct" ? "wmQuizPulse 700ms ease-in-out 3" : "wmQuizPulse 1100ms ease-in-out infinite") : undefined;
-          const rr = Math.max(2.2, 3.2 / Math.pow(view.k, 0.45)) * 1;
-          const cx = (oce ? r.ocx : r.cx) * 1, cy = (oce ? r.ocy : r.cy) * 1;
+          const rrPx = Math.max(2.2, 3.2 / Math.pow(view.k, 0.45)) * s; // dot radius in screen px
+          const rr = rrPx / s;
+          let ax = oce ? r.ocx : r.cx, ay = oce ? r.ocy : r.cy;
+          let dx = 0, dy = 0, ex = 0, ey = 0, ext = 0, hasShape = false;
+          if (mk) { ax = mk[1]; ay = mk[2]; dx = mk[3]; dy = mk[4]; ex = mk[5]; ey = mk[6]; ext = mk[7]; hasShape = mk[8] === 1; }
+          // Once the real shape is big enough on screen to see and tap, fade the dot and leader out.
+          const shapePx = ext * s;
+          const alpha = !hasShape ? 1 : shapePx <= 14 ? 1 : shapePx >= 18 ? 0 : (18 - shapePx) / 4;
+          if (alpha <= 0.01) return null;
+          // keep the on-screen offset roughly constant, a little shorter when zoomed far out
+          const f = Math.max(0.7, Math.min(1.15, Math.sqrt(s / TINY_REF)));
+          const cx = ax + (dx * f) / s, cy = ay + (dy * f) / s;
+          const lx = ax + (ex * f) / s, ly = ay + (ey * f) / s;
+          const dotFill = isWrong ? (dark ? "#ff4d6d" : "#e0243f") : isSel ? (qz ? (qz.phase === "revealed" ? (dark ? "#7ff5e6" : "#0fa394") : (dark ? "#7dffab" : "#22c55e")) : "#ffffff") : landColors[r.i];
+          const leader = hasShape && (dx !== 0 || dy !== 0);
           return (
-            <g key={"t" + r.i}>
+            <g key={"t" + r.i} opacity={alpha} style={{ transition: "opacity 200ms ease" }} pointerEvents={alpha < 0.5 ? "none" : undefined}>
+              {leader && <line x1={lx} y1={ly} x2={cx} y2={cy} stroke={isSel || isWrong ? P.selStroke : dark ? "rgba(225,238,250,0.55)" : "rgba(20,40,70,0.5)"} strokeWidth={sw(isSel || isWrong ? 1.2 : 0.8)} pointerEvents="none" />}
+              {leader && <line data-c={r.i} data-m="1" x1={ax} y1={ay} x2={cx} y2={cy} stroke="rgba(0,0,0,0)" strokeWidth={6 / s} pointerEvents="stroke" />}
               <circle cx={cx} cy={cy} r={rr * 2} fill={landColors[r.i]} fillOpacity={0.25} pointerEvents="none" style={pulse ? { animation: pulse, transformBox: "fill-box", transformOrigin: "center" } : undefined} />
-              <circle data-c={r.i} cx={cx} cy={cy} r={rr} fill={isWrong ? (dark ? "#ff4d6d" : "#e0243f") : isSel ? (qz ? (qz.phase === "revealed" ? (dark ? "#7ff5e6" : "#0fa394") : (dark ? "#7dffab" : "#22c55e")) : "#ffffff") : landColors[r.i]} stroke={isSel || isWrong ? P.selStroke : P.border} strokeWidth={sw(isSel || isWrong ? 1.4 : 0.8)} style={pulse ? { animation: pulse } : undefined} />
+              <circle data-c={r.i} data-m="1" cx={cx} cy={cy} r={rr} fill={dotFill} stroke={isSel || isWrong ? P.selStroke : P.border} strokeWidth={sw(isSel || isWrong ? 1.4 : 0.8)} style={pulse ? { animation: pulse } : undefined} />
             </g>
           );
         })}
+      </>); })()}
+
       </g>
     );
   };
