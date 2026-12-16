@@ -1,0 +1,50 @@
+const { chromium } = require("playwright-core");
+const fs = require("fs");
+const BASE = process.argv[2];
+const TAG = process.argv[3] || "local";
+(async () => {
+  const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+  const D = JSON.parse(fs.readFileSync("/workspace/worldmap/v2_rows.json", "utf8"));
+  for (const [W, H] of [[390, 844], [844, 390]]) {
+    const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: "dark" });
+    const page = await ctx.newPage();
+    const errs = [], failed = [], ext = [];
+    page.on("pageerror", (e) => errs.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error") errs.push(m.text().slice(0, 200)); });
+    page.on("requestfailed", (q) => failed.push(q.url()));
+    page.on("request", (q) => { if (!q.url().startsWith(BASE) && !q.url().startsWith("data:")) ext.push(q.url()); });
+    const resp = await page.goto(BASE, { waitUntil: "load" });
+    await page.waitForTimeout(2500);
+    const sw = await page.evaluate(async () => { if (!("serviceWorker" in navigator)) return "unsupported"; const r = await navigator.serviceWorker.getRegistration(); if (!r) return "none"; await navigator.serviceWorker.ready; const keys = await caches.keys(); return (r.active ? "active" : r.installing ? "installing" : "registered") + " caches=" + keys.join(","); });
+    const man = await page.evaluate(async () => { const l = document.querySelector('link[rel=manifest]'); const r = await fetch(l.href); const j = await r.json(); const icons = []; for (const ic of j.icons) { const ir = await fetch(new URL(ic.src, l.href)); icons.push(ic.sizes + ":" + ir.status + ":" + (ir.headers.get("content-type") || "")); } const a = await fetch(new URL("icons/apple-touch-icon.png", location.href)); return { status: r.status, display: j.display, theme: j.theme_color, icons, apple: a.status }; });
+    const meta = await page.evaluate(() => ({ capable: document.querySelector('meta[name=apple-mobile-web-app-capable]')?.content, bar: document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]')?.content, title: document.querySelector('meta[name=apple-mobile-web-app-title]')?.content, vp: document.querySelector('meta[name=viewport]')?.content, paths: document.querySelectorAll("svg path[data-c]").length, scroll: document.documentElement.scrollHeight + "x" + document.documentElement.scrollWidth }));
+    console.log(W + "x" + H, "status", resp.status(), "sw", sw);
+    console.log("  manifest", JSON.stringify(man));
+    console.log("  meta", JSON.stringify(meta));
+    await page.screenshot({ path: `/workspace/worldmap/${TAG}_${W}x${H}_world.png` });
+    const text = async () => (await page.evaluate(() => document.body.innerText)).replace(/\n/g, " / ");
+    const toScreen = async (x, y, oce) => page.evaluate(([x, y, oce]) => { const gs = [...document.querySelectorAll("svg > g")].filter((g) => g.getAttribute("transform")); let g = gs[0]; if (oce) { const o = gs.find((gg) => parseFloat(gg.getAttribute("opacity") || "1") > 0.5 && gg !== gs[0]); if (o) g = o; } const m = g.getScreenCTM(); return { x: x * m.a + m.e, y: y * m.a + m.f }; }, [x, y, oce]);
+    const tf = async () => page.evaluate(() => [...document.querySelectorAll("svg > g")].find((g) => g.getAttribute("transform")).getAttribute("transform"));
+    const before = await tf();
+    const fr = D.rows.find((r) => r.name === (W > H ? "France" : "Brazil"));
+    let p = await toScreen(fr.lx, fr.ly, false);
+    await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(1500);
+    console.log("  tap", fr.name, "->", await text(), "| transform", before, "=>", await tf());
+    await page.screenshot({ path: `/workspace/worldmap/${TAG}_${W}x${H}_continent.png` });
+    const c2 = D.rows.find((r) => r.name === (W > H ? "Spain" : "Peru"));
+    p = await toScreen(c2.lx, c2.ly, false);
+    await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(700);
+    console.log("  tap", c2.name, "->", await text());
+    await page.screenshot({ path: `/workspace/worldmap/${TAG}_${W}x${H}_country.png` });
+    await page.click('button[aria-label="Back to world"]'); await page.waitForTimeout(1500);
+    console.log("  World button ->", await text(), "|", await tf());
+    // offline check
+    await ctx.setOffline(true);
+    const off = await page.reload({ waitUntil: "load" }).then(() => page.evaluate(() => document.querySelectorAll("svg path[data-c]").length)).catch((e) => "fail " + e.message.slice(0, 80));
+    console.log("  offline reload country paths:", off);
+    await ctx.setOffline(false);
+    console.log("  errors", JSON.stringify(errs), "failed", JSON.stringify(failed), "external", JSON.stringify(ext));
+    await ctx.close();
+  }
+  await browser.close();
+})();
