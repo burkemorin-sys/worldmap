@@ -1,5 +1,5 @@
 /* World Map service worker: precaches the app for offline use. The cache name changes on each build. */
-const CACHE = 'worldmap-b8dc6c961b';
+const CACHE = 'worldmap-a9024deac0';
 const ASSETS = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
