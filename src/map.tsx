@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v10)
+// Countries of the World — 3D Interactive Globe (v11, raised-relief terrain)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -797,6 +797,191 @@ const GLOBE_DATA = `
 `;
 // === GLOBE DATA END ===
 
+
+
+// ---------------------------------------------------------------------------
+// Raised-relief terrain (v11)
+// Source: Natural Earth 1:50m "Shaded Relief" (SR_50M, grayscale hillshade derived from
+// downsampled SRTM Plus) + Natural Earth "Gray Earth with Shaded Relief" (GRAY_50M_SR) for
+// hypsometric elevation tone; land mask rasterised from Natural Earth 1:10m countries.
+// Channels: R = NW-lit slope highlights, G = SE-facing slope shadows, B = elevation tone, A = land.
+// The equirectangular texture is projected onto the orthographic sphere per pixel on the GPU
+// (WebGL), so it rotates exactly with the countries at every angle, including poles & antimeridian.
+// ---------------------------------------------------------------------------
+const RELIEF_SRC: string = "relief.webp";
+
+type ReliefGL = {
+  canvas: HTMLCanvasElement;
+  gl: WebGLRenderingContext;
+  prog: WebGLProgram;
+  u: Record<string, WebGLUniformLocation | null>;
+  tex: WebGLTexture | null;
+  ready: boolean;
+  failed: boolean;
+};
+
+const RELIEF_VS = "attribute vec2 aPos; void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }";
+const RELIEF_FS = [
+  "precision highp float;",
+  "uniform sampler2D uTex;",
+  "uniform vec2 uOrigin;",   // CSS px origin of this GL canvas within the main canvas
+  "uniform float uDpr;",
+  "uniform float uGlH;",     // GL canvas height in device px
+  "uniform vec2 uCenter;",
+  "uniform float uR;",
+  "uniform mat3 uInv;",      // view -> world
+  "uniform float uDark;",
+  "uniform float uZoom;",
+  "void main(){",
+  "  float sx = uOrigin.x + gl_FragCoord.x / uDpr;",
+  "  float sy = uOrigin.y + (uGlH - gl_FragCoord.y) / uDpr;",
+  "  float x = (sx - uCenter.x) / uR;",
+  "  float y = -(sy - uCenter.y) / uR;",
+  "  float rr = x * x + y * y;",
+  "  if (rr > 1.0) { gl_FragColor = vec4(0.0); return; }",
+  "  float z = sqrt(max(0.0, 1.0 - rr));",
+  "  vec3 w = uInv * vec3(x, y, z);",
+  "  float lon = atan(w.x, w.z);",
+  "  float lat = asin(clamp(w.y, -1.0, 1.0));",
+  "  vec2 uv = vec2(fract(lon / 6.28318530718 + 0.5), clamp(0.5 - lat / 3.14159265359, 0.0002, 0.9998));",
+  "  vec4 t = texture2D(uTex, uv);",
+  "  float land = t.a;",
+  "  if (land < 0.004) { gl_FragColor = vec4(0.0); return; }",
+  "  float hi = pow(t.r, 1.05);",
+  "  float sh = pow(t.g, 0.95);",
+  "  float el = smoothstep(0.30, 0.95, t.b);",
+  // fine tactile grain locked to geography (two scales), only on land
+  "  vec2 gp = uv * vec2(4096.0, 2048.0);",
+  "  float g1 = fract(sin(dot(floor(gp * 1.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;",
+  "  float g2 = fract(sin(dot(floor(gp * 0.37 + 17.0), vec2(39.346, 11.135))) * 24634.6345) - 0.5;",
+  "  float grain = g1 * 0.65 + g2 * 0.35;",
+  "  float grainAmt = clamp(uZoom * 0.55, 0.35, 1.0);",
+  "  float hiA, shA, elA, grA;",
+  "  vec3 hiC, shC, elC;",
+  "  if (uDark > 0.5) {",
+  "    hiA = hi * 0.62; shA = sh * 0.70; elA = el * 0.05;",
+  "    hiC = vec3(1.0, 0.965, 0.86); shC = vec3(0.035, 0.03, 0.09); elC = vec3(1.0, 0.93, 0.78);",
+  "    grA = 0.022 * grainAmt;",
+  "  } else {",
+  "    hiA = hi * 0.62; shA = sh * 0.56; elA = el * 0.05;",
+  "    hiC = vec3(1.0, 0.985, 0.93); shC = vec3(0.16, 0.11, 0.20); elC = vec3(1.0, 0.95, 0.82);",
+  "    grA = 0.02 * grainAmt;",
+  "  }",
+  // composite layers (straight alpha) in order: elevation tint, shadow, highlight, grain
+  "  vec3 col = elC; float a = elA;",
+  "  col = shC * shA + col * a * (1.0 - shA); a = shA + a * (1.0 - shA);",
+  "  col = hiC * hiA + col * a * (1.0 - hiA); a = hiA + a * (1.0 - hiA);",
+  "  float ga = abs(grain) * 2.0 * grA;",
+  "  vec3 gc = grain > 0.0 ? vec3(1.0) : vec3(0.05, 0.04, 0.08);",
+  "  col = gc * ga + col * a * (1.0 - ga); a = ga + a * (1.0 - ga);",
+  "  a *= land;",
+  "  gl_FragColor = vec4(col, a);",  // premultiplied
+  "}",
+].join("\n");
+
+let RELIEF: ReliefGL | null = null;
+let RELIEF_ON_READY: (() => void) | null = null;
+
+function reliefInit(): ReliefGL | null {
+  if (RELIEF) return RELIEF.failed ? null : RELIEF;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = (canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true })
+      || canvas.getContext("experimental-webgl", { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })) as WebGLRenderingContext | null;
+    if (!gl) { RELIEF = { canvas, gl: null as unknown as WebGLRenderingContext, prog: null as unknown as WebGLProgram, u: {}, tex: null, ready: false, failed: true }; return null; }
+    const compile = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || "shader");
+      return s;
+    };
+    const prog = gl.createProgram()!;
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, RELIEF_VS));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, RELIEF_FS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link");
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const u: Record<string, WebGLUniformLocation | null> = {};
+    for (const n of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom"]) u[n] = gl.getUniformLocation(prog, n);
+    const st: ReliefGL = { canvas, gl, prog, u, tex: null, ready: false, failed: false };
+    RELIEF = st;
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); // NPOT-safe; shader wraps longitude with fract()
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        const pot = (img.width & (img.width - 1)) === 0 && (img.height & (img.height - 1)) === 0;
+        if (pot) {
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        } else {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        }
+        st.tex = tex;
+        st.ready = true;
+        if (RELIEF_ON_READY) RELIEF_ON_READY();
+      } catch { st.failed = true; }
+    };
+    img.onerror = () => { st.failed = true; };
+    img.src = RELIEF_SRC;
+    return st;
+  } catch {
+    if (RELIEF) RELIEF.failed = true;
+    return null;
+  }
+}
+
+// Renders the relief for the current view into the GL canvas and paints it onto the 2D globe canvas.
+function drawReliefOnGlobe(
+  ctx: CanvasRenderingContext2D,
+  dpr: number, W: number, H: number,
+  cx: number, cy: number, R: number,
+  M: GlobeRot, dark: boolean, zoom: number
+) {
+  const st = reliefInit();
+  if (!st || !st.ready || st.failed) return;
+  const x0 = Math.max(0, Math.floor((cx - R) * dpr) - 1);
+  const y0 = Math.max(0, Math.floor((cy - R) * dpr) - 1);
+  const x1 = Math.min(Math.round(W * dpr), Math.ceil((cx + R) * dpr) + 1);
+  const y1 = Math.min(Math.round(H * dpr), Math.ceil((cy + R) * dpr) + 1);
+  const gw = x1 - x0, gh = y1 - y0;
+  if (gw <= 0 || gh <= 0) return;
+  const gl = st.gl;
+  if (st.canvas.width !== gw || st.canvas.height !== gh) { st.canvas.width = gw; st.canvas.height = gh; }
+  gl.viewport(0, 0, gw, gh);
+  gl.useProgram(st.prog);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, st.tex);
+  gl.uniform1i(st.u.uTex, 0);
+  gl.uniform2f(st.u.uOrigin, x0 / dpr, y0 / dpr);
+  gl.uniform1f(st.u.uDpr, dpr);
+  gl.uniform1f(st.u.uGlH, gh);
+  gl.uniform2f(st.u.uCenter, cx, cy);
+  gl.uniform1f(st.u.uR, R);
+  gl.uniformMatrix3fv(st.u.uInv, false, new Float32Array([
+    M.m00, M.m01, M.m02,
+    M.m10, M.m11, M.m12,
+    M.m20, M.m21, M.m22,
+  ]));
+  gl.uniform1f(st.u.uDark, dark ? 1 : 0);
+  gl.uniform1f(st.u.uZoom, zoom);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  ctx.drawImage(st.canvas, x0 / dpr, y0 / dpr, gw / dpr, gh / dpr);
+}
 
 // ---------------------------------------------------------------------------
 // 3D Orthographic Globe Engine v10
@@ -1834,8 +2019,20 @@ export default function WorldMap() {
       for (let j = 0; j < c.rings.length; j++) traceRingOnGlobe(ctx, c.rings[j], M, cx, cy, R);
       ctx.fillStyle = landColors[ci];
       ctx.fill("nonzero");
-      ctx.strokeStyle = borderStroke;
-      ctx.lineWidth = borderW;
+    }
+
+    // 8b. Raised-relief mountain texture (real DEM-derived hillshade + elevation tone), draped over the
+    // country fills and clipped to the land by its own land mask; borders are stroked afterwards so they stay crisp.
+    drawReliefOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom);
+
+    // 8c. Crisp country borders on top of the relief
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = borderStroke;
+    ctx.lineWidth = borderW;
+    for (let k = 0; k < GLOBE_DRAW_ORDER.length; k++) {
+      const c = GLOBE_COUNTRIES[GLOBE_DRAW_ORDER[k]];
+      ctx.beginPath();
+      for (let j = 0; j < c.rings.length; j++) traceRingOnGlobe(ctx, c.rings[j], M, cx, cy, R);
       ctx.stroke();
     }
 
@@ -1975,6 +2172,13 @@ export default function WorldMap() {
     scheduleGlobeDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dark, size.w, size.h, selected, hover, wrongFlash, quiz]);
+
+  useEffect(() => {
+    RELIEF_ON_READY = () => scheduleGlobeDraw();
+    reliefInit();
+    return () => { RELIEF_ON_READY = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!quiz || quiz.phase === "ask" || selected === null) return;
