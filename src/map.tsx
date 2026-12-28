@@ -6177,12 +6177,12 @@ export default function WorldMap() {
                 data-starship-menu
                 style={{
                   position: "absolute", left: 0, bottom: 50, minWidth: 224,
-                  background: P.cardBg, border: "1px solid " + P.cardEdge, borderRadius: 14,
-                  boxShadow: P.cardShadow, backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
+                  background: P.pill, border: "1px solid " + P.pillEdge, borderRadius: 14,
+                  boxShadow: dark ? "0 10px 28px rgba(0,0,0,0.42)" : "0 10px 28px rgba(15,35,65,0.16)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
                   padding: "8px 6px", display: "flex", flexDirection: "column", gap: 4, zIndex: 30,
                 }}
               >
-                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: P.sub, padding: "2px 10px 4px" }}>{T.chooseLaunchPad}</div>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: P.pillSub, padding: "2px 10px 4px" }}>{T.chooseLaunchPad}</div>
                 {STARSHIP_PADS.map((pad) => {
                   const name = pad.id === "tx" ? T.padTexas : pad.id === "la" ? T.padLouisiana : T.padFlorida;
                   const sub = pad.id === "tx" ? T.padTexasSub : pad.id === "la" ? T.padLouisianaSub : T.padFloridaSub;
@@ -6194,7 +6194,7 @@ export default function WorldMap() {
                       style={{
                         textAlign: "left", background: "transparent", border: "none", borderRadius: 10,
                         padding: "8px 10px", cursor: "pointer", display: "flex", flexDirection: "column", gap: 1,
-                        color: P.text,
+                        color: P.pillText,
                       }}
                     >
                       <span style={{ fontSize: 13.5, fontWeight: 700 }}>{name}</span>
@@ -6210,8 +6210,8 @@ export default function WorldMap() {
               data-starship-pill
               style={{
                 display: "flex", alignItems: "center", gap: 7, height: 34, padding: "0 10px 0 12px",
-                borderRadius: 999, background: P.cardBg, border: "1px solid " + (dark ? "rgba(255,190,92,0.45)" : "rgba(210,115,24,0.38)"),
-                boxShadow: P.cardShadow, backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+                borderRadius: 999, background: P.pill, border: "1px solid " + (dark ? "rgba(255,190,92,0.45)" : "rgba(210,115,24,0.38)"),
+                boxShadow: dark ? "0 10px 28px rgba(0,0,0,0.42)" : "0 10px 28px rgba(15,35,65,0.16)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
                 fontSize: 12, fontWeight: 700, color: dark ? "#ffd78a" : "#9a4508", whiteSpace: "nowrap",
               }}
             >
@@ -6219,7 +6219,7 @@ export default function WorldMap() {
               <button
                 aria-label={T.stopLaunch}
                 onClick={stopStarshipLaunch}
-                style={{ background: "transparent", border: "none", color: P.sub, cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "0 2px" }}
+                style={{ background: "transparent", border: "none", color: P.pillSub, cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "0 2px" }}
               >×</button>
             </div>
           )}
