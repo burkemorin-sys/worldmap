@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v16, Travel Passport styled as a leather-and-gold-foil passport booklet)
+// Countries of the World — 3D Interactive Globe (v22, Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -813,6 +813,12 @@ function loadClouds(): boolean {
   return true;
 }
 function saveClouds(on: boolean) { try { window.localStorage.setItem(CLOUDS_KEY, on ? "1" : "0"); } catch { /* ignore */ } }
+const DAYNIGHT_KEY = "worldmap.daynight.v1";
+function loadDayNight(): boolean {
+  try { const v = window.localStorage.getItem(DAYNIGHT_KEY); if (v === "0") return false; if (v === "1") return true; } catch { /* ignore */ }
+  return true;
+}
+function saveDayNight(on: boolean) { try { window.localStorage.setItem(DAYNIGHT_KEY, on ? "1" : "0"); } catch { /* ignore */ } }
 
 type UIStrings = {
   worldMap: string; tapContinent: string; tapCountry: string; world: string; backToWorld: string;
@@ -836,6 +842,12 @@ type UIStrings = {
   allWaters: string; waterOceans: string; waterSeas: string; waterRivers: string;
   waterOcean: string; waterSea: string; waterRiver: string;
   tip: string; showTip: string; hideTip: string;
+  dayNightOn: string; dayNightOff: string;
+  starship: string; chooseLaunchPad: string;
+  padTexas: string; padTexasSub: string;
+  padLouisiana: string; padLouisianaSub: string;
+  padFlorida: string; padFloridaSub: string;
+  phaseLiftoff: string; phaseBoosterReturn: string; phaseOrbit: string; phaseReentry: string; phaseTouchdown: string; stopLaunch: string;
 };
 const UI: Record<Lang, UIStrings> = {
   en: {
@@ -853,7 +865,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visas", visaStamped: "VISA · MASTERED", worldSeal: "World Explorer Seal", worldSealSub: "Master all {n} sovereign countries", stampUnlocked: "Passport stamp earned!", openPassport: "Open Passport",
     quizPrompt: "Prompt", promptName: "Name", promptFlag: "Flag", promptCapital: "Capital", findFlag: "Find this flag", capitalPrompt: "Capital:",
     dailyFlight: "Daily Flight", dailyFlightSub: "5 countries around the world", dailyReady: "Ready", dailyDone: "Completed today", dailyStreak: "{n}d streak", dailyStop: "Stop {i} / {n}",
-    dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics", dailyFive: "Daily 5", antarcticaAll: "Antarctica has no countries to quiz — quizzing All", noMissedAll: "No missed countries yet — quizzing All", tabContinents: "Continents", tabIslands: "Islands", tabWaters: "Waters", allIslands: "All Islands", islandCaribbean: "Caribbean", islandPacific: "Pacific", islandIndian: "Indian Ocean", islandAtlMed: "Atlantic & Med", allWaters: "All Waters", waterOceans: "Oceans", waterSeas: "Seas", waterRivers: "Rivers", waterOcean: "Ocean", waterSea: "Sea", waterRiver: "River", tip: "Tip", showTip: "Tip", hideTip: "Hide tip" },
+    dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics", dailyFive: "Daily 5", antarcticaAll: "Antarctica has no countries to quiz — quizzing All", noMissedAll: "No missed countries yet — quizzing All", tabContinents: "Continents", tabIslands: "Islands", tabWaters: "Waters", allIslands: "All Islands", islandCaribbean: "Caribbean", islandPacific: "Pacific", islandIndian: "Indian Ocean", islandAtlMed: "Atlantic & Med", allWaters: "All Waters", waterOceans: "Oceans", waterSeas: "Seas", waterRivers: "Rivers", waterOcean: "Ocean", waterSea: "Sea", waterRiver: "River", tip: "Tip", showTip: "Tip", hideTip: "Hide tip", dayNightOn: "Turn off day/night", dayNightOff: "Real-time day/night", starship: "Starship Launch", chooseLaunchPad: "Choose launch pad", padTexas: "Texas", padTexasSub: "Starbase, Boca Chica", padLouisiana: "Louisiana", padLouisianaSub: "Gulf Coast Pad", padFlorida: "Florida", padFloridaSub: "Kennedy Space Center LC-39A", phaseLiftoff: "Liftoff", phaseBoosterReturn: "Booster Return", phaseOrbit: "Orbit {n} / 3", phaseReentry: "Reentry", phaseTouchdown: "Touchdown!", stopLaunch: "End launch" },
   es: {
     worldMap: "Terra Nostra", tapContinent: "Toca un continente para explorarlo", tapCountry: "Toca un país para ver su nombre", world: "Mundo", backToWorld: "Volver al mundo",
     capital: "Capital", flagOf: "Bandera de {name}", quiz: "Quiz", quizStats: "Estadísticas del quiz", exitQuiz: "Salir del quiz", zoomIn: "Acercar", zoomOut: "Alejar",
@@ -869,7 +881,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visados", visaStamped: "VISADO · COMPLETO", worldSeal: "Sello Explorador Mundial", worldSealSub: "Domina los {n} países soberanos", stampUnlocked: "¡Sello de pasaporte obtenido!", openPassport: "Abrir pasaporte",
     quizPrompt: "Modo", promptName: "Nombre", promptFlag: "Bandera", promptCapital: "Capital", findFlag: "Encuentra esta bandera", capitalPrompt: "Capital:",
     dailyFlight: "Vuelo diario", dailyFlightSub: "5 países alrededor del mundo", dailyReady: "Listo", dailyDone: "Completado hoy", dailyStreak: "Racha {n}d", dailyStop: "Escala {i} / {n}",
-    dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica", dailyFive: "Diario 5", antarcticaAll: "La Antártida no tiene países para el quiz — jugando con todos", noMissedAll: "Aún no hay países fallados — jugando con todos", tabContinents: "Continentes", tabIslands: "Islas", tabWaters: "Aguas", allIslands: "Todas las islas", islandCaribbean: "Caribe", islandPacific: "Pacífico", islandIndian: "Índico", islandAtlMed: "Atlántico y Med.", allWaters: "Todas las aguas", waterOceans: "Océanos", waterSeas: "Mares", waterRivers: "Ríos", waterOcean: "Océano", waterSea: "Mar", waterRiver: "Río", tip: "Pista", showTip: "Pista", hideTip: "Ocultar pista" },
+    dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica", dailyFive: "Diario 5", antarcticaAll: "La Antártida no tiene países para el quiz — jugando con todos", noMissedAll: "Aún no hay países fallados — jugando con todos", tabContinents: "Continentes", tabIslands: "Islas", tabWaters: "Aguas", allIslands: "Todas las islas", islandCaribbean: "Caribe", islandPacific: "Pacífico", islandIndian: "Índico", islandAtlMed: "Atlántico y Med.", allWaters: "Todas las aguas", waterOceans: "Océanos", waterSeas: "Mares", waterRivers: "Ríos", waterOcean: "Océano", waterSea: "Mar", waterRiver: "Río", tip: "Pista", showTip: "Pista", hideTip: "Ocultar pista", dayNightOn: "Desactivar día/noche", dayNightOff: "Día/noche en vivo", starship: "Lanzar Starship", chooseLaunchPad: "Elige plataforma", padTexas: "Texas", padTexasSub: "Starbase, Boca Chica", padLouisiana: "Luisiana", padLouisianaSub: "Costa del Golfo", padFlorida: "Florida", padFloridaSub: "Centro Espacial Kennedy", phaseLiftoff: "Despegue", phaseBoosterReturn: "Regreso del propulsor", phaseOrbit: "Órbita {n} / 3", phaseReentry: "Reentrada", phaseTouchdown: "¡Aterrizaje!", stopLaunch: "Detener" },
   pt: {
     worldMap: "Terra Nostra", tapContinent: "Toque em um continente para explorá-lo", tapCountry: "Toque em um país para ver seu nome", world: "Mundo", backToWorld: "Voltar ao mundo",
     capital: "Capital", flagOf: "Bandeira: {name}", quiz: "Quiz", quizStats: "Estatísticas do quiz", exitQuiz: "Sair do quiz", zoomIn: "Aproximar", zoomOut: "Afastar",
@@ -885,7 +897,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Vistos", visaStamped: "VISTO · COMPLETO", worldSeal: "Selo Explorador Mundial", worldSealSub: "Domine todos os {n} países soberanos", stampUnlocked: "Carimbo do passaporte obtido!", openPassport: "Abrir passaporte",
     quizPrompt: "Modo", promptName: "Nome", promptFlag: "Bandeira", promptCapital: "Capital", findFlag: "Encontre esta bandeira", capitalPrompt: "Capital:",
     dailyFlight: "Voo diário", dailyFlightSub: "5 países pelo mundo", dailyReady: "Pronto", dailyDone: "Concluído hoje", dailyStreak: "Série {n}d", dailyStop: "Escala {i} / {n}",
-    dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil", dailyFive: "Diário 5", antarcticaAll: "A Antártida não tem países para o quiz — jogando com todos", noMissedAll: "Ainda não há países errados — jogando com todos", tabContinents: "Continentes", tabIslands: "Ilhas", tabWaters: "Águas", allIslands: "Todas as ilhas", islandCaribbean: "Caribe", islandPacific: "Pacífico", islandIndian: "Índico", islandAtlMed: "Atlântico e Med.", allWaters: "Todas as águas", waterOceans: "Oceanos", waterSeas: "Mares", waterRivers: "Rios", waterOcean: "Oceano", waterSea: "Mar", waterRiver: "Rio", tip: "Dica", showTip: "Dica", hideTip: "Ocultar dica" },
+    dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil", dailyFive: "Diário 5", antarcticaAll: "A Antártida não tem países para o quiz — jogando com todos", noMissedAll: "Ainda não há países errados — jogando com todos", tabContinents: "Continentes", tabIslands: "Ilhas", tabWaters: "Águas", allIslands: "Todas as ilhas", islandCaribbean: "Caribe", islandPacific: "Pacífico", islandIndian: "Índico", islandAtlMed: "Atlântico e Med.", allWaters: "Todas as águas", waterOceans: "Oceanos", waterSeas: "Mares", waterRivers: "Rios", waterOcean: "Oceano", waterSea: "Mar", waterRiver: "Rio", tip: "Dica", showTip: "Dica", hideTip: "Ocultar dica", dayNightOn: "Desativar dia/noite", dayNightOff: "Dia/noite ao vivo", starship: "Lançar Starship", chooseLaunchPad: "Escolha a base", padTexas: "Texas", padTexasSub: "Starbase, Boca Chica", padLouisiana: "Luisiana", padLouisianaSub: "Costa do Golfo", padFlorida: "Flórida", padFloridaSub: "Centro Espacial Kennedy", phaseLiftoff: "Decolagem", phaseBoosterReturn: "Retorno do propulsor", phaseOrbit: "Órbita {n} / 3", phaseReentry: "Reentrada", phaseTouchdown: "Pouso!", stopLaunch: "Parar" },
   fr: {
     worldMap: "Terra Nostra", tapContinent: "Touchez un continent pour l'explorer", tapCountry: "Touchez un pays pour voir son nom", world: "Monde", backToWorld: "Retour au monde",
     capital: "Capitale", flagOf: "Drapeau : {name}", quiz: "Quiz", quizStats: "Statistiques du quiz", exitQuiz: "Quitter le quiz", zoomIn: "Zoom avant", zoomOut: "Zoom arrière",
@@ -901,7 +913,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visas", visaStamped: "VISA · COMPLET", worldSeal: "Sceau Explorateur Mondial", worldSealSub: "Maîtrisez les {n} pays souverains", stampUnlocked: "Tampon de passeport obtenu !", openPassport: "Ouvrir le passeport",
     quizPrompt: "Mode", promptName: "Nom", promptFlag: "Drapeau", promptCapital: "Capitale", findFlag: "Trouvez ce drapeau", capitalPrompt: "Capitale :",
     dailyFlight: "Vol du jour", dailyFlightSub: "5 pays autour du monde", dailyReady: "Prêt", dailyDone: "Terminé aujourd'hui", dailyStreak: "Série {n}j", dailyStop: "Étape {i} / {n}",
-    dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique", dailyFive: "Quotidien 5", antarcticaAll: "L'Antarctique n'a aucun pays à deviner — quiz sur tous les pays", noMissedAll: "Aucun pays manqué pour l'instant — quiz sur tous les pays", tabContinents: "Continents", tabIslands: "Îles", tabWaters: "Eaux", allIslands: "Toutes les îles", islandCaribbean: "Caraïbes", islandPacific: "Pacifique", islandIndian: "Océan Indien", islandAtlMed: "Atlantique & Méd.", allWaters: "Toutes les eaux", waterOceans: "Océans", waterSeas: "Mers", waterRivers: "Fleuves", waterOcean: "Océan", waterSea: "Mer", waterRiver: "Fleuve", tip: "Astuce", showTip: "Astuce", hideTip: "Masquer" },
+    dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique", dailyFive: "Quotidien 5", antarcticaAll: "L'Antarctique n'a aucun pays à deviner — quiz sur tous les pays", noMissedAll: "Aucun pays manqué pour l'instant — quiz sur tous les pays", tabContinents: "Continents", tabIslands: "Îles", tabWaters: "Eaux", allIslands: "Toutes les îles", islandCaribbean: "Caraïbes", islandPacific: "Pacifique", islandIndian: "Océan Indien", islandAtlMed: "Atlantique & Méd.", allWaters: "Toutes les eaux", waterOceans: "Océans", waterSeas: "Mers", waterRivers: "Fleuves", waterOcean: "Océan", waterSea: "Mer", waterRiver: "Fleuve", tip: "Astuce", showTip: "Astuce", hideTip: "Masquer", dayNightOn: "Désactiver jour/nuit", dayNightOff: "Jour/nuit en direct", starship: "Lancer Starship", chooseLaunchPad: "Choisir le pas de tir", padTexas: "Texas", padTexasSub: "Starbase, Boca Chica", padLouisiana: "Louisiane", padLouisianaSub: "Côte du Golfe", padFlorida: "Floride", padFloridaSub: "Centre spatial Kennedy", phaseLiftoff: "Décollage", phaseBoosterReturn: "Retour du booster", phaseOrbit: "Orbite {n} / 3", phaseReentry: "Rentrée", phaseTouchdown: "Atterrissage !", stopLaunch: "Arrêter" },
   de: {
     worldMap: "Terra Nostra", tapContinent: "Tippe auf einen Kontinent, um ihn zu erkunden", tapCountry: "Tippe auf ein Land, um seinen Namen zu sehen", world: "Welt", backToWorld: "Zurück zur Welt",
     capital: "Hauptstadt", flagOf: "Flagge: {name}", quiz: "Quiz", quizStats: "Quiz-Statistik", exitQuiz: "Quiz beenden", zoomIn: "Vergrößern", zoomOut: "Verkleinern",
@@ -917,7 +929,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visa", visaStamped: "VISUM · KOMPLETT", worldSeal: "Weltenbummler-Siegel", worldSealSub: "Meistere alle {n} souveränen Länder", stampUnlocked: "Reisepass-Stempel erhalten!", openPassport: "Reisepass öffnen",
     quizPrompt: "Modus", promptName: "Name", promptFlag: "Flagge", promptCapital: "Hauptstadt", findFlag: "Finde diese Flagge", capitalPrompt: "Hauptstadt:",
     dailyFlight: "Tagesflug", dailyFlightSub: "5 Länder rund um die Welt", dailyReady: "Bereit", dailyDone: "Heute abgeschlossen", dailyStreak: "{n}T-Serie", dailyStop: "Stopp {i} / {n}",
-    dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik", dailyFive: "Tages-5", antarcticaAll: "Antarktika hat keine Länder für das Quiz — alle Länder", noMissedAll: "Noch keine verfehlten Länder — alle Länder", tabContinents: "Kontinente", tabIslands: "Inseln", tabWaters: "Gewässer", allIslands: "Alle Inseln", islandCaribbean: "Karibik", islandPacific: "Pazifik", islandIndian: "Indischer Ozean", islandAtlMed: "Atlantik & Mit.", allWaters: "Alle Gewässer", waterOceans: "Ozeane", waterSeas: "Meere", waterRivers: "Flüsse", waterOcean: "Ozean", waterSea: "Meer", waterRiver: "Fluss", tip: "Tipp", showTip: "Tipp", hideTip: "Ausblenden" },
+    dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik", dailyFive: "Tages-5", antarcticaAll: "Antarktika hat keine Länder für das Quiz — alle Länder", noMissedAll: "Noch keine verfehlten Länder — alle Länder", tabContinents: "Kontinente", tabIslands: "Inseln", tabWaters: "Gewässer", allIslands: "Alle Inseln", islandCaribbean: "Karibik", islandPacific: "Pazifik", islandIndian: "Indischer Ozean", islandAtlMed: "Atlantik & Mit.", allWaters: "Alle Gewässer", waterOceans: "Ozeane", waterSeas: "Meere", waterRivers: "Flüsse", waterOcean: "Ozean", waterSea: "Meer", waterRiver: "Fluss", tip: "Tipp", showTip: "Tipp", hideTip: "Ausblenden", dayNightOn: "Tag/Nacht aus", dayNightOff: "Echtzeit Tag/Nacht", starship: "Starship-Start", chooseLaunchPad: "Startrampe wählen", padTexas: "Texas", padTexasSub: "Starbase, Boca Chica", padLouisiana: "Louisiana", padLouisianaSub: "Golfküste", padFlorida: "Florida", padFloridaSub: "Kennedy Space Center", phaseLiftoff: "Start", phaseBoosterReturn: "Booster-Rückkehr", phaseOrbit: "Orbit {n} / 3", phaseReentry: "Wiedereintritt", phaseTouchdown: "Landung!", stopLaunch: "Beenden" },
   zh: {
     worldMap: "Terra Nostra", tapContinent: "点击大洲进行探索", tapCountry: "点击国家查看名称", world: "世界", backToWorld: "返回世界地图",
     capital: "首都", flagOf: "{name}国旗", quiz: "问答", quizStats: "问答统计", exitQuiz: "退出问答", zoomIn: "放大", zoomOut: "缩小",
@@ -933,7 +945,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "签证", visaStamped: "签证 · 已集齐", worldSeal: "环球探索者金印", worldSealSub: "掌握全部 {n} 个主权国家", stampUnlocked: "获得护照印章！", openPassport: "打开护照",
     quizPrompt: "题目类型", promptName: "国名", promptFlag: "国旗", promptCapital: "首都", findFlag: "找出此国旗对应的国家", capitalPrompt: "首都：",
     dailyFlight: "每日航班", dailyFlightSub: "环球 5 国每日挑战", dailyReady: "可开始", dailyDone: "今日已完成", dailyStreak: "连续 {n} 天", dailyStop: "第 {i} / {n} 站",
-    dailyComplete: "每日航班完成", dailyScore: "{n} / 5 一次答对", finish: "完成 ›", backToGlobe: "返回地球", takeMeSomewhere: "带我去随机国家", haptics: "触感反馈", dailyFive: "每日5题", antarcticaAll: "南极洲没有可问答的国家 — 改为所有国家", noMissedAll: "还没有答错的国家 — 改为所有国家", tabContinents: "大洲", tabIslands: "岛屿", tabWaters: "水域", allIslands: "全部岛屿", islandCaribbean: "加勒比", islandPacific: "太平洋", islandIndian: "印度洋", islandAtlMed: "大西洋与地中海", allWaters: "全部水域", waterOceans: "大洋", waterSeas: "海洋", waterRivers: "河流", waterOcean: "大洋", waterSea: "海域", waterRiver: "河流", tip: "记忆提示", showTip: "提示", hideTip: "隐藏" },
+    dailyComplete: "每日航班完成", dailyScore: "{n} / 5 一次答对", finish: "完成 ›", backToGlobe: "返回地球", takeMeSomewhere: "带我去随机国家", haptics: "触感反馈", dailyFive: "每日5题", antarcticaAll: "南极洲没有可问答的国家 — 改为所有国家", noMissedAll: "还没有答错的国家 — 改为所有国家", tabContinents: "大洲", tabIslands: "岛屿", tabWaters: "水域", allIslands: "全部岛屿", islandCaribbean: "加勒比", islandPacific: "太平洋", islandIndian: "印度洋", islandAtlMed: "大西洋与地中海", allWaters: "全部水域", waterOceans: "大洋", waterSeas: "海洋", waterRivers: "河流", waterOcean: "大洋", waterSea: "海域", waterRiver: "河流", tip: "记忆提示", showTip: "提示", hideTip: "隐藏", dayNightOn: "关闭实时昼夜", dayNightOff: "开启实时昼夜", starship: "星舰发射", chooseLaunchPad: "选择发射场", padTexas: "得克萨斯", padTexasSub: "星舰基地·博卡奇卡", padLouisiana: "路易斯安那", padLouisianaSub: "墨西哥湾发射场", padFlorida: "佛罗里达", padFloridaSub: "肯尼迪航天中心", phaseLiftoff: "点火升空", phaseBoosterReturn: "助推器回收", phaseOrbit: "第 {n} / 3 圈轨道", phaseReentry: "再入大气层", phaseTouchdown: "成功着陆！", stopLaunch: "结束发射" },
 };
 const CONTINENT_I18N: Record<Lang, string[]> = {
   en: ["Africa", "Asia", "Europe", "North America", "South America", "Oceania", "Antarctica"],
@@ -1272,6 +1284,8 @@ const SURFACE_FS = [
   "uniform mat3 uInv;",
   "uniform float uDark;",
   "uniform float uZoom;",
+  "uniform vec3 uSun;",
+  "uniform float uDayNight;",
   "float iHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
   "float iNoise(vec2 p) {",
   "  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);",
@@ -1301,7 +1315,8 @@ const SURFACE_FS = [
   "  vec3 Te = xzLen > 0.0001 ? vec3(w.z, 0.0, -w.x) / xzLen : vec3(1.0, 0.0, 0.0);",
   "  vec3 Bn = cross(w, Te);",
   // Perturb normal: crisp strong sculptural relief on mountains, subtle smooth relief on ocean floor
-  "  float nStr = mix(0.68, 1.65, land) * poleFade;",
+  "  float zoomSharp = smoothstep(2.0, 14.0, uZoom);",
+  "  float nStr = mix(0.68, 1.65, land) * (1.0 + 0.36 * zoomSharp) * poleFade;",
   "  vec3 Nw = normalize(w + (Te * nm.x + Bn * nm.y) * nStr);",
   // Transform world normal to view space via transpose(uInv) * Nw = Nw * uInv
   "  vec3 Nv = normalize(Nw * uInv);",
@@ -1343,6 +1358,13 @@ const SURFACE_FS = [
   "    lc = shC * shA + lc * (1.0 - shA); la = shA + la * (1.0 - shA);",
   "    lc = rfC * rfA + lc * (1.0 - rfA); la = rfA + la * (1.0 - rfA);",
   "    lc = hiC * hiA + lc * (1.0 - hiA); la = hiA + la * (1.0 - hiA);",
+  "    if (zoomSharp > 0.01) {",
+  "      vec2 mp = uv * vec2(2600.0, 1300.0);",
+  "      float mn = iNoise(mp) * 0.60 + iNoise(mp * 2.35 + vec2(4.7, 9.2)) * 0.40 - 0.5;",
+  "      float ma = abs(mn) * 2.0 * zoomSharp * (0.042 + 0.058 * el) * poleFade;",
+  "      vec3 mc = mn > 0.0 ? hiC : shC;",
+  "      lc = mc * ma + lc * (1.0 - ma); la = ma + la * (1.0 - ma);",
+  "    }",
   "    float ga = abs(grain) * 2.0 * (uDark > 0.5 ? 0.032 : 0.028) * grainAmt;",
   "    vec3 gc = grain > 0.0 ? vec3(1.0, 0.98, 0.94) : vec3(0.05, 0.04, 0.09);",
   "    lc = gc * ga + lc * (1.0 - ga); la = ga + la * (1.0 - ga);",
@@ -1404,11 +1426,27 @@ const SURFACE_FS = [
   "    }",
   "    col += oc * ocean; a += oa * ocean;",
   "  }",
-  // Subtle coastline crease shadow right at the water/land step
+  // Subtle coastline crease shadow right at the water/land step (crisper when zoomed in)
   "  if (coastEdge > 0.01) {",
-  "    float ca = coastEdge * (uDark > 0.5 ? 0.18 : 0.11);",
+  "    float ca = clamp(coastEdge * (1.0 + 0.45 * zoomSharp) * (uDark > 0.5 ? 0.19 : 0.12), 0.0, 0.42);",
   "    vec3 cc = uDark > 0.5 ? vec3(0.01, 0.05, 0.13) : vec3(0.08, 0.24, 0.42);",
   "    col = cc * ca + col * (1.0 - ca); a = ca + a * (1.0 - ca);",
+  "  }",
+  // Real-time solar day/night terminator + gentle golden twilight rim
+  "  if (uDayNight > 0.5) {",
+  "    float sunDot = dot(w, uSun);",
+  "    float nightMask = smoothstep(0.14, -0.22, sunDot);",
+  "    float twiBand = exp(-pow((sunDot + 0.015) / 0.11, 2.0));",
+  "    if (twiBand > 0.005) {",
+  "      float ta = twiBand * (uDark > 0.5 ? 0.15 : 0.11);",
+  "      vec3 tc = vec3(1.0, 0.54, 0.24);",
+  "      col = tc * ta + col * (1.0 - ta); a = ta + a * (1.0 - ta);",
+  "    }",
+  "    if (nightMask > 0.005) {",
+  "      float na = nightMask * (uDark > 0.5 ? 0.52 : 0.36);",
+  "      vec3 nc = uDark > 0.5 ? vec3(0.025, 0.048, 0.145) : vec3(0.055, 0.095, 0.24);",
+  "      col = nc * na + col * (1.0 - na); a = na + a * (1.0 - na);",
+  "    }",
   "  }",
   "  gl_FragColor = vec4(col, a);",
   "}",
@@ -1428,6 +1466,8 @@ const ATMO_FS = [
   "uniform float uCloudPhase;",
   "uniform vec4 uCyclones[3];",
   "uniform float uCycTime;",
+  "uniform vec3 uSun;",
+  "uniform float uDayNight;",
   // Fast seamless 3D value noise on the unit sphere (zero pole pinching, zero seams)
   "float hash3(vec3 p) {",
   "  p = fract(p * vec3(0.1031, 0.1030, 0.0973));",
@@ -1470,10 +1510,10 @@ const ATMO_FS = [
   "  vec3 Ns = vec3(x, y, z);",
   "  vec3 L = normalize(vec3(-0.46, 0.44, 0.77));",
   "  float ndl0 = dot(Ns, L);",
+  "  vec3 w = uInv * Ns;",
   "  vec3 col = vec3(0.0); float a = 0.0;",
   // 1. Optional whisper-thin 3D drifting cloud layer (fades softly when zoomed in close)
   "  if (uClouds > 0.5) {",
-  "    vec3 w = uInv * Ns;",
   "    float cs = cos(uCloudPhase), sn = sin(uCloudPhase);",
   "    vec3 wc = vec3(w.x * cs + w.z * sn, w.y, -w.x * sn + w.z * cs);",
   // Gentle atmospheric swirl + latitude shaping (subtle wisps, never hides borders)
@@ -1485,7 +1525,7 @@ const ATMO_FS = [
   "    float lit = clamp(ndl0 * 0.65 + 0.48, 0.18, 1.0);",
   "    float ca = c * (uDark > 0.5 ? 0.23 : 0.26) * zoomFade * (0.45 + 0.55 * lit);",
   // Animated tropical cyclones across the 7 real-world cyclone basins (NH=CCW, SH=CW)
-  "    float cycSum = 0.0;",
+  "    float cycSum = 0.0; float cycLight = 0.0;",
   "    for (int k = 0; k < 3; k++) {",
   "      vec4 cy = uCyclones[k];",
   "      if (cy.w > 0.002) {",
@@ -1510,6 +1550,14 @@ const ATMO_FS = [
   "            float cn = 0.62 * n + 0.38 * noise3(w * 12.0 + vec3(sd * uCycTime * 0.11, uCycTime * 0.06, -sd * uCycTime * 0.09));",
   "            float storm = (wall + arms * env * 0.82) * smoothstep(0.22, 0.72, cn + 0.24 * wall) * env * cy.w;",
   "            cycSum = max(cycSum, storm);",
+  "            if (storm > 0.22 && cy.w > 0.22 && r > 0.12 && r < 0.56) {",
+  "              float tTick = floor(uCycTime * 4.5 + float(k) * 3.7);",
+  "              float flashGate = hash3(vec3(tTick, float(k) * 11.3, 2.7));",
+  "              if (flashGate > 0.74) {",
+  "                float cell = hash3(floor(vec3(dx * 22.0, dy * 22.0, tTick)));",
+  "                if (cell > 0.965) cycLight = max(cycLight, smoothstep(0.965, 1.0, cell) * cy.w);",
+  "              }",
+  "            }",
   "          }",
   "        }",
   "      }",
@@ -1519,6 +1567,30 @@ const ATMO_FS = [
   "    float totA = clamp(ca + cycA * (1.0 - ca * 0.5), 0.0, 0.82);",
   "    vec3 totC = mix(cc, vec3(0.97, 0.99, 1.0), clamp(cycA * 1.4, 0.0, 0.75));",
   "    col = totC * totA; a = totA;",
+  "    if (cycLight > 0.01) {",
+  "      float la = clamp(cycLight * 0.92, 0.0, 0.92);",
+  "      vec3 lc = vec3(0.85, 0.96, 1.0);",
+  "      col = lc * la + col * (1.0 - la); a = la + a * (1.0 - la);",
+  "    }",
+  "  }",
+  // 1b. Aurora Borealis & Australis shimmering near geomagnetic ovals (~65-75 deg N/S)
+  "  {",
+  "    vec3 magPole = vec3(-0.157, 0.986, 0.049);",
+  "    float absMag = abs(asin(clamp(dot(w, magPole), -1.0, 1.0)));",
+  "    if (absMag > 1.00 && absMag < 1.42) {",
+  "      float oval = exp(-pow((absMag - 1.215) / 0.070, 2.0));",
+  "      float c1 = noise3(w * 6.8 + vec3(uCycTime * 0.14, -uCycTime * 0.07, uCycTime * 0.11));",
+  "      float c2 = noise3(w * 14.5 - vec3(uCycTime * 0.22, 0.0, uCycTime * 0.17));",
+  "      float curtain = smoothstep(0.32, 0.82, c1 * 0.62 + c2 * 0.38);",
+  "      float ribbon = 0.62 + 0.38 * sin(atan(w.x, w.z) * 14.0 + uCycTime * 1.35 + c1 * 5.2);",
+  "      float nBoost = uDayNight > 0.5 ? mix(0.38, 1.25, smoothstep(0.22, -0.18, dot(w, uSun))) : 0.92;",
+  "      float auA = oval * curtain * ribbon * nBoost * (uDark > 0.5 ? 0.56 : 0.20) * mix(1.0, 0.38, smoothstep(2.4, 5.5, uZoom));",
+  "      if (auA > 0.005) {",
+  "        float vMix = clamp((absMag - 1.15) / 0.14 + (c2 - 0.5) * 0.4, 0.0, 1.0);",
+  "        vec3 auC = mix(vec3(0.14, 0.98, 0.60), vec3(0.62, 0.28, 0.98), vMix);",
+  "        col = auC * auA + col * (1.0 - auA); a = auA + a * (1.0 - auA);",
+  "      }",
+  "    }",
   "  }",
   // 2. Multi-layered Fresnel horizon haze (tight pale-blue/warm-white inner limb scatter)
   "  float fres = 1.0 - z;",
@@ -1574,9 +1646,9 @@ function reliefInit(): ReliefGL | null {
     }
 
     const uS: Record<string, WebGLUniformLocation | null> = {};
-    for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom"]) uS[k] = gl.getUniformLocation(progSurface, k);
+    for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uSun", "uDayNight"]) uS[k] = gl.getUniformLocation(progSurface, k);
     const uA: Record<string, WebGLUniformLocation | null> = {};
-    for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase", "uCyclones", "uCycTime"]) uA[k] = gl.getUniformLocation(progAtmo, k);
+    for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase", "uCyclones", "uCycTime", "uSun", "uDayNight"]) uA[k] = gl.getUniformLocation(progAtmo, k);
 
     const st: ReliefGL = { canvas, gl, progSurface, uS, progAtmo, uA, tex: null, ready: false, failed: false };
     RELIEF = st;
@@ -1611,7 +1683,8 @@ function drawSurfaceOnGlobe(
   ctx: CanvasRenderingContext2D,
   dpr: number, W: number, H: number,
   cx: number, cy: number, R: number,
-  M: GlobeRot, dark: boolean, zoom: number
+  M: GlobeRot, dark: boolean, zoom: number,
+  sun: [number, number, number], dayNight: boolean
 ) {
   const st = reliefInit();
   if (!st || !st.ready || !st.tex) return;
@@ -1641,6 +1714,8 @@ function drawSurfaceOnGlobe(
   ]));
   gl.uniform1f(st.uS.uDark, dark ? 1 : 0);
   gl.uniform1f(st.uS.uZoom, zoom);
+  gl.uniform3f(st.uS.uSun, sun[0], sun[1], sun[2]);
+  gl.uniform1f(st.uS.uDayNight, dayNight ? 1 : 0);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -1714,7 +1789,8 @@ function drawAtmoOnGlobe(
   dpr: number, W: number, H: number,
   cx: number, cy: number, R: number,
   M: GlobeRot, dark: boolean, zoom: number,
-  clouds: boolean, cloudPhase: number
+  clouds: boolean, cloudPhase: number,
+  sun: [number, number, number], dayNight: boolean
 ): boolean {
   const st = reliefInit();
   if (!st || st.failed) return false;
@@ -1746,6 +1822,8 @@ function drawAtmoOnGlobe(
   const nowSec = performance.now() * 0.001;
   gl.uniform4fv(st.uA.uCyclones, clouds ? updateCycloneUniforms(nowSec) : new Float32Array(12));
   gl.uniform1f(st.uA.uCycTime, nowSec);
+  gl.uniform3f(st.uA.uSun, sun[0], sun[1], sun[2]);
+  gl.uniform1f(st.uA.uDayNight, dayNight ? 1 : 0);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -1760,6 +1838,127 @@ function drawAtmoOnGlobe(
 //   (zero back-side chords, zero color shifts at any angle)
 // - Local tangent-plane country outline silhouette projector for country cards
 // ---------------------------------------------------------------------------
+
+
+// ---------------------------------------------------------------------------
+// Living-Earth data (v22): real-time subsolar point, city lights, ocean currents,
+// air corridors, shipping lanes, and Starship 3D launch pads
+// ---------------------------------------------------------------------------
+const MIN_ZOOM = 0.85;
+const MAX_ZOOM = 40;
+
+function getSubsolarVec(nowMs: number): [number, number, number] {
+  const d = new Date(nowMs);
+  const start = Date.UTC(d.getUTCFullYear(), 0, 1);
+  const doy = (nowMs - start) / 86400000;
+  const decl = -23.44 * (Math.PI / 180) * Math.cos((Math.PI * 2 * (doy + 10)) / 365.25);
+  const utcH = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
+  const sunLon = (12 - utcH) * 15 * (Math.PI / 180);
+  const cd = Math.cos(decl);
+  return [cd * Math.sin(sunLon), Math.sin(decl), cd * Math.cos(sunLon)];
+}
+
+function lonLatVec(lonDeg: number, latDeg: number): [number, number, number] {
+  const lo = lonDeg * (Math.PI / 180), la = latDeg * (Math.PI / 180);
+  const cl = Math.cos(la);
+  return [cl * Math.sin(lo), Math.sin(la), cl * Math.cos(lo)];
+}
+
+const CITY_CLUSTERS: [number, number, number][] = [
+  [-74.0,40.7,1.0],[-71.1,42.4,0.7],[-77.0,38.9,0.75],[-87.6,41.9,0.85],[-83.0,42.3,0.65],[-79.4,43.7,0.75],[-73.6,45.5,0.65],
+  [-80.2,25.8,0.7],[-84.4,33.7,0.65],[-95.4,29.8,0.8],[-96.8,32.8,0.75],[-118.2,34.1,1.0],[-122.4,37.8,0.8],[-122.3,47.6,0.65],
+  [-112.1,33.4,0.65],[-99.1,19.4,0.95],[-103.3,20.7,0.6],[-46.6,-23.6,0.95],[-43.2,-22.9,0.8],[-38.5,-13.0,0.6],[-58.4,-34.6,0.85],
+  [-70.7,-33.4,0.65],[-74.1,4.6,0.65],[-77.0,-12.0,0.6],
+  [-0.1,51.5,1.0],[2.35,48.9,0.95],[4.9,52.4,0.85],[6.8,51.2,0.9],[13.4,52.5,0.8],[9.2,45.5,0.9],[12.5,41.9,0.75],[-3.7,40.4,0.8],
+  [2.2,41.4,0.7],[-9.1,38.7,0.6],[16.4,48.2,0.7],[21.0,52.2,0.7],[28.98,41.0,0.9],[37.6,55.75,0.95],[30.3,59.9,0.7],[30.5,50.45,0.65],
+  [31.2,30.05,0.95],[31.0,27.2,0.65],[3.4,6.5,0.8],[28.0,-26.2,0.8],[36.8,-1.3,0.55],[46.7,24.7,0.75],[55.3,25.2,0.85],[51.4,35.7,0.8],
+  [77.2,28.6,1.0],[72.9,19.1,0.95],[88.4,22.6,0.85],[77.6,13.0,0.8],[80.3,13.1,0.7],[67.0,24.9,0.8],[74.3,31.5,0.8],
+  [116.4,39.9,1.0],[121.5,31.2,1.0],[114.1,22.3,1.0],[113.3,23.1,0.9],[104.1,30.7,0.75],[126.98,37.56,0.95],[139.7,35.7,1.0],
+  [135.5,34.7,0.9],[121.5,25.0,0.8],[100.5,13.75,0.8],[103.8,1.35,0.8],[106.8,-6.2,0.85],[121.0,14.6,0.8],[151.2,-33.9,0.8],[145.0,-37.8,0.75],
+];
+const CITY_VECS = CITY_CLUSTERS.map(([lo, la, w], idx) => ({
+  v: lonLatVec(lo, la),
+  w,
+  sub: Array.from({ length: 5 }, (_, k) => {
+    const a = ((idx * 2.39996 + k * 1.2566) % (Math.PI * 2));
+    const r = (0.55 + ((idx * 7 + k * 13) % 10) * 0.14) * (0.7 + w * 0.6);
+    return lonLatVec(lo + Math.cos(a) * r * 1.2, la + Math.sin(a) * r * 0.75);
+  }),
+}));
+
+const OCEAN_CURRENTS: { warm: boolean; pts: [number, number, number][] }[] = ([
+  { warm: true, ll: [[-80,25],[-75,32],[-65,38],[-48,43],[-30,49],[-14,56]] },
+  { warm: true, ll: [[124,22],[131,29],[140,35],[152,38],[168,40],[-175,41]] },
+  { warm: true, ll: [[-110,12],[-135,12],[-165,11],[165,12],[138,14]] },
+  { warm: true, ll: [[-24,10],[-42,10],[-58,13],[-74,17]] },
+  { warm: false, ll: [[-74,-44],[-76,-32],[-78,-20],[-83,-8]] },
+  { warm: false, ll: [[14,-34],[11,-24],[9,-14],[4,-5]] },
+  { warm: true, ll: [[42,-16],[36,-26],[26,-35],[18,-39]] },
+  { warm: false, ll: [[-128,44],[-124,35],[-118,26],[-112,18]] },
+  { warm: false, ll: [[-60,-58],[-20,-56],[25,-54],[75,-55],[130,-56],[175,-57],[-135,-58],[-95,-58]] },
+] as { warm: boolean; ll: [number, number][] }[]).map((c) => ({
+  warm: c.warm,
+  pts: c.ll.map(([lo, la]) => lonLatVec(lo, la)),
+}));
+
+const AIR_CORRIDORS: { a: [number, number, number]; b: [number, number, number]; spd: number; ph: number }[] = ([
+  [-74,40.7, -0.1,51.5, 0.017, 0.12],
+  [-118.2,34.1, 139.7,35.7, 0.013, 0.45],
+  [-0.1,51.5, 103.8,1.35, 0.012, 0.78],
+  [2.35,48.9, -46.6,-23.6, 0.014, 0.31],
+  [-74,40.7, -118.2,34.1, 0.022, 0.62],
+  [8.6,50.1, 28.0,-26.2, 0.015, 0.05],
+  [55.3,25.2, 151.2,-33.9, 0.012, 0.89],
+  [139.7,35.7, 151.2,-33.9, 0.016, 0.54],
+] as [number, number, number, number, number, number][]).map(([lo1, la1, lo2, la2, spd, ph]) => ({
+  a: lonLatVec(lo1, la1), b: lonLatVec(lo2, la2), spd, ph,
+}));
+
+const SHIP_LANES: { pts: [number, number, number][]; spd: number; ph: number }[] = ([
+  { spd: 0.009, ph: 0.15, ll: [[-70,39],[-50,41],[-30,45],[-10,49]] },
+  { spd: 0.007, ph: 0.52, ll: [[-6,36],[14,35],[32.5,31],[38,21],[43.5,12.5],[60,12],[80,6],[101,3],[110,12],[122,26]] },
+  { spd: 0.008, ph: 0.81, ll: [[-16,28],[-18,5],[0,-18],[18,-36],[46,-26],[70,-8]] },
+  { spd: 0.008, ph: 0.34, ll: [[-80,9],[-105,14],[-138,20],[-175,26],[152,32]] },
+  { spd: 0.009, ph: 0.67, ll: [[-43,-23],[-34,-12],[-26,5],[-14,26]] },
+] as { spd: number; ph: number; ll: [number, number][] }[]).map((s) => ({
+  spd: s.spd, ph: s.ph, pts: s.ll.map(([lo, la]) => lonLatVec(lo, la)),
+}));
+
+function slerpVec(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
+  const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const om = Math.acos(dot);
+  if (om < 1e-4) return a;
+  const s = Math.sin(om);
+  const w0 = Math.sin((1 - t) * om) / s, w1 = Math.sin(t * om) / s;
+  return [a[0] * w0 + b[0] * w1, a[1] * w0 + b[1] * w1, a[2] * w0 + b[2] * w1];
+}
+
+function samplePolylineVec(pts: [number, number, number][], u: number): [number, number, number] {
+  const n = pts.length - 1;
+  const clamped = Math.max(0, Math.min(0.9999, u));
+  const scaled = clamped * n;
+  const i = Math.min(n - 1, Math.floor(scaled));
+  return slerpVec(pts[i], pts[i + 1], scaled - i);
+}
+
+type StarshipPadId = "tx" | "la" | "fl";
+type StarshipPad = { id: StarshipPadId; lon: number; lat: number; incDeg: number };
+const STARSHIP_PADS: StarshipPad[] = [
+  { id: "tx", lon: -97.156, lat: 25.997, incDeg: 33 },
+  { id: "la", lon: -90.00,  lat: 29.20,  incDeg: 35 },
+  { id: "fl", lon: -80.604, lat: 28.608, incDeg: 36 },
+];
+const STARSHIP_DUR = 38.0;
+
+function buildOrbitBasis(pad: StarshipPad): { U: [number, number, number]; V: [number, number, number] } {
+  const U = lonLatVec(pad.lon, pad.lat);
+  const lo = pad.lon * (Math.PI / 180), la = pad.lat * (Math.PI / 180);
+  const E: [number, number, number] = [Math.cos(lo), 0, -Math.sin(lo)];
+  const N: [number, number, number] = [-Math.sin(la) * Math.sin(lo), Math.cos(la), -Math.sin(la) * Math.cos(lo)];
+  const az = pad.incDeg * (Math.PI / 180);
+  const ca = Math.cos(az), sa = Math.sin(az);
+  return { U, V: [E[0] * ca + N[0] * sa, E[1] * ca + N[1] * sa, E[2] * ca + N[2] * sa] };
+}
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -1991,6 +2190,13 @@ function traceRingOnGlobe(
 ) {
   const cz = M.m20 * rg.bx + M.m21 * rg.by + M.m22 * rg.bz;
   if (cz + rg.sinR < -0.002) return;
+  if (R > 420) {
+    const rxC = M.m00 * rg.bx + M.m01 * rg.by + M.m02 * rg.bz;
+    const ryC = M.m10 * rg.bx + M.m11 * rg.by + M.m12 * rg.bz;
+    const radPx = rg.sinR * R + 28;
+    const sxC = cx + rxC * R, syC = cy - ryC * R;
+    if (sxC + radPx < 0 || sxC - radPx > ctx.canvas.width || syC + radPx < 0 || syC - radPx > ctx.canvas.height) return;
+  }
 
   const xyz = rg.xyz;
   const n = rg.n;
@@ -3189,6 +3395,19 @@ export default function WorldMap() {
   const cloudsRef = useRef<boolean>(clouds);
   cloudsRef.current = clouds;
   const toggleClouds = () => { setCloudsState((c) => { const next = !c; cloudsRef.current = next; saveClouds(next); return next; }); };
+  const [dayNight, setDayNightState] = useState<boolean>(loadDayNight);
+  const dayNightRef = useRef<boolean>(dayNight);
+  dayNightRef.current = dayNight;
+  const toggleDayNight = () => { setDayNightState((d) => { const next = !d; dayNightRef.current = next; saveDayNight(next); return next; }); };
+  const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
+  const [starship, setStarshipState] = useState<{ pad: StarshipPad; startMs: number; phaseLabel: string } | null>(null);
+  const starshipRef = useRef<{ pad: StarshipPad; startMs: number; U: [number, number, number]; V: [number, number, number] } | null>(null);
+  useEffect(() => {
+    if (!launchMenuOpen) return;
+    const close = () => setLaunchMenuOpen(false);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [launchMenuOpen]);
   const [langOpen, setLangOpen] = useState(false);
   const setLang = (l: Lang) => { setLangState(l); saveLang(l); setLangOpen(false); };
   const T = UI[lang];
@@ -3699,7 +3918,7 @@ export default function WorldMap() {
 
   const zoomAt = (factor: number, animated: boolean) => {
     const g = globeRef.current;
-    const z2 = Math.max(0.85, Math.min(24, g.zoom * factor));
+    const z2 = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, g.zoom * factor));
     if (animated) animateGlobeTo(g.q, z2, 340);
     else { stopGlobeMotion(); globeRef.current = { ...g, zoom: z2 }; scheduleGlobeDraw(); }
   };
@@ -3852,7 +4071,7 @@ export default function WorldMap() {
   const drawGlobeNow = (pulseVal = 0) => {
     const canvas = globeCanvasRef.current;
     if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const W = size.w, H = size.h;
     const pw = Math.max(1, Math.round(W * dpr));
     const ph = Math.max(1, Math.round(H * dpr));
@@ -3895,6 +4114,38 @@ export default function WorldMap() {
         ctx.arc(sx, sy, st[2], 0, TAU);
         ctx.fill();
       }
+      {
+        const nowS = performance.now() * 0.001;
+        const period = 10.8;
+        const cyc = Math.floor(nowS / period);
+        const localT = (nowS % period) / 0.88;
+        if (localT >= 0 && localT <= 1) {
+          const h1 = Math.sin(cyc * 127.1 + 311.7) * 43758.5453;
+          const r1 = h1 - Math.floor(h1);
+          const h2 = Math.sin(cyc * 269.5 + 183.3) * 43758.5453;
+          const r2 = h2 - Math.floor(h2);
+          const x0 = (0.08 + r1 * 0.72) * W;
+          const y0 = (0.06 + r2 * 0.34) * H;
+          const dx = (r1 > 0.5 ? -1 : 1) * (150 + r2 * 120);
+          const dy = 75 + r1 * 65;
+          const hx = x0 + dx * localT, hy = y0 + dy * localT;
+          const tail = Math.max(0, localT - 0.28);
+          const tx = x0 + dx * tail, ty = y0 + dy * tail;
+          if (Math.hypot(hx - cx, hy - cy) > R + 6) {
+            const fade = Math.sin(localT * Math.PI);
+            const gSt = ctx.createLinearGradient(tx, ty, hx, hy);
+            gSt.addColorStop(0, "rgba(180,225,255,0)");
+            gSt.addColorStop(0.7, `rgba(215,240,255,${(0.45 * fade).toFixed(3)})`);
+            gSt.addColorStop(1, `rgba(255,255,255,${(0.95 * fade).toFixed(3)})`);
+            ctx.save();
+            ctx.strokeStyle = gSt; ctx.lineWidth = 1.6; ctx.lineCap = "round";
+            ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+            ctx.fillStyle = `rgba(255,255,255,${(0.95 * fade).toFixed(3)})`;
+            ctx.beginPath(); ctx.arc(hx, hy, 1.5, 0, TAU); ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
       ctx.globalAlpha = 1;
     } else {
       // Soft studio drop shadow beneath the globe
@@ -3928,10 +4179,9 @@ export default function WorldMap() {
     ctx.fill();
 
     // 3. Clip to Earth sphere
+    const fullCover = R > Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 6;
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, TAU);
-    ctx.clip();
+    if (!fullCover) { ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip(); }
 
     // 4. Base 3D Ocean sphere = luminous shallow continental shelf (0-200m)
     const lx = cx - R * 0.30, ly = cy - R * 0.28;
@@ -3948,7 +4198,7 @@ export default function WorldMap() {
       ocGrad.addColorStop(1, "#4c9bcc");
     }
     ctx.fillStyle = ocGrad;
-    ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
+    ctx.fillRect(0, 0, W, H);
 
     // 5. True shallow-to-deep 3D Bathymetry bands (200m -> 1000m -> 2000m, nonzero winding with holes!)
     const bathyCols = dark ? ["#0d5d96", "#084174", "#042a55"] : ["#86cde9", "#6ab8de", "#52a2d0"];
@@ -4018,23 +4268,58 @@ export default function WorldMap() {
       for (let j = 0; j < c.rings.length; j++) traceRingOnGlobe(ctx, c.rings[j], M, cx, cy, R);
     }
     ctx.lineJoin = "round";
+    const zCoast = Math.min(g.zoom, 12);
     ctx.strokeStyle = dark ? "rgba(96,232,245,0.22)" : "rgba(225,250,255,0.62)";
-    ctx.lineWidth = Math.min(8, 4.2 + Math.sqrt(g.zoom) * 1.15);
+    ctx.lineWidth = Math.min(6.2, 3.8 + Math.sqrt(zCoast) * 0.72);
     ctx.stroke();
-    // Directional SE coastline drop shadow (away from upper-left studio light) so land visibly rises out of sea
     ctx.save();
-    ctx.translate(1.3, 1.5);
+    const shOff = Math.max(0.55, 1.35 / Math.pow(Math.max(1, g.zoom / 3.5), 0.35));
+    ctx.translate(shOff, shOff * 1.12);
     ctx.strokeStyle = dark ? "rgba(1,8,20,0.52)" : "rgba(8,36,68,0.24)";
-    ctx.lineWidth = Math.min(3.8, 2.2 + Math.sqrt(g.zoom) * 0.4);
+    ctx.lineWidth = Math.min(3.2, 2.0 + Math.sqrt(zCoast) * 0.32);
     ctx.stroke();
     ctx.restore();
     ctx.strokeStyle = dark ? "rgba(2,12,26,0.38)" : "rgba(10,45,82,0.16)";
-    ctx.lineWidth = Math.min(2.6, 1.4 + Math.sqrt(g.zoom) * 0.3);
+    ctx.lineWidth = Math.min(2.1, 1.25 + Math.sqrt(zCoast) * 0.22);
     ctx.stroke();
 
-    // 8. Countries (vivid continent palettes, Russia deep crimson, crisp borders)
+    // 7b. Animated ocean currents (delicate flowing streamlines, enhanced in Waters mode)
+    {
+      const nowSec = performance.now() * 0.001;
+      const inWaters = dialRef.current.tab === "waters";
+      const curAlpha = (inWaters ? (dark ? 0.38 : 0.32) : (dark ? 0.17 : 0.14)) * (g.zoom > 5 ? Math.max(0.25, 1 - (g.zoom - 5) / 14) : 1);
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineWidth = inWaters ? 1.55 : 1.05;
+      ctx.setLineDash([7, 13]);
+      ctx.lineDashOffset = -(nowSec * 15) % 20;
+      for (let ci = 0; ci < OCEAN_CURRENTS.length; ci++) {
+        const cur = OCEAN_CURRENTS[ci];
+        ctx.strokeStyle = cur.warm
+          ? (dark ? `rgba(255,186,128,${curAlpha.toFixed(3)})` : `rgba(220,120,64,${curAlpha.toFixed(3)})`)
+          : (dark ? `rgba(128,228,255,${curAlpha.toFixed(3)})` : `rgba(28,128,186,${curAlpha.toFixed(3)})`);
+        ctx.beginPath();
+        let pen = false;
+        const steps = (cur.pts.length - 1) * 8;
+        for (let s = 0; s <= steps; s++) {
+          const v = samplePolylineVec(cur.pts, s / steps);
+          const vz = M.m20 * v[0] + M.m21 * v[1] + M.m22 * v[2];
+          if (vz > 0.02) {
+            const sx = cx + (M.m00 * v[0] + M.m01 * v[1] + M.m02 * v[2]) * R;
+            const sy = cy - (M.m10 * v[0] + M.m11 * v[1] + M.m12 * v[2]) * R;
+            if (!pen) { ctx.moveTo(sx, sy); pen = true; } else ctx.lineTo(sx, sy);
+          } else { pen = false; }
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 8. Countries (vivid continent palettes, Russia deep crimson, razor-sharp zoom-adaptive borders)
     const borderStroke = dark ? "rgba(6,16,32,0.56)" : "rgba(255,255,255,0.82)";
-    const borderW = Math.max(0.45, Math.min(1.45, 0.72 * Math.pow(g.zoom, 0.25)));
+    const borderW = g.zoom <= 5
+      ? Math.max(0.50, Math.min(1.06, 0.72 * Math.pow(g.zoom, 0.22)))
+      : Math.max(0.58, 1.06 / Math.pow(g.zoom / 5, 0.24));
     const qz = quizRef.current;
     const wf = wrongFlash;
 
@@ -4097,13 +4382,51 @@ export default function WorldMap() {
 
     // 8b. Live 3D normal-mapped mountain lighting, sculpted ocean-floor bathymetry,
     // moving Blinn-Phong ocean sun glint, sunken coastline bevel, and physical museum-globe grain.
-    drawSurfaceOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom);
+    const sunVec = getSubsolarVec(Date.now());
+    const dnOn = dayNightRef.current;
+    drawSurfaceOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, sunVec, dnOn);
+
+    // 8b-lights. Warm golden city lights glowing on the night side
+    if (dnOn) {
+      const lightZoomFade = g.zoom <= 6 ? 1 : Math.max(0.32, 1 - (g.zoom - 6) / 22);
+      ctx.save();
+      for (let i = 0; i < CITY_VECS.length; i++) {
+        const c = CITY_VECS[i];
+        const v = c.v;
+        const sunDot = v[0] * sunVec[0] + v[1] * sunVec[1] + v[2] * sunVec[2];
+        if (sunDot > 0.08) continue;
+        const vz = M.m20 * v[0] + M.m21 * v[1] + M.m22 * v[2];
+        if (vz <= 0.04) continue;
+        const nightI = Math.min(1, (0.08 - sunDot) / 0.26) * Math.min(1, (vz - 0.04) * 3.5) * lightZoomFade;
+        const sx = cx + (M.m00 * v[0] + M.m01 * v[1] + M.m02 * v[2]) * R;
+        const sy = cy - (M.m10 * v[0] + M.m11 * v[1] + M.m12 * v[2]) * R;
+        const rad = Math.max(3.2, Math.min(14, (3.2 + c.w * 4.5) * Math.pow(g.zoom, 0.32)));
+        const gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
+        gr.addColorStop(0, `rgba(255,232,165,${(0.78 * nightI * c.w).toFixed(3)})`);
+        gr.addColorStop(0.45, `rgba(255,174,66,${(0.34 * nightI * c.w).toFixed(3)})`);
+        gr.addColorStop(1, "rgba(255,150,40,0)");
+        ctx.fillStyle = gr;
+        ctx.beginPath(); ctx.arc(sx, sy, rad, 0, TAU); ctx.fill();
+        ctx.fillStyle = `rgba(255,244,204,${(0.88 * nightI).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(sx, sy, Math.max(0.85, 1.15 * c.w), 0, TAU); ctx.fill();
+        for (let k = 0; k < c.sub.length; k++) {
+          const sv = c.sub[k];
+          const svz = M.m20 * sv[0] + M.m21 * sv[1] + M.m22 * sv[2];
+          if (svz <= 0.05) continue;
+          const ssx = cx + (M.m00 * sv[0] + M.m01 * sv[1] + M.m02 * sv[2]) * R;
+          const ssy = cy - (M.m10 * sv[0] + M.m11 * sv[1] + M.m12 * sv[2]) * R;
+          ctx.fillStyle = `rgba(255,210,125,${(0.62 * nightI * c.w).toFixed(3)})`;
+          ctx.beginPath(); ctx.arc(ssx, ssy, 0.85, 0, TAU); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
 
     // 8c. Subtly engraved (debossed) country borders pressed into the curved globe shell
     ctx.lineJoin = "round";
-    // Pass 1: delicate warm sunlit bevel on lower-right edge of each engraved groove
+    const bevelOff = Math.max(0.24, 0.52 / Math.pow(Math.max(1, g.zoom / 3.5), 0.35));
     ctx.save();
-    ctx.translate(0.55, 0.55);
+    ctx.translate(bevelOff, bevelOff);
     ctx.strokeStyle = dark ? "rgba(255,250,236,0.16)" : "rgba(255,255,255,0.58)";
     ctx.lineWidth = borderW * 0.85;
     for (let k = 0; k < GLOBE_DRAW_ORDER.length; k++) {
@@ -4138,7 +4461,7 @@ export default function WorldMap() {
       litGrad.addColorStop(1, "rgba(8,28,62,0.26)");
     }
     ctx.fillStyle = litGrad;
-    ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
+    ctx.fillRect(0, 0, W, H);
 
     // 10. Crisp luminous borders + glow for hover, wrong-flash, and selected countries (stroke-only so relief shines through!)
     const drawHighlightStroke = (ci: number, stroke: string, glow: string | null, lw: number) => {
@@ -4174,7 +4497,64 @@ export default function WorldMap() {
 
     // 11. Multi-layered Fresnel horizon haze + whisper-thin toggleable drifting clouds (WebGL with 2D fallback)
     const cloudPhase = performance.now() * 0.000018;
-    const drewAtmo = drawAtmoOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, cloudsRef.current, cloudPhase);
+    // 10b. Faint contrails & maritime shipping lanes (smoothly fade out when zoomed in > 2.4)
+    if (g.zoom < 2.45) {
+      const tNow = performance.now() * 0.001;
+      const trafficAlpha = g.zoom <= 1.7 ? 1 : (2.45 - g.zoom) / 0.75;
+      ctx.save();
+      ctx.lineCap = "round";
+      for (let i = 0; i < SHIP_LANES.length; i++) {
+        const lane = SHIP_LANES[i];
+        const u = (tNow * lane.spd + lane.ph) % 1;
+        const head = samplePolylineVec(lane.pts, u);
+        const hz = M.m20 * head[0] + M.m21 * head[1] + M.m22 * head[2];
+        if (hz > 0.06) {
+          const hx = cx + (M.m00 * head[0] + M.m01 * head[1] + M.m02 * head[2]) * R;
+          const hy = cy - (M.m10 * head[0] + M.m11 * head[1] + M.m12 * head[2]) * R;
+          const tail = samplePolylineVec(lane.pts, Math.max(0, u - 0.045));
+          const tx = cx + (M.m00 * tail[0] + M.m01 * tail[1] + M.m02 * tail[2]) * R;
+          const ty = cy - (M.m10 * tail[0] + M.m11 * tail[1] + M.m12 * tail[2]) * R;
+          const gW = ctx.createLinearGradient(tx, ty, hx, hy);
+          gW.addColorStop(0, "rgba(180,235,255,0)");
+          gW.addColorStop(1, dark ? `rgba(175,235,255,${(0.38 * trafficAlpha).toFixed(3)})` : `rgba(255,255,255,${(0.55 * trafficAlpha).toFixed(3)})`);
+          ctx.strokeStyle = gW; ctx.lineWidth = 1.0;
+          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+          ctx.fillStyle = dark ? `rgba(235,250,255,${(0.75 * trafficAlpha).toFixed(3)})` : `rgba(255,252,240,${(0.85 * trafficAlpha).toFixed(3)})`;
+          ctx.beginPath(); ctx.arc(hx, hy, 1.35, 0, TAU); ctx.fill();
+        }
+      }
+      for (let i = 0; i < AIR_CORRIDORS.length; i++) {
+        const ac = AIR_CORRIDORS[i];
+        const raw = (tNow * ac.spd + ac.ph) % 2;
+        const rev = raw >= 1;
+        const u = rev ? 2 - raw : raw;
+        const head = slerpVec(ac.a, ac.b, u);
+        const hz = M.m20 * head[0] + M.m21 * head[1] + M.m22 * head[2];
+        if (hz > 0.05) {
+          const hx = cx + (M.m00 * head[0] + M.m01 * head[1] + M.m02 * head[2]) * R;
+          const hy = cy - (M.m10 * head[0] + M.m11 * head[1] + M.m12 * head[2]) * R;
+          ctx.beginPath();
+          let pen = false;
+          for (let s = 7; s >= 0; s--) {
+            const su = Math.max(0, Math.min(1, u + (rev ? 1 : -1) * s * 0.013));
+            const pv = slerpVec(ac.a, ac.b, su);
+            const pz = M.m20 * pv[0] + M.m21 * pv[1] + M.m22 * pv[2];
+            if (pz > 0.03) {
+              const px = cx + (M.m00 * pv[0] + M.m01 * pv[1] + M.m02 * pv[2]) * R;
+              const py = cy - (M.m10 * pv[0] + M.m11 * pv[1] + M.m12 * pv[2]) * R;
+              if (!pen) { ctx.moveTo(px, py); pen = true; } else ctx.lineTo(px, py);
+            }
+          }
+          ctx.strokeStyle = dark ? `rgba(230,245,255,${(0.32 * trafficAlpha).toFixed(3)})` : `rgba(255,255,255,${(0.46 * trafficAlpha).toFixed(3)})`;
+          ctx.lineWidth = 0.95; ctx.stroke();
+          ctx.fillStyle = `rgba(255,255,255,${(0.88 * trafficAlpha).toFixed(3)})`;
+          ctx.beginPath(); ctx.arc(hx, hy, 1.4, 0, TAU); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    const drewAtmo = drawAtmoOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, cloudsRef.current, cloudPhase, sunVec, dnOn);
     if (!drewAtmo) {
       const rimGrad = ctx.createRadialGradient(cx, cy, R * 0.80, cx, cy, R);
       if (dark) {
@@ -4188,17 +4568,154 @@ export default function WorldMap() {
         rimGrad.addColorStop(1, "rgba(255,255,255,0.58)");
       }
       ctx.fillStyle = rimGrad;
-      ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
+      ctx.fillRect(0, 0, W, H);
     }
 
     ctx.restore();
 
+    // 11b. 3D Starship Launch Simulation (outside globe clip so 3D orbits & ascent plumes soar into space!)
+    {
+      const ss = starshipRef.current;
+      if (ss) {
+        const elap = (performance.now() - ss.startMs) * 0.001;
+        const t = Math.min(1, Math.max(0, elap / STARSHIP_DUR));
+        const { U, V } = ss;
+        const proj3D = (theta: number, alt: number) => {
+          const ct = Math.cos(theta), st = Math.sin(theta);
+          const rad = 1 + alt;
+          const wx = (U[0] * ct + V[0] * st) * rad;
+          const wy = (U[1] * ct + V[1] * st) * rad;
+          const wz = (U[2] * ct + V[2] * st) * rad;
+          const vx = M.m00 * wx + M.m01 * wy + M.m02 * wz;
+          const vy = M.m10 * wx + M.m11 * wy + M.m12 * wz;
+          const vz = M.m20 * wx + M.m21 * wy + M.m22 * wz;
+          const vis = vz >= 0 || (vx * vx + vy * vy) >= 0.992;
+          return { x: cx + vx * R, y: cy - vy * R, vz, vis };
+        };
+        const sTheta = (u: number): number => {
+          if (u < 0.18) { const p = u / 0.18; return 0.26 * p * p; }
+          if (u < 0.84) { const p = (u - 0.18) / 0.66; return 0.26 + p * (3 * TAU - 0.58); }
+          const p = (u - 0.84) / 0.16;
+          return (3 * TAU - 0.32) + 0.32 * (1 - Math.pow(1 - p, 2));
+        };
+        const sAlt = (u: number): number => {
+          if (u < 0.18) { const p = u / 0.18; return 0.145 * Math.sin(p * Math.PI * 0.5); }
+          if (u < 0.84) return 0.145 + 0.012 * Math.sin((u - 0.18) * 18);
+          return 0.145 * Math.pow(1 - (u - 0.84) / 0.16, 1.45);
+        };
+        const padP = proj3D(0, 0.002);
+        if (padP.vis) {
+          const pulse = 0.6 + 0.4 * Math.sin(elap * 5.5);
+          ctx.save();
+          ctx.strokeStyle = `rgba(255,205,112,${(0.65 * pulse).toFixed(3)})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(padP.x, padP.y, 4.5 + pulse * 3, 0, TAU); ctx.stroke();
+          ctx.fillStyle = "#ffe69c";
+          ctx.beginPath(); ctx.arc(padP.x, padP.y, 2.6, 0, TAU); ctx.fill();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.lineCap = "round";
+        const trailSpan = t < 0.18 ? t : 0.14;
+        const trailSteps = 44;
+        for (let i = 0; i < trailSteps; i++) {
+          const u0 = Math.max(0, t - trailSpan * (1 - i / trailSteps));
+          const u1 = Math.max(0, t - trailSpan * (1 - (i + 1) / trailSteps));
+          const p0 = proj3D(sTheta(u0), sAlt(u0));
+          const p1 = proj3D(sTheta(u1), sAlt(u1));
+          if (!p0.vis || !p1.vis) continue;
+          const frac = (i + 1) / trailSteps;
+          const isReentry = u1 > 0.85 && u1 < 0.97;
+          const isAscent = u1 < 0.18;
+          ctx.strokeStyle = isReentry
+            ? `rgba(255,105,145,${(0.85 * frac * frac).toFixed(3)})`
+            : isAscent
+              ? `rgba(255,186,78,${(0.88 * frac * frac).toFixed(3)})`
+              : `rgba(125,228,255,${(0.68 * frac * frac).toFixed(3)})`;
+          ctx.lineWidth = isReentry ? 3.4 * frac : isAscent ? 3.0 * frac : 2.1 * frac;
+          ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+        }
+        ctx.restore();
+        if (t >= 0.175 && t <= 0.37) {
+          if (t < 0.215) {
+            const fp = proj3D(0.26, 0.145);
+            if (fp.vis) {
+              const fa = Math.max(0, 1 - Math.abs((t - 0.185) / 0.03));
+              const fg = ctx.createRadialGradient(fp.x, fp.y, 0, fp.x, fp.y, 18);
+              fg.addColorStop(0, `rgba(255,250,220,${(0.95 * fa).toFixed(3)})`);
+              fg.addColorStop(0.5, `rgba(255,165,60,${(0.55 * fa).toFixed(3)})`);
+              fg.addColorStop(1, "rgba(255,120,30,0)");
+              ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fp.x, fp.y, 18, 0, TAU); ctx.fill();
+            }
+          }
+          const bp = Math.min(1, Math.max(0, (t - 0.18) / 0.16));
+          const bTheta = 0.26 * (1 - bp * bp * (3 - 2 * bp));
+          const bAlt = 0.145 * (1 - bp) + 0.035 * Math.sin(bp * Math.PI);
+          const bPos = proj3D(bTheta, bAlt);
+          if (bPos.vis && bp < 1) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(255,195,110,0.48)"; ctx.lineWidth = 1.4; ctx.setLineDash([3, 4]);
+            ctx.beginPath();
+            for (let s = 0; s <= 12; s++) {
+              const su = Math.max(0, bp - s * 0.025);
+              const sp = proj3D(0.26 * (1 - su * su * (3 - 2 * su)), 0.145 * (1 - su) + 0.035 * Math.sin(su * Math.PI));
+              if (s === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+            }
+            ctx.stroke(); ctx.restore();
+            if (bp < 0.25 || bp > 0.72) {
+              const bg = ctx.createRadialGradient(bPos.x, bPos.y, 0, bPos.x, bPos.y, 11);
+              bg.addColorStop(0, "rgba(255,240,190,0.95)"); bg.addColorStop(0.5, "rgba(255,145,45,0.55)"); bg.addColorStop(1, "rgba(255,100,20,0)");
+              ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(bPos.x, bPos.y, 11, 0, TAU); ctx.fill();
+            }
+            ctx.fillStyle = "#e2ecf7";
+            ctx.beginPath(); ctx.arc(bPos.x, bPos.y, 2.8, 0, TAU); ctx.fill();
+          }
+          if (t >= 0.335 && t <= 0.37 && padP.vis) {
+            const ca = 1 - (t - 0.335) / 0.035;
+            ctx.save(); ctx.strokeStyle = `rgba(255,220,130,${(0.9 * ca).toFixed(3)})`; ctx.lineWidth = 2.2;
+            ctx.beginPath(); ctx.arc(padP.x, padP.y, 5 + (1 - ca) * 18, 0, TAU); ctx.stroke(); ctx.restore();
+          }
+        }
+        const curPos = proj3D(sTheta(t), sAlt(t));
+        const prevPos = proj3D(sTheta(Math.max(0, t - 0.004)), sAlt(Math.max(0, t - 0.004)));
+        if (curPos.vis) {
+          const ang = Math.atan2(curPos.y - prevPos.y, curPos.x - prevPos.x);
+          const isAscent = t < 0.19, isReentry = t > 0.85 && t < 0.975, isLanding = t >= 0.96 && t < 0.995;
+          ctx.save(); ctx.translate(curPos.x, curPos.y); ctx.rotate(ang);
+          if (isAscent || isLanding) {
+            const pl = ctx.createRadialGradient(-7, 0, 0, -7, 0, isAscent ? 15 : 11);
+            pl.addColorStop(0, "rgba(255,252,225,0.98)"); pl.addColorStop(0.45, "rgba(255,162,48,0.72)"); pl.addColorStop(1, "rgba(255,80,20,0)");
+            ctx.fillStyle = pl; ctx.beginPath(); ctx.arc(-7, 0, isAscent ? 15 : 11, 0, TAU); ctx.fill();
+          } else if (isReentry) {
+            const pl = ctx.createRadialGradient(2, 0, 0, 0, 0, 16);
+            pl.addColorStop(0, "rgba(255,240,210,0.96)"); pl.addColorStop(0.42, "rgba(255,112,92,0.78)"); pl.addColorStop(0.78, "rgba(218,52,188,0.42)"); pl.addColorStop(1, "rgba(180,30,160,0)");
+            ctx.fillStyle = pl; ctx.beginPath(); ctx.arc(0, 0, 16, 0, TAU); ctx.fill();
+          } else {
+            const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, 9);
+            gl.addColorStop(0, "rgba(195,242,255,0.75)"); gl.addColorStop(1, "rgba(110,210,255,0)");
+            ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, 0, 9, 0, TAU); ctx.fill();
+          }
+          ctx.fillStyle = "#f4f8ff"; ctx.strokeStyle = "#1b2c44"; ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(7.5, 0); ctx.lineTo(-4.5, -2.8); ctx.lineTo(-6.2, -4.2); ctx.lineTo(-5.2, 0); ctx.lineTo(-6.2, 4.2); ctx.lineTo(-4.5, 2.8);
+          ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+        }
+        if (t >= 0.975 && padP.vis) {
+          const sp = (t - 0.975) / 0.025;
+          ctx.save(); ctx.strokeStyle = `rgba(255,228,132,${(0.95 * (1 - sp * 0.7)).toFixed(3)})`; ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.arc(padP.x, padP.y, 4 + sp * 24, 0, TAU); ctx.stroke(); ctx.restore();
+        }
+      }
+    }
+
     // 12. Crisp atmospheric sphere edge
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, TAU);
-    ctx.strokeStyle = dark ? "rgba(145,222,255,0.52)" : "rgba(255,255,255,0.82)";
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
+    if (!fullCover) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, TAU);
+      ctx.strokeStyle = dark ? "rgba(145,222,255,0.52)" : "rgba(255,255,255,0.82)";
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+    }
 
     // 12b. Major Bodies of Water (Oceans, Seas & 3D Glowing Rivers) when Waters tab/quiz is active
     const wgActive = activeWaterGroup();
@@ -4451,17 +4968,77 @@ export default function WorldMap() {
   useEffect(() => {
     scheduleGlobeDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dark, size.w, size.h, selected, hover, selectedWater, hoverWater, dial, wrongFlash, quiz, clouds]);
+  }, [dark, size.w, size.h, selected, hover, selectedWater, hoverWater, dial, wrongFlash, quiz, clouds, dayNight, starship]);
 
   useEffect(() => {
-    if (!clouds) return;
-    const id = window.setInterval(() => {
-      if (document.hidden || pointers.current.size > 0 || globeAnimRef.current !== null || globeInertiaRef.current !== null) return;
-      scheduleGlobeDraw();
-    }, 350);
-    return () => window.clearInterval(id);
+    let tid = 0;
+    let alive = true;
+    const step = () => {
+      if (!alive) return;
+      let delay = 360;
+      if (!document.hidden && pointers.current.size === 0 && globeAnimRef.current === null && globeInertiaRef.current === null && starshipRef.current === null) {
+        const t0 = performance.now();
+        drawGlobeRef.current(0);
+        const dt = performance.now() - t0;
+        delay = Math.max(360, Math.min(1400, Math.round(dt * 3)));
+      }
+      tid = window.setTimeout(step, delay);
+    };
+    tid = window.setTimeout(step, 360);
+    return () => { alive = false; window.clearTimeout(tid); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clouds]);
+  }, []);
+
+  const startStarshipLaunch = (pad: StarshipPad) => {
+    setLaunchMenuOpen(false);
+    const { U, V } = buildOrbitBasis(pad);
+    const startMs = performance.now();
+    starshipRef.current = { pad, startMs, U, V };
+    setStarshipState({ pad, startMs, phaseLabel: T.phaseLiftoff });
+    animateGlobeTo(quatFromLonLat(pad.lon + 14, Math.max(-60, pad.lat - 4)), 1.24, 900);
+  };
+  const stopStarshipLaunch = () => {
+    starshipRef.current = null;
+    setStarshipState(null);
+    scheduleGlobeDraw();
+  };
+  useEffect(() => {
+    if (!starship) return;
+    let raf = 0;
+    let lastLabel = starship.phaseLabel;
+    const tick = () => {
+      const ss = starshipRef.current;
+      if (!ss) return;
+      const elap = (performance.now() - ss.startMs) * 0.001;
+      const t = elap / STARSHIP_DUR;
+      const nextLabel = t < 0.18 ? T.phaseLiftoff
+        : t < 0.34 ? T.phaseBoosterReturn
+        : t < 0.84 ? T.phaseOrbit.replace("{n}", String(Math.min(3, Math.floor(((t - 0.18) / 0.66) * 3) + 1)))
+        : t < 0.975 ? T.phaseReentry
+        : T.phaseTouchdown;
+      if (nextLabel !== lastLabel) {
+        lastLabel = nextLabel;
+        setStarshipState((prev) => (prev ? { ...prev, phaseLabel: nextLabel } : null));
+      }
+      const f0 = performance.now();
+      drawGlobeRef.current(0);
+      const fdt = performance.now() - f0;
+      if (elap >= STARSHIP_DUR + 1.4) {
+        starshipRef.current = null;
+        setStarshipState(null);
+        scheduleGlobeDraw();
+        return;
+      }
+      if (fdt > 55) {
+        raf = window.setTimeout(() => { raf = requestAnimationFrame(tick); }, Math.min(500, Math.round(fdt * 2.8)));
+      } else {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(raf); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [starship?.startMs, lang]);
 
   useEffect(() => {
     RELIEF_ON_READY = () => scheduleGlobeDraw();
@@ -4600,7 +5177,7 @@ export default function WorldMap() {
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       const midX = (pts[0].x + pts[1].x) * 0.5;
       const midY = (pts[0].y + pts[1].y) * 0.5;
-      const z2 = Math.max(0.85, Math.min(24, g.pinchDist > 0 ? g.pinchZoom * (dist / g.pinchDist) : globeRef.current.zoom));
+      const z2 = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, g.pinchDist > 0 ? g.pinchZoom * (dist / g.pinchDist) : globeRef.current.zoom));
       globeRef.current = { ...globeRef.current, zoom: z2 };
       rotateGlobeByPixels(midX - g.pinchMidX, midY - g.pinchMidY);
       g.pinchMidX = midX; g.pinchMidY = midY;
@@ -5524,6 +6101,26 @@ export default function WorldMap() {
           </button>
         )}
         <button
+          aria-label={dayNight ? T.dayNightOn : T.dayNightOff}
+          aria-pressed={dayNight}
+          title={dayNight ? T.dayNightOn : T.dayNightOff}
+          data-daynight-btn
+          className="wm-ctl"
+          onClick={toggleDayNight}
+          style={{
+            ...btnStyle,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            border: "1px solid " + (dayNight ? (dark ? "rgba(255,205,112,0.52)" : "rgba(184,124,16,0.42)") : P.btnEdge),
+            color: dayNight ? (dark ? "#ffd580" : "#b06e08") : P.btnText,
+            opacity: dayNight ? 1 : 0.72,
+          }}
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3a6.5 6.5 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            {dayNight && <circle cx="17.5" cy="6.5" r="1.4" fill="currentColor" stroke="none" />}
+          </svg>
+        </button>
+        <button
           aria-label={clouds ? T.cloudsOn : T.cloudsOff}
           aria-pressed={clouds}
           title={clouds ? T.cloudsOn : T.cloudsOff}
@@ -5548,11 +6145,84 @@ export default function WorldMap() {
         {langSelector}
       </div>
       {!quiz && !sel && !selWater && (
-        <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", gap: 8 }}>
-          <button aria-label={quizBtnLabel} data-quiz-open className="wm-ctl" onClick={startWheelQuiz} style={{ ...pillBtn, height: 42, maxWidth: "calc(100vw - 28px)", background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
+        <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", alignItems: "center", gap: 8, zIndex: 12 }}>
+          <button aria-label={quizBtnLabel} data-quiz-open className="wm-ctl" onClick={startWheelQuiz} style={{ ...pillBtn, height: 42, maxWidth: "calc(100vw - 132px)", background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "0 0 auto" }}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
             <span data-quiz-open-label style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{quizBtnLabel}</span>
           </button>
+          <div style={{ position: "relative" }} onPointerDown={(e) => e.stopPropagation()}>
+            <button
+              aria-label={T.starship}
+              title={T.starship}
+              data-starship-btn
+              className="wm-ctl"
+              onClick={() => setLaunchMenuOpen((o) => !o)}
+              style={{
+                ...btnStyle,
+                width: 42, height: 42, borderRadius: 999,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                border: "1px solid " + (starship || launchMenuOpen ? (dark ? "rgba(255,190,92,0.68)" : "rgba(210,115,24,0.58)") : P.btnEdge),
+                color: starship || launchMenuOpen ? (dark ? "#ffd27d" : "#c0560a") : P.btnText,
+              }}
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09Z" />
+                <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2Z" />
+                <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
+                <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+              </svg>
+            </button>
+            {launchMenuOpen && (
+              <div
+                data-starship-menu
+                style={{
+                  position: "absolute", left: 0, bottom: 50, minWidth: 224,
+                  background: P.cardBg, border: "1px solid " + P.cardEdge, borderRadius: 14,
+                  boxShadow: P.cardShadow, backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
+                  padding: "8px 6px", display: "flex", flexDirection: "column", gap: 4, zIndex: 30,
+                }}
+              >
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: P.sub, padding: "2px 10px 4px" }}>{T.chooseLaunchPad}</div>
+                {STARSHIP_PADS.map((pad) => {
+                  const name = pad.id === "tx" ? T.padTexas : pad.id === "la" ? T.padLouisiana : T.padFlorida;
+                  const sub = pad.id === "tx" ? T.padTexasSub : pad.id === "la" ? T.padLouisianaSub : T.padFloridaSub;
+                  return (
+                    <button
+                      key={pad.id}
+                      data-starship-pad={pad.id}
+                      onClick={() => startStarshipLaunch(pad)}
+                      style={{
+                        textAlign: "left", background: "transparent", border: "none", borderRadius: 10,
+                        padding: "8px 10px", cursor: "pointer", display: "flex", flexDirection: "column", gap: 1,
+                        color: P.text,
+                      }}
+                    >
+                      <span style={{ fontSize: 13.5, fontWeight: 700 }}>{name}</span>
+                      <span style={{ fontSize: 11.5, color: P.sub }}>{sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          {starship && (
+            <div
+              data-starship-pill
+              style={{
+                display: "flex", alignItems: "center", gap: 7, height: 34, padding: "0 10px 0 12px",
+                borderRadius: 999, background: P.cardBg, border: "1px solid " + (dark ? "rgba(255,190,92,0.45)" : "rgba(210,115,24,0.38)"),
+                boxShadow: P.cardShadow, backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+                fontSize: 12, fontWeight: 700, color: dark ? "#ffd78a" : "#9a4508", whiteSpace: "nowrap",
+              }}
+            >
+              <span>{starship.phaseLabel} · {starship.pad.id === "tx" ? T.padTexas : starship.pad.id === "la" ? T.padLouisiana : T.padFlorida}</span>
+              <button
+                aria-label={T.stopLaunch}
+                onClick={stopStarshipLaunch}
+                style={{ background: "transparent", border: "none", color: P.sub, cursor: "pointer", fontSize: 15, lineHeight: 1, padding: "0 2px" }}
+              >×</button>
+            </div>
+          )}
         </div>
       )}
       {skipBtn}
