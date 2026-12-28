@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v13, mastery, passport, daily flight, quiz modes & 3D flight arcs)
+// Countries of the World — 3D Interactive Globe (v14, vivid passport medallions: 6 Continent Visas + gold World Explorer Seal)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -1049,6 +1049,11 @@ const GLOBE_DATA = `
 // ---------------------------------------------------------------------------
 const RELIEF_SRC: string = "surface.webp";
 
+// v14: high-resolution cloisonne enamel & gold passport medallions (transparent circular WebP).
+const STAMP_DATA: Record<string, string> = {};
+const stampSrc = (name: string): string => STAMP_DATA[name] || "./stamps/" + name + ".webp";
+const VISA_STAMP_NAMES = ["visa_africa", "visa_asia", "visa_europe", "visa_north_america", "visa_south_america", "visa_oceania"];
+
 type ReliefGL = {
   canvas: HTMLCanvasElement;
   gl: WebGLRenderingContext;
@@ -2042,6 +2047,31 @@ function WorldSealSVG({ unlocked, dark, date }: { unlocked: boolean; dark: boole
       <path d="M23.5,22 Q32,24.5 40.5,22 M23.5,32 Q32,29.5 40.5,32" fill="none" stroke={gold} strokeWidth="0.95" />
       <text x="32" y="47" textAnchor="middle" fill={gold} fontSize="7.2" fontWeight="800" letterSpacing="1" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">{unlocked && date ? date : "197"}</text>
     </svg>
+  );
+}
+
+
+function StampMedallion({ name, unlocked, size, glow, dark }: { name: string; unlocked: boolean; size: number; glow?: string; dark: boolean }) {
+  const accent = glow || (dark ? "#f5cb6c" : "#b87c10");
+  return (
+    <img
+      data-stamp-img={name}
+      data-stamp-state={unlocked ? "unlocked" : "locked"}
+      src={stampSrc(name)}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      decoding="async"
+      width={size}
+      height={size}
+      style={{
+        width: size, height: size, flex: "0 0 auto", display: "block", borderRadius: "50%", pointerEvents: "none",
+        filter: unlocked
+          ? "drop-shadow(0 " + Math.round(size * 0.06) + "px " + Math.round(size * 0.11) + "px rgba(0,0,0," + (dark ? "0.55" : "0.32") + ")) drop-shadow(0 0 " + Math.round(size * 0.16) + "px " + accent + "88)"
+          : "grayscale(0.85) brightness(0.75) opacity(0.45) drop-shadow(0 2px 4px rgba(0,0,0,0.25))",
+        transition: "filter 240ms ease",
+      }}
+    />
   );
 }
 
@@ -3590,7 +3620,17 @@ export default function WorldMap() {
             <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
               {passportCont !== null ? (
                 <button data-passport-back className="wm-ctl" onClick={() => setPassportCont(null)} style={{ ...btnStyle, width: 34, height: 34, fontSize: 16, borderRadius: 10 }}>‹</button>
-              ) : (
+              ) : null}
+              {passportCont !== null && (() => {
+                const pool = CONT_POOLS[passportCont];
+                const done = countMastered(mastery, pool) === pool.length;
+                return (
+                  <span data-passport-cont-medallion={passportCont} style={{ display: "flex", flex: "0 0 auto" }}>
+                    <StampMedallion name={VISA_STAMP_NAMES[passportCont]} unlocked={done} size={land ? 58 : 52} glow={dark ? VISA_INK[passportCont].dark : VISA_INK[passportCont].light} dark={dark} />
+                  </span>
+                );
+              })()}
+              {passportCont === null && (
                 <span style={{
                   width: 34, height: 34, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center",
                   background: dark ? "rgba(245,203,108,0.14)" : "rgba(163,108,12,0.12)", color: goldText, border: "1px solid " + goldEdge, flex: "0 0 auto",
@@ -3624,7 +3664,7 @@ export default function WorldMap() {
                   background: worldUnlocked ? (dark ? "rgba(245,203,108,0.12)" : "rgba(184,124,16,0.10)") : cardBg,
                   border: "1px solid " + (worldUnlocked ? goldText : goldEdge),
                 }}>
-                  <WorldSealSVG unlocked={worldUnlocked} dark={dark} date={worldDate} />
+                  <StampMedallion name="seal_world" unlocked={worldUnlocked} size={land ? 84 : 76} dark={dark} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15.5, fontWeight: 700, color: worldUnlocked ? goldText : P.pillText }}>{T.worldSeal}</div>
                     <div style={{ fontSize: 12, color: P.pillSub, marginTop: 2 }}>{fmt(T.worldSealSub, { n: totalSovereign })}</div>
@@ -3649,13 +3689,25 @@ export default function WorldMap() {
                         display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "11px 8px 10px", borderRadius: 15, cursor: "pointer",
                         background: unlocked ? (dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.72)") : cardBg,
                         border: "1px solid " + (unlocked ? ink : P.pillEdge),
+                        boxShadow: unlocked ? "0 6px 18px rgba(0,0,0," + (dark ? "0.35" : "0.12") + "), 0 0 0 1px " + ink + "33, inset 0 0 22px " + ink + (dark ? "1c" : "14") : undefined,
                         color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation", textAlign: "center",
                       }}>
-                        <ContinentVisaSVG c={c} unlocked={unlocked} dark={dark} label={contName(c)} date={date} stampedText={T.visaStamped} />
+                        <StampMedallion name={VISA_STAMP_NAMES[c]} unlocked={unlocked} size={land ? 88 : 80} glow={ink} dark={dark} />
                         <div style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.15 }}>{contName(c)}</div>
-                        <div style={{ fontSize: 11.5, color: unlocked ? ink : P.pillSub, fontWeight: unlocked ? 700 : 500 }}>
-                          {earned} / {pool.length}
-                        </div>
+                        {unlocked ? (
+                          <div data-visa-mastered-pill={c} style={{
+                            display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, maxWidth: "100%", boxSizing: "border-box",
+                            fontSize: 10, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase", whiteSpace: "nowrap",
+                            color: ink, border: "1px solid " + ink + "88", background: ink + (dark ? "22" : "1a"),
+                          }}>
+                            <span>{T.mastered}</span>
+                            {date && <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", letterSpacing: 0, opacity: 0.9 }}>· {date}</span>}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: 11.5, color: P.pillSub, fontWeight: 500 }}>
+                            {earned} / {pool.length}
+                          </div>
+                        )}
                         <div style={{ width: "80%", height: 3.5, borderRadius: 999, background: dark ? "rgba(255,255,255,0.10)" : "rgba(20,40,70,0.10)", overflow: "hidden" }}>
                           <div style={{ height: "100%", width: ((earned / pool.length) * 100) + "%", background: ink, borderRadius: 999 }} />
                         </div>
@@ -3755,9 +3807,9 @@ export default function WorldMap() {
       maxWidth: "calc(100% - 28px)",
     }}>
       {stampToast.kind === "world" ? (
-        <WorldSealSVG unlocked dark={dark} date={stampToast.date} />
+        <StampMedallion name="seal_world" unlocked size={68} dark={dark} />
       ) : (
-        <ContinentVisaSVG c={stampToast.c} unlocked dark={dark} label={contName(stampToast.c)} date={stampToast.date} stampedText={T.visaStamped} />
+        <StampMedallion name={VISA_STAMP_NAMES[stampToast.c]} unlocked size={68} glow={dark ? VISA_INK[stampToast.c].dark : VISA_INK[stampToast.c].light} dark={dark} />
       )}
       <div style={{ textAlign: "left" }}>
         <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.9, textTransform: "uppercase", color: dark ? "#f5cb6c" : "#a36c0c" }}>{T.stampUnlocked}</div>
