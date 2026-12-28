@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v12, tactile normal-mapped physical globe)
+// Countries of the World — 3D Interactive Globe (v13, mastery, passport, daily flight, quiz modes & 3D flight arcs)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -359,11 +359,15 @@ const MISSED_MIN_COUNTRIES = 3;
 
 type CStat = { a: number; f: number; m: number };
 type QuizStats = { v: 1; c: Record<string, CStat>; answered: number; first: number; streak: number; best: number; cont: { a: number; f: number }[] };
-type QuizMode = { kind: "all" } | { kind: "cont"; c: number } | { kind: "missed" };
+type QuizMode = { kind: "all" } | { kind: "cont"; c: number } | { kind: "missed" } | { kind: "daily" };
+type QuizPromptMode = "name" | "flag" | "capital";
 type QuizState = {
-  mode: QuizMode; target: number; phase: "ask" | "correct" | "revealed"; tries: number;
+  mode: QuizMode; prompt: QuizPromptMode; target: number; phase: "ask" | "correct" | "revealed"; tries: number;
   used: number[]; asked: number; correct: number; streak: number;
+  dailyList?: number[]; dailyIdx?: number;
 };
+type DailySummary = { score: number; total: number; streak: number; best: number };
+type StampToast = { kind: "cont"; c: number; date: string } | { kind: "world"; date: string };
 type WrongFlash = { i: number; n: number; key: number };
 
 const emptyStats = (): QuizStats => ({ v: 1, c: {}, answered: 0, first: 0, streak: 0, best: 0, cont: [0, 1, 2, 3, 4, 5, 6].map(() => ({ a: 0, f: 0 })) });
@@ -390,7 +394,199 @@ function quizPool(mode: QuizMode, s: QuizStats): number[] {
   if (mode.kind === "missed") return missedCountries(s);
   return QUIZ_POOL.slice();
 }
-const modeLabel = (m: QuizMode, lang: Lang = "en") => m.kind === "all" ? UI[lang].allCountries : m.kind === "missed" ? UI[lang].mostMissed : CONTINENT_I18N[lang][m.c];
+const QUIZ_POOL_SET = new Set<number>(QUIZ_POOL);
+const CONT_POOLS: Record<number, number[]> = {
+  0: QUIZ_POOL.filter((i) => inQuizContinent(i, 0)),
+  1: QUIZ_POOL.filter((i) => inQuizContinent(i, 1)),
+  2: QUIZ_POOL.filter((i) => inQuizContinent(i, 2)),
+  3: QUIZ_POOL.filter((i) => inQuizContinent(i, 3)),
+  4: QUIZ_POOL.filter((i) => inQuizContinent(i, 4)),
+  5: QUIZ_POOL.filter((i) => inQuizContinent(i, 5)),
+};
+
+const MASTERY_KEY = "worldmap.mastery.v1";
+const MASTERY_TARGET = 5;
+type MasteryEntry = { streak: number; mastered: boolean; masteredAt?: string };
+type MasteryMap = Record<string, MasteryEntry>;
+let MASTERY_MEM: MasteryMap | null = null;
+
+function todayLocalISO(offsetDays = 0): string {
+  const d = new Date();
+  if (offsetDays !== 0) d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return y + "-" + m + "-" + day;
+}
+
+function loadMastery(): MasteryMap {
+  try {
+    const raw = window.localStorage.getItem(MASTERY_KEY);
+    if (!raw) return MASTERY_MEM ? MASTERY_MEM : {};
+    const parsed = JSON.parse(raw) as MasteryMap;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return MASTERY_MEM ? MASTERY_MEM : {}; }
+}
+function saveMastery(m: MasteryMap) {
+  MASTERY_MEM = m;
+  try { window.localStorage.setItem(MASTERY_KEY, JSON.stringify(m)); } catch { /* ignore */ }
+}
+function getMastery(m: MasteryMap, a3: string): MasteryEntry {
+  const e = m[a3];
+  if (!e) return { streak: 0, mastered: false };
+  return e.mastered ? { streak: MASTERY_TARGET, mastered: true, masteredAt: e.masteredAt } : { streak: Math.max(0, Math.min(MASTERY_TARGET, e.streak | 0)), mastered: false };
+}
+function applyMasteryResult(prev: MasteryMap, a3: string, firstTry: boolean): { next: MasteryMap; newlyMastered: boolean } {
+  const cur = getMastery(prev, a3);
+  if (cur.mastered) return { next: prev, newlyMastered: false };
+  const next: MasteryMap = { ...prev };
+  if (firstTry) {
+    const s = Math.min(MASTERY_TARGET, cur.streak + 1);
+    if (s >= MASTERY_TARGET) {
+      next[a3] = { streak: MASTERY_TARGET, mastered: true, masteredAt: todayLocalISO() };
+      return { next, newlyMastered: true };
+    }
+    next[a3] = { streak: s, mastered: false };
+    return { next, newlyMastered: false };
+  }
+  next[a3] = { streak: 0, mastered: false };
+  return { next, newlyMastered: false };
+}
+function countMastered(m: MasteryMap, pool: number[]): number {
+  let n = 0;
+  for (let k = 0; k < pool.length; k++) if (m[ROWS[pool[k]].a3]?.mastered) n++;
+  return n;
+}
+function latestMasteredDate(m: MasteryMap, pool: number[]): string {
+  let best = "";
+  for (let k = 0; k < pool.length; k++) {
+    const d = m[ROWS[pool[k]].a3]?.masteredAt || "";
+    if (d > best) best = d;
+  }
+  return best || todayLocalISO();
+}
+
+const PROMPT_KEY = "worldmap.prompt.v1";
+function loadPromptMode(): QuizPromptMode {
+  try {
+    const v = window.localStorage.getItem(PROMPT_KEY);
+    if (v === "name" || v === "flag" || v === "capital") return v;
+  } catch { /* ignore */ }
+  return "name";
+}
+function savePromptMode(p: QuizPromptMode) {
+  try { window.localStorage.setItem(PROMPT_KEY, p); } catch { /* ignore */ }
+}
+
+const DAILY_KEY = "worldmap.daily.v1";
+type DailyData = { completed: string[]; streak: number; best: number; lastDate?: string; lastScore?: number };
+const emptyDaily = (): DailyData => ({ completed: [], streak: 0, best: 0 });
+let DAILY_MEM: DailyData | null = null;
+function loadDaily(): DailyData {
+  try {
+    const raw = window.localStorage.getItem(DAILY_KEY);
+    if (!raw) return DAILY_MEM ? DAILY_MEM : emptyDaily();
+    const d = JSON.parse(raw) as DailyData;
+    return { completed: Array.isArray(d.completed) ? d.completed : [], streak: d.streak || 0, best: d.best || 0, lastDate: d.lastDate, lastScore: d.lastScore };
+  } catch { return DAILY_MEM ? DAILY_MEM : emptyDaily(); }
+}
+function saveDaily(d: DailyData) {
+  DAILY_MEM = d;
+  try { window.localStorage.setItem(DAILY_KEY, JSON.stringify(d)); } catch { /* ignore */ }
+}
+function hashDateSeed(dateStr: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < dateStr.length; i++) {
+    h ^= dateStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function getDailyCountries(dateStr: string, prompt: QuizPromptMode): number[] {
+  const rng = mulberry32(hashDateSeed("wm-daily-v1-" + dateStr));
+  const conts = QUIZ_CONTINENTS.slice();
+  for (let i = conts.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = conts[i]; conts[i] = conts[j]; conts[j] = tmp;
+  }
+  const picked: number[] = [];
+  for (let k = 0; k < conts.length && picked.length < 5; k++) {
+    const c = conts[k];
+    const pool = CONT_POOLS[c].filter((idx) => !picked.includes(idx) && (prompt !== "capital" || !!ROWS[idx].cap));
+    if (!pool.length) continue;
+    picked.push(pool[Math.floor(rng() * pool.length)]);
+  }
+  return picked;
+}
+function currentDailyStreak(d: DailyData): number {
+  if (!d.lastDate || d.streak <= 0) return 0;
+  const today = todayLocalISO(0);
+  const yest = todayLocalISO(-1);
+  return (d.lastDate === today || d.lastDate === yest) ? d.streak : 0;
+}
+function recordDailyCompletion(prev: DailyData, score: number): DailyData {
+  const today = todayLocalISO(0);
+  const yest = todayLocalISO(-1);
+  if (prev.completed.includes(today)) {
+    return { ...prev, lastScore: Math.max(prev.lastScore || 0, score) };
+  }
+  const streak = prev.lastDate === yest ? prev.streak + 1 : 1;
+  const best = Math.max(prev.best, streak);
+  const completed = [...prev.completed.slice(-59), today];
+  return { completed, streak, best, lastDate: today, lastScore: score };
+}
+
+const HAPTICS_KEY = "worldmap.haptics.v1";
+function loadHaptics(): boolean {
+  try {
+    const v = window.localStorage.getItem(HAPTICS_KEY);
+    return v === "0" ? false : true;
+  } catch { return true; }
+}
+function saveHaptics(on: boolean) {
+  try { window.localStorage.setItem(HAPTICS_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+}
+let _hapticLabel: HTMLLabelElement | null = null;
+function fireHaptic(kind: "tap" | "good" | "stamp", enabled: boolean) {
+  if (!enabled || typeof window === "undefined") return;
+  try {
+    const nav = window.navigator as Navigator & { vibrate?: (p: number | number[]) => boolean };
+    if (typeof nav.vibrate === "function") {
+      nav.vibrate(kind === "stamp" ? [14, 42, 22] : kind === "good" ? 12 : 6);
+      return;
+    }
+    if (typeof document !== "undefined" && document.body) {
+      if (!_hapticLabel) {
+        const inp = document.createElement("input");
+        inp.type = "checkbox";
+        inp.id = "wm-haptic-sw";
+        inp.setAttribute("switch", "");
+        inp.setAttribute("aria-hidden", "true");
+        inp.tabIndex = -1;
+        inp.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+        const lbl = document.createElement("label");
+        lbl.htmlFor = "wm-haptic-sw";
+        lbl.setAttribute("aria-hidden", "true");
+        lbl.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+        document.body.appendChild(inp);
+        document.body.appendChild(lbl);
+        _hapticLabel = lbl;
+      }
+      _hapticLabel.click();
+    }
+  } catch { /* ignore */ }
+}
+
+const modeLabel = (m: QuizMode, lang: Lang = "en") => m.kind === "all" ? UI[lang].allCountries : m.kind === "missed" ? UI[lang].mostMissed : m.kind === "daily" ? UI[lang].dailyFlight : CONTINENT_I18N[lang][m.c];
 const pct = (a: number, b: number) => (b > 0 ? Math.round((100 * a) / b) + "%" : "–");
 
 
@@ -437,6 +633,11 @@ type UIStrings = {
   unlockMissed: string; viewStats: string; countries: string; back: string;
   answered: string; accuracy: string; bestStreak: string; noMisses: string; missesIn: string; missIn: string;
   accuracyNote: string; visitOnly: string; resetQ: string; cancel: string; reset: string; resetStats: string; language: string; globeSub: string; allWorld: string; cloudsOn: string; cloudsOff: string;
+  passport: string; travelPassport: string; masteredOf: string; mastered: string; masteryDots: string; masteryRule: string;
+  visas: string; visaStamped: string; worldSeal: string; worldSealSub: string; stampUnlocked: string; openPassport: string;
+  quizPrompt: string; promptName: string; promptFlag: string; promptCapital: string; findFlag: string; capitalPrompt: string;
+  dailyFlight: string; dailyFlightSub: string; dailyReady: string; dailyDone: string; dailyStreak: string; dailyStop: string;
+  dailyComplete: string; dailyScore: string; finish: string; backToGlobe: string; takeMeSomewhere: string; haptics: string;
 };
 const UI: Record<Lang, UIStrings> = {
   en: {
@@ -449,7 +650,12 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "All countries", allCountriesSub: "{n} sovereign countries, no territories", byContinent: "By continent", byContinentSub: "Africa, Asia, Europe, the Americas, Oceania", mostMissed: "Most missed", mostMissedSub: "Countries you miss most come up more often",
     unlockMissed: "Unlocks after you've missed {min} different countries ({n} so far)", viewStats: "View stats", countries: "{n} countries", back: "‹ Back",
     answered: "Answered", accuracy: "Accuracy", bestStreak: "Best streak", noMisses: "No misses yet.", missesIn: "{m} misses in {a}", missIn: "{m} miss in {a}",
-    accuracyNote: "Accuracy = found on the first try. Russia counts for both Europe and Asia.", visitOnly: "Stats are kept for this visit only here.", resetQ: "Reset all quiz stats?", cancel: "Cancel", reset: "Reset", resetStats: "Reset stats", language: "Language", globeSub: "Spin · tap any country", allWorld: "All", cloudsOn: "Hide clouds", cloudsOff: "Show clouds",
+    accuracyNote: "Accuracy = found on the first try. Russia counts for both Europe and Asia.", visitOnly: "Stats are kept for this visit only here.", resetQ: "Reset quiz stats, mastery & passport?", cancel: "Cancel", reset: "Reset", resetStats: "Reset stats", language: "Language", globeSub: "Spin · tap any country", allWorld: "All", cloudsOn: "Hide clouds", cloudsOff: "Show clouds",
+    passport: "Passport", travelPassport: "Travel Passport", masteredOf: "{n} / {total} mastered", mastered: "Mastered", masteryDots: "Mastery: {n} of 5 in a row", masteryRule: "5 first-try answers in a row masters a country. A miss resets unmastered progress to 0/5.",
+    visas: "Visas", visaStamped: "VISA · MASTERED", worldSeal: "World Explorer Seal", worldSealSub: "Master all {n} sovereign countries", stampUnlocked: "Passport stamp earned!", openPassport: "Open Passport",
+    quizPrompt: "Prompt", promptName: "Name", promptFlag: "Flag", promptCapital: "Capital", findFlag: "Find this flag", capitalPrompt: "Capital:",
+    dailyFlight: "Daily Flight", dailyFlightSub: "5 countries around the world", dailyReady: "Ready", dailyDone: "Completed today", dailyStreak: "{n}d streak", dailyStop: "Stop {i} / {n}",
+    dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics",
   },
   es: {
     worldMap: "Mapa del mundo", tapContinent: "Toca un continente para explorarlo", tapCountry: "Toca un país para ver su nombre", world: "Mundo", backToWorld: "Volver al mundo",
@@ -461,7 +667,12 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Todos los países", allCountriesSub: "{n} países soberanos, sin territorios", byContinent: "Por continente", byContinentSub: "África, Asia, Europa, América, Oceanía", mostMissed: "Más fallados", mostMissedSub: "Los países que más fallas aparecen con más frecuencia",
     unlockMissed: "Se desbloquea cuando hayas fallado {min} países distintos ({n} hasta ahora)", viewStats: "Ver estadísticas", countries: "{n} países", back: "‹ Atrás",
     answered: "Respondidas", accuracy: "Precisión", bestStreak: "Mejor racha", noMisses: "Aún no hay fallos.", missesIn: "{m} fallos de {a}", missIn: "{m} fallo de {a}",
-    accuracyNote: "Precisión = encontrado a la primera. Rusia cuenta tanto para Europa como para Asia.", visitOnly: "Aquí las estadísticas solo se guardan durante esta visita.", resetQ: "¿Reiniciar todas las estadísticas?", cancel: "Cancelar", reset: "Reiniciar", resetStats: "Reiniciar estadísticas", language: "Idioma", globeSub: "Arrastra para girar · toca un país", allWorld: "Mundo", cloudsOn: "Ocultar nubes", cloudsOff: "Mostrar nubes",
+    accuracyNote: "Precisión = encontrado a la primera. Rusia cuenta tanto para Europa como para Asia.", visitOnly: "Aquí las estadísticas solo se guardan durante esta visita.", resetQ: "¿Reiniciar estadísticas, dominio y pasaporte?", cancel: "Cancelar", reset: "Reiniciar", resetStats: "Reiniciar estadísticas", language: "Idioma", globeSub: "Arrastra para girar · toca un país", allWorld: "Mundo", cloudsOn: "Ocultar nubes", cloudsOff: "Mostrar nubes",
+    passport: "Pasaporte", travelPassport: "Pasaporte de viaje", masteredOf: "{n} / {total} dominados", mastered: "Dominado", masteryDots: "Dominio: {n} de 5 seguidos", masteryRule: "5 aciertos seguidos a la primera dominan un país. Un fallo reinicia el progreso a 0/5.",
+    visas: "Visados", visaStamped: "VISADO · COMPLETO", worldSeal: "Sello Explorador Mundial", worldSealSub: "Domina los {n} países soberanos", stampUnlocked: "¡Sello de pasaporte obtenido!", openPassport: "Abrir pasaporte",
+    quizPrompt: "Modo", promptName: "Nombre", promptFlag: "Bandera", promptCapital: "Capital", findFlag: "Encuentra esta bandera", capitalPrompt: "Capital:",
+    dailyFlight: "Vuelo diario", dailyFlightSub: "5 países alrededor del mundo", dailyReady: "Listo", dailyDone: "Completado hoy", dailyStreak: "Racha {n}d", dailyStop: "Escala {i} / {n}",
+    dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica",
   },
   pt: {
     worldMap: "Mapa-múndi", tapContinent: "Toque em um continente para explorá-lo", tapCountry: "Toque em um país para ver seu nome", world: "Mundo", backToWorld: "Voltar ao mundo",
@@ -473,7 +684,12 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Todos os países", allCountriesSub: "{n} países soberanos, sem territórios", byContinent: "Por continente", byContinentSub: "África, Ásia, Europa, Américas, Oceania", mostMissed: "Mais errados", mostMissedSub: "Os países que você mais erra aparecem com mais frequência",
     unlockMissed: "Desbloqueia depois que você errar {min} países diferentes ({n} até agora)", viewStats: "Ver estatísticas", countries: "{n} países", back: "‹ Voltar",
     answered: "Respondidas", accuracy: "Precisão", bestStreak: "Melhor sequência", noMisses: "Nenhum erro ainda.", missesIn: "{m} erros em {a}", missIn: "{m} erro em {a}",
-    accuracyNote: "Precisão = encontrado na primeira tentativa. A Rússia conta para a Europa e para a Ásia.", visitOnly: "Aqui as estatísticas são mantidas apenas nesta visita.", resetQ: "Redefinir todas as estatísticas?", cancel: "Cancelar", reset: "Redefinir", resetStats: "Redefinir estatísticas", language: "Idioma", globeSub: "Arraste para girar · toque num país", allWorld: "Mundo", cloudsOn: "Ocultar nuvens", cloudsOff: "Mostrar nuvens",
+    accuracyNote: "Precisão = encontrado na primeira tentativa. A Rússia conta para a Europa e para a Ásia.", visitOnly: "Aqui as estatísticas são mantidas apenas nesta visita.", resetQ: "Redefinir estatísticas, domínio e passaporte?", cancel: "Cancelar", reset: "Redefinir", resetStats: "Redefinir estatísticas", language: "Idioma", globeSub: "Arraste para girar · toque num país", allWorld: "Mundo", cloudsOn: "Ocultar nuvens", cloudsOff: "Mostrar nuvens",
+    passport: "Passaporte", travelPassport: "Passaporte de viagem", masteredOf: "{n} / {total} dominados", mastered: "Dominado", masteryDots: "Domínio: {n} de 5 seguidos", masteryRule: "5 acertos seguidos na primeira tentativa dominam um país. Um erro zera o progresso para 0/5.",
+    visas: "Vistos", visaStamped: "VISTO · COMPLETO", worldSeal: "Selo Explorador Mundial", worldSealSub: "Domine todos os {n} países soberanos", stampUnlocked: "Carimbo do passaporte obtido!", openPassport: "Abrir passaporte",
+    quizPrompt: "Modo", promptName: "Nome", promptFlag: "Bandeira", promptCapital: "Capital", findFlag: "Encontre esta bandeira", capitalPrompt: "Capital:",
+    dailyFlight: "Voo diário", dailyFlightSub: "5 países pelo mundo", dailyReady: "Pronto", dailyDone: "Concluído hoje", dailyStreak: "Série {n}d", dailyStop: "Escala {i} / {n}",
+    dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil",
   },
   fr: {
     worldMap: "Carte du monde", tapContinent: "Touchez un continent pour l'explorer", tapCountry: "Touchez un pays pour voir son nom", world: "Monde", backToWorld: "Retour au monde",
@@ -485,7 +701,12 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Tous les pays", allCountriesSub: "{n} pays souverains, sans les territoires", byContinent: "Par continent", byContinentSub: "Afrique, Asie, Europe, Amériques, Océanie", mostMissed: "Les plus manqués", mostMissedSub: "Les pays que vous manquez le plus reviennent plus souvent",
     unlockMissed: "Se débloque après avoir manqué {min} pays différents ({n} jusqu'ici)", viewStats: "Voir les statistiques", countries: "{n} pays", back: "‹ Retour",
     answered: "Répondues", accuracy: "Précision", bestStreak: "Meilleure série", noMisses: "Aucune erreur pour l'instant.", missesIn: "{m} erreurs sur {a}", missIn: "{m} erreur sur {a}",
-    accuracyNote: "Précision = trouvé du premier coup. La Russie compte pour l'Europe et pour l'Asie.", visitOnly: "Ici, les statistiques ne sont conservées que pour cette visite.", resetQ: "Réinitialiser toutes les statistiques ?", cancel: "Annuler", reset: "Réinitialiser", resetStats: "Réinitialiser les statistiques", language: "Langue", globeSub: "Glissez pour tourner · touchez un pays", allWorld: "Monde", cloudsOn: "Masquer les nuages", cloudsOff: "Afficher les nuages",
+    accuracyNote: "Précision = trouvé du premier coup. La Russie compte pour l'Europe et pour l'Asie.", visitOnly: "Ici, les statistiques ne sont conservées que pour cette visite.", resetQ: "Réinitialiser stats, maîtrise et passeport ?", cancel: "Annuler", reset: "Réinitialiser", resetStats: "Réinitialiser les statistiques", language: "Langue", globeSub: "Glissez pour tourner · touchez un pays", allWorld: "Monde", cloudsOn: "Masquer les nuages", cloudsOff: "Afficher les nuages",
+    passport: "Passeport", travelPassport: "Passeport de voyage", masteredOf: "{n} / {total} maîtrisés", mastered: "Maîtrisé", masteryDots: "Maîtrise : {n} sur 5 d'affilée", masteryRule: "5 réussites d'affilée du premier coup maîtrisent un pays. Une erreur remet à 0/5.",
+    visas: "Visas", visaStamped: "VISA · COMPLET", worldSeal: "Sceau Explorateur Mondial", worldSealSub: "Maîtrisez les {n} pays souverains", stampUnlocked: "Tampon de passeport obtenu !", openPassport: "Ouvrir le passeport",
+    quizPrompt: "Mode", promptName: "Nom", promptFlag: "Drapeau", promptCapital: "Capitale", findFlag: "Trouvez ce drapeau", capitalPrompt: "Capitale :",
+    dailyFlight: "Vol du jour", dailyFlightSub: "5 pays autour du monde", dailyReady: "Prêt", dailyDone: "Terminé aujourd'hui", dailyStreak: "Série {n}j", dailyStop: "Étape {i} / {n}",
+    dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique",
   },
   de: {
     worldMap: "Weltkarte", tapContinent: "Tippe auf einen Kontinent, um ihn zu erkunden", tapCountry: "Tippe auf ein Land, um seinen Namen zu sehen", world: "Welt", backToWorld: "Zurück zur Welt",
@@ -497,7 +718,12 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Alle Länder", allCountriesSub: "{n} souveräne Staaten, ohne Territorien", byContinent: "Nach Kontinent", byContinentSub: "Afrika, Asien, Europa, Amerika, Ozeanien", mostMissed: "Am häufigsten verfehlt", mostMissedSub: "Länder, die du oft verfehlst, kommen häufiger dran",
     unlockMissed: "Wird freigeschaltet, wenn du {min} verschiedene Länder verfehlt hast (bisher {n})", viewStats: "Statistik ansehen", countries: "{n} Länder", back: "‹ Zurück",
     answered: "Beantwortet", accuracy: "Trefferquote", bestStreak: "Beste Serie", noMisses: "Noch keine Fehler.", missesIn: "{m} Fehler bei {a}", missIn: "{m} Fehler bei {a}",
-    accuracyNote: "Trefferquote = beim ersten Versuch gefunden. Russland zählt sowohl für Europa als auch für Asien.", visitOnly: "Hier wird die Statistik nur für diesen Besuch gespeichert.", resetQ: "Gesamte Quiz-Statistik zurücksetzen?", cancel: "Abbrechen", reset: "Zurücksetzen", resetStats: "Statistik zurücksetzen", language: "Sprache", globeSub: "Ziehen zum Drehen · Land antippen", allWorld: "Welt", cloudsOn: "Wolken ausblenden", cloudsOff: "Wolken einblenden",
+    accuracyNote: "Trefferquote = beim ersten Versuch gefunden. Russland zählt sowohl für Europa als auch für Asien.", visitOnly: "Hier wird die Statistik nur für diesen Besuch gespeichert.", resetQ: "Statistiken, Meisterschaft & Pass zurücksetzen?", cancel: "Abbrechen", reset: "Zurücksetzen", resetStats: "Statistik zurücksetzen", language: "Sprache", globeSub: "Ziehen zum Drehen · Land antippen", allWorld: "Welt", cloudsOn: "Wolken ausblenden", cloudsOff: "Wolken einblenden",
+    passport: "Reisepass", travelPassport: "Reisepass", masteredOf: "{n} / {total} gemeistert", mastered: "Gemeistert", masteryDots: "Meisterschaft: {n} von 5 in Folge", masteryRule: "5 Erstversuch-Treffer in Folge meistern ein Land. Ein Fehler setzt auf 0/5 zurück.",
+    visas: "Visa", visaStamped: "VISUM · KOMPLETT", worldSeal: "Weltenbummler-Siegel", worldSealSub: "Meistere alle {n} souveränen Länder", stampUnlocked: "Reisepass-Stempel erhalten!", openPassport: "Reisepass öffnen",
+    quizPrompt: "Modus", promptName: "Name", promptFlag: "Flagge", promptCapital: "Hauptstadt", findFlag: "Finde diese Flagge", capitalPrompt: "Hauptstadt:",
+    dailyFlight: "Tagesflug", dailyFlightSub: "5 Länder rund um die Welt", dailyReady: "Bereit", dailyDone: "Heute abgeschlossen", dailyStreak: "{n}T-Serie", dailyStop: "Stopp {i} / {n}",
+    dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik",
   },
   zh: {
     worldMap: "世界地图", tapContinent: "点击大洲进行探索", tapCountry: "点击国家查看名称", world: "世界", backToWorld: "返回世界地图",
@@ -509,7 +735,12 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "所有国家", allCountriesSub: "{n} 个主权国家，不含属地", byContinent: "按大洲", byContinentSub: "非洲、亚洲、欧洲、美洲、大洋洲", mostMissed: "最常答错", mostMissedSub: "你最常答错的国家会更频繁出现",
     unlockMissed: "答错 {min} 个不同国家后解锁（目前 {n} 个）", viewStats: "查看统计", countries: "{n} 个国家", back: "‹ 返回",
     answered: "已回答", accuracy: "正确率", bestStreak: "最佳连对", noMisses: "还没有答错。", missesIn: "{a} 次中答错 {m} 次", missIn: "{a} 次中答错 {m} 次",
-    accuracyNote: "正确率 = 第一次就找到。俄罗斯同时计入欧洲和亚洲。", visitOnly: "此处的统计仅在本次访问期间保留。", resetQ: "重置所有问答统计？", cancel: "取消", reset: "重置", resetStats: "重置统计", language: "语言", globeSub: "拖动旋转 · 点击任意国家", allWorld: "全球", cloudsOn: "隐藏云层", cloudsOff: "显示云层",
+    accuracyNote: "正确率 = 第一次就找到。俄罗斯同时计入欧洲和亚洲。", visitOnly: "此处的统计仅在本次访问期间保留。", resetQ: "重置测验统计、掌握进度和护照？", cancel: "取消", reset: "重置", resetStats: "重置统计", language: "语言", globeSub: "拖动旋转 · 点击任意国家", allWorld: "全球", cloudsOn: "隐藏云层", cloudsOff: "显示云层",
+    passport: "护照", travelPassport: "旅行护照", masteredOf: "已掌握 {n} / {total}", mastered: "已掌握", masteryDots: "掌握进度：连续 {n}/5 次", masteryRule: "连续 5 次首次答对即掌握该国家；答错或跳过将重置未掌握进度为 0/5。",
+    visas: "签证", visaStamped: "签证 · 已集齐", worldSeal: "环球探索者金印", worldSealSub: "掌握全部 {n} 个主权国家", stampUnlocked: "获得护照印章！", openPassport: "打开护照",
+    quizPrompt: "题目类型", promptName: "国名", promptFlag: "国旗", promptCapital: "首都", findFlag: "找出此国旗对应的国家", capitalPrompt: "首都：",
+    dailyFlight: "每日航班", dailyFlightSub: "环球 5 国每日挑战", dailyReady: "可开始", dailyDone: "今日已完成", dailyStreak: "连续 {n} 天", dailyStop: "第 {i} / {n} 站",
+    dailyComplete: "每日航班完成", dailyScore: "{n} / 5 一次答对", finish: "完成 ›", backToGlobe: "返回地球", takeMeSomewhere: "带我去随机国家", haptics: "触感反馈",
   },
 };
 const CONTINENT_I18N: Record<Lang, string[]> = {
@@ -1718,6 +1949,102 @@ const GRAT_MERIDIANS: { pts: Float32Array; n: number }[] = (() => {
   return out;
 })();
 
+const VISA_INK = [
+  { dark: "#f2a63a", light: "#b8640e", code: "AFR" },
+  { dark: "#f06875", light: "#bf2c3b", code: "ASI" },
+  { dark: "#a58bff", light: "#563fc7", code: "EUR" },
+  { dark: "#32ccb0", light: "#0d826e", code: "NAM" },
+  { dark: "#a4d442", light: "#537a12", code: "SAM" },
+  { dark: "#f59142", light: "#b85512", code: "OCE" },
+];
+
+function MasteryDots({ entry, dark, label, size = 7 }: { entry: MasteryEntry; dark: boolean; label: string; size?: number }) {
+  const gold = dark ? "#f5c96b" : "#c78b18";
+  const fill = entry.mastered ? gold : (dark ? "#4fd1c5" : "#0f8f86");
+  const empty = dark ? "rgba(255,255,255,0.18)" : "rgba(20,40,70,0.16)";
+  return (
+    <span role="img" aria-label={label} data-mastery-dots={entry.streak} data-mastered={entry.mastered ? "1" : "0"} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+      {[0, 1, 2, 3, 4].map((k) => {
+        const on = entry.mastered || k < entry.streak;
+        return (
+          <span key={k} style={{
+            width: size, height: size, borderRadius: 999,
+            background: on ? fill : empty,
+            boxShadow: on ? ("0 0 6px " + (entry.mastered ? "rgba(245,201,107,0.55)" : "rgba(79,209,197,0.45)")) : "none",
+            transition: "background 220ms ease, transform 220ms ease",
+          }} />
+        );
+      })}
+    </span>
+  );
+}
+
+function ContinentVisaSVG({ c, unlocked, dark, label, date, stampedText }: { c: number; unlocked: boolean; dark: boolean; label: string; date?: string; stampedText: string }) {
+  const ink = dark ? VISA_INK[c].dark : VISA_INK[c].light;
+  const rot = [-2.2, 1.8, -1.5, 2.1, -1.9, 1.6][c] || 0;
+  return (
+    <svg width="88" height="64" viewBox="0 0 88 64" aria-hidden="true" style={{ flex: "0 0 auto", transform: "rotate(" + rot + "deg)", opacity: unlocked ? 1 : 0.42 }}>
+      {c === 0 && (
+        <>
+          <rect x="4" y="4" width="80" height="56" rx="10" fill="none" stroke={ink} strokeWidth={unlocked ? "2.4" : "1.5"} strokeDasharray={unlocked ? "none" : "4 3"} />
+          <rect x="9" y="9" width="70" height="46" rx="6" fill="none" stroke={ink} strokeWidth="1" opacity="0.7" />
+        </>
+      )}
+      {c === 1 && (
+        <>
+          <ellipse cx="44" cy="32" rx="40" ry="27" fill="none" stroke={ink} strokeWidth={unlocked ? "2.4" : "1.5"} strokeDasharray={unlocked ? "none" : "4 3"} />
+          <ellipse cx="44" cy="32" rx="34" ry="21" fill="none" stroke={ink} strokeWidth="1" opacity="0.7" />
+        </>
+      )}
+      {c === 2 && (
+        <>
+          <polygon points="18,4 70,4 84,18 84,46 70,60 18,60 4,46 4,18" fill="none" stroke={ink} strokeWidth={unlocked ? "2.4" : "1.5"} strokeDasharray={unlocked ? "none" : "4 3"} />
+          <polygon points="21,9 67,9 79,21 79,43 67,55 21,55 9,43 9,21" fill="none" stroke={ink} strokeWidth="1" opacity="0.7" />
+        </>
+      )}
+      {c === 3 && (
+        <>
+          <path d="M12,4 H76 A8,8 0 0 1 84,12 V52 A8,8 0 0 1 76,60 H12 A8,8 0 0 1 4,52 V12 A8,8 0 0 1 12,4 Z" fill="none" stroke={ink} strokeWidth={unlocked ? "2.4" : "1.5"} strokeDasharray={unlocked ? "none" : "4 3"} />
+          <line x1="12" y1="16" x2="76" y2="16" stroke={ink} strokeWidth="1" opacity="0.65" />
+          <line x1="12" y1="48" x2="76" y2="48" stroke={ink} strokeWidth="1" opacity="0.65" />
+        </>
+      )}
+      {c === 4 && (
+        <>
+          <polygon points="44,3 84,16 84,48 44,61 4,48 4,16" fill="none" stroke={ink} strokeWidth={unlocked ? "2.4" : "1.5"} strokeDasharray={unlocked ? "none" : "4 3"} />
+          <polygon points="44,7 79,19 79,45 44,57 9,45 9,19" fill="none" stroke={ink} strokeWidth="1" opacity="0.7" />
+        </>
+      )}
+      {c === 5 && (
+        <>
+          <rect x="4" y="6" width="80" height="52" rx="22" fill="none" stroke={ink} strokeWidth={unlocked ? "2.4" : "1.5"} strokeDasharray={unlocked ? "none" : "4 3"} />
+          <path d="M16,46 Q26,41 36,46 T56,46 T72,46" fill="none" stroke={ink} strokeWidth="1.2" opacity="0.75" />
+        </>
+      )}
+      <text x="44" y="25" textAnchor="middle" fill={ink} fontSize="12" fontWeight="800" letterSpacing="1.8" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">{VISA_INK[c].code}</text>
+      <text x="44" y="38" textAnchor="middle" fill={ink} fontSize="7.4" fontWeight="700" letterSpacing="0.7">{unlocked ? stampedText.slice(0, 16) : label.slice(0, 14).toUpperCase()}</text>
+      {unlocked && date && (
+        <text x="44" y="48.5" textAnchor="middle" fill={ink} fontSize="6.9" fontWeight="700" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" opacity="0.92">{date}</text>
+      )}
+    </svg>
+  );
+}
+
+function WorldSealSVG({ unlocked, dark, date }: { unlocked: boolean; dark: boolean; date?: string }) {
+  const gold = dark ? "#f5cb6c" : "#b87c10";
+  return (
+    <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true" style={{ flex: "0 0 auto", opacity: unlocked ? 1 : 0.42 }}>
+      <circle cx="32" cy="32" r="29" fill={unlocked ? (dark ? "rgba(245,203,108,0.14)" : "rgba(184,124,16,0.12)") : "none"} stroke={gold} strokeWidth={unlocked ? "2.4" : "1.5"} strokeDasharray={unlocked ? "none" : "4 3"} />
+      <circle cx="32" cy="32" r="23.5" fill="none" stroke={gold} strokeWidth="1" opacity="0.75" />
+      <circle cx="32" cy="27" r="10.5" fill="none" stroke={gold} strokeWidth="1.4" />
+      <ellipse cx="32" cy="27" rx="5.2" ry="10.5" fill="none" stroke={gold} strokeWidth="1.1" />
+      <line x1="21.5" y1="27" x2="42.5" y2="27" stroke={gold} strokeWidth="1.1" />
+      <path d="M23.5,22 Q32,24.5 40.5,22 M23.5,32 Q32,29.5 40.5,32" fill="none" stroke={gold} strokeWidth="0.95" />
+      <text x="32" y="47" textAnchor="middle" fill={gold} fontSize="7.2" fontWeight="800" letterSpacing="1" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">{unlocked && date ? date : "197"}</text>
+    </svg>
+  );
+}
+
 export default function WorldMap() {
   const theme = useGrokTheme();
   const dark = theme.kind === "dark";
@@ -1774,16 +2101,42 @@ export default function WorldMap() {
   const [stats, setStatsState] = useState<QuizStats>(loadQuizStats);
   const statsRef = useRef(stats);
   const setStats = (s: QuizStats) => { statsRef.current = s; setStatsState(s); saveQuizStats(s); };
+  const [mastery, setMasteryState] = useState<MasteryMap>(loadMastery);
+  const masteryRef = useRef(mastery);
+  const setMastery = (m: MasteryMap) => { masteryRef.current = m; setMasteryState(m); saveMastery(m); };
+  const [daily, setDailyState] = useState<DailyData>(loadDaily);
+  const dailyRef = useRef(daily);
+  const setDaily = (d: DailyData) => { dailyRef.current = d; setDailyState(d); saveDaily(d); };
+  const [promptMode, setPromptModeState] = useState<QuizPromptMode>(loadPromptMode);
+  const promptModeRef = useRef<QuizPromptMode>(promptMode);
+  const setPromptMode = (p: QuizPromptMode) => { promptModeRef.current = p; setPromptModeState(p); savePromptMode(p); };
+  const [haptics, setHapticsState] = useState<boolean>(loadHaptics);
+  const hapticsRef = useRef<boolean>(haptics);
+  const toggleHaptics = () => { setHapticsState((h) => { const n = !h; hapticsRef.current = n; saveHaptics(n); if (n) fireHaptic("tap", true); return n; }); };
+
   const [quiz, setQuizState] = useState<QuizState | null>(null);
   const quizRef = useRef<QuizState | null>(null);
   const setQuiz = (q: QuizState | null) => { quizRef.current = q; setQuizState(q); };
   const [picker, setPicker] = useState<null | "modes" | "continents">(null);
   const [showStats, setShowStats] = useState(false);
+  const [showPassport, setShowPassport] = useState(false);
+  const [passportCont, setPassportCont] = useState<number | null>(null);
+  const [dailySummary, setDailySummary] = useState<DailySummary | null>(null);
+  const [stampToast, setStampToast] = useState<StampToast | null>(null);
+  const stampTimer = useRef<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [wrongFlash, setWrongFlash] = useState<WrongFlash | null>(null);
   const wrongTimer = useRef<number | null>(null);
   const nextTimer = useRef<number | null>(null);
   const flashKey = useRef(0);
+
+  // 3D curved flight arc state between quiz answers
+  const lastQuizStopRef = useRef<number | null>(null);
+  const flightArcRef = useRef<{
+    u0: [number, number, number]; u1: [number, number, number];
+    omega: number; lift: number; startMs: number; durMs: number; fadeOutMs: number | null;
+  } | null>(null);
+  const arcFadeRafRef = useRef<number | null>(null);
 
   const clearQuizTimers = () => {
     if (wrongTimer.current !== null) { window.clearTimeout(wrongTimer.current); wrongTimer.current = null; }
@@ -1809,7 +2162,7 @@ export default function WorldMap() {
 
   const globeGeom = () => {
     const W = size.w, H = size.h;
-    const padTop = 94, padBot = 58;
+    const padTop = quizRef.current ? 96 : 122, padBot = 58;
     const availH = Math.max(160, H - padTop - padBot);
     const baseR = Math.min(W * 0.44, availH * 0.485);
     return { baseR, cx: W * 0.5, cy: padTop + availH * 0.5 };
@@ -1865,23 +2218,102 @@ export default function WorldMap() {
     animateGlobeTo(quatFromLonLat(gc.cLon, gc.cLat), z, 880);
   };
 
+  const triggerFlightArc = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return;
+    const a = GLOBE_COUNTRIES[fromIdx];
+    const b = GLOBE_COUNTRIES[toIdx];
+    if (!a || !b) return;
+    if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
+    const lam0 = a.cLon * DEG, phi0 = a.cLat * DEG;
+    const lam1 = b.cLon * DEG, phi1 = b.cLat * DEG;
+    const u0: [number, number, number] = [Math.cos(phi0) * Math.sin(lam0), Math.sin(phi0), Math.cos(phi0) * Math.cos(lam0)];
+    const u1: [number, number, number] = [Math.cos(phi1) * Math.sin(lam1), Math.sin(phi1), Math.cos(phi1) * Math.cos(lam1)];
+    const dot = Math.max(-1, Math.min(1, u0[0] * u1[0] + u0[1] * u1[1] + u0[2] * u1[2]));
+    const omega = Math.acos(dot);
+    if (omega < 0.005) return;
+    const lift = Math.min(0.28, 0.05 + 0.18 * (omega / Math.PI));
+    flightArcRef.current = { u0, u1, omega, lift, startMs: performance.now(), durMs: 720, fadeOutMs: null };
+    scheduleGlobeDraw();
+  };
+
+  const fadeOutFlightArc = () => {
+    const arc = flightArcRef.current;
+    if (!arc) return;
+    arc.fadeOutMs = performance.now();
+    if (arcFadeRafRef.current !== null) cancelAnimationFrame(arcFadeRafRef.current);
+    const step = (now: number) => {
+      const cur = flightArcRef.current;
+      if (!cur || cur.fadeOutMs === null) { arcFadeRafRef.current = null; return; }
+      if (now - cur.fadeOutMs >= 450) {
+        flightArcRef.current = null;
+        arcFadeRafRef.current = null;
+        scheduleGlobeDraw();
+        return;
+      }
+      drawGlobeRef.current(0);
+      arcFadeRafRef.current = requestAnimationFrame(step);
+    };
+    arcFadeRafRef.current = requestAnimationFrame(step);
+  };
+
+  const showStampCelebration = (toast: StampToast) => {
+    if (stampTimer.current !== null) window.clearTimeout(stampTimer.current);
+    setStampToast(toast);
+    fireHaptic("stamp", hapticsRef.current);
+    stampTimer.current = window.setTimeout(() => { stampTimer.current = null; setStampToast(null); }, 4800);
+  };
+
   const startQuestion = (mode: QuizMode, prev: QuizState | null) => {
     clearQuizTimers();
     setWrongFlash(null);
-    const pool = quizPool(mode, statsRef.current);
-    if (!pool.length) return;
-    let used = prev ? prev.used.filter((u) => pool.includes(u)) : [];
-    let cand = pool.filter((i) => !used.includes(i));
-    if (!cand.length) { used = []; cand = pool.slice(); }
-    if (prev && cand.length > 1) cand = cand.filter((i) => i !== prev.target);
+    if (prev && flightArcRef.current) fadeOutFlightArc();
+    const prompt = prev ? prev.prompt : promptModeRef.current;
+
     let target: number;
-    if (mode.kind === "missed") {
-      const w = cand.map((i) => { const c = statsRef.current.c[ROWS[i].a3]; return c && c.a > 0 ? Math.max(0.02, c.m / c.a) : 0.02; });
-      let t = Math.random() * w.reduce((a, b) => a + b, 0);
-      target = cand[cand.length - 1];
-      for (let j = 0; j < cand.length; j++) { t -= w[j]; if (t <= 0) { target = cand[j]; break; } }
-    } else target = cand[Math.floor(Math.random() * cand.length)];
-    const q: QuizState = { mode, target, phase: "ask", tries: 0, used: [...used, target], asked: prev ? prev.asked : 0, correct: prev ? prev.correct : 0, streak: prev ? prev.streak : statsRef.current.streak };
+    let used: number[];
+    let dailyList: number[] | undefined;
+    let dailyIdx: number | undefined;
+
+    if (mode.kind === "daily") {
+      dailyList = prev?.dailyList || getDailyCountries(todayLocalISO(0), prompt);
+      dailyIdx = prev ? (prev.dailyIdx ?? 0) + 1 : 0;
+      if (dailyIdx >= dailyList.length) {
+        const finalScore = prev ? prev.correct : 0;
+        const dNext = recordDailyCompletion(dailyRef.current, finalScore);
+        setDaily(dNext);
+        setQuiz(null);
+        setSelected(null);
+        setHover(null);
+        flightArcRef.current = null;
+        lastQuizStopRef.current = null;
+        setDailySummary({ score: finalScore, total: dailyList.length, streak: dNext.streak, best: dNext.best });
+        return;
+      }
+      target = dailyList[dailyIdx];
+      used = dailyList.slice(0, dailyIdx + 1);
+    } else {
+      let pool = quizPool(mode, statsRef.current);
+      if (prompt === "capital") pool = pool.filter((i) => !!ROWS[i].cap);
+      if (!pool.length) return;
+      used = prev ? prev.used.filter((u) => pool.includes(u)) : [];
+      let cand = pool.filter((i) => !used.includes(i));
+      if (!cand.length) { used = []; cand = pool.slice(); }
+      if (prev && cand.length > 1) cand = cand.filter((i) => i !== prev.target);
+      if (mode.kind === "missed") {
+        const w = cand.map((i) => { const c = statsRef.current.c[ROWS[i].a3]; return c && c.a > 0 ? Math.max(0.02, c.m / c.a) : 0.02; });
+        let t = Math.random() * w.reduce((a, b) => a + b, 0);
+        target = cand[cand.length - 1];
+        for (let j = 0; j < cand.length; j++) { t -= w[j]; if (t <= 0) { target = cand[j]; break; } }
+      } else target = cand[Math.floor(Math.random() * cand.length)];
+      used = [...used, target];
+    }
+
+    const q: QuizState = {
+      mode, prompt, target, phase: "ask", tries: 0, used,
+      asked: prev ? prev.asked : 0, correct: prev ? prev.correct : 0,
+      streak: prev ? prev.streak : statsRef.current.streak,
+      dailyList, dailyIdx,
+    };
     setQuiz(q);
     setSelected(null); setHover(null);
     const revealed = !!prev && prev.phase === "revealed";
@@ -1892,7 +2324,13 @@ export default function WorldMap() {
     }
   };
 
-  const startQuiz = (mode: QuizMode) => { setPicker(null); setShowStats(false); setQuiz(null); startQuestion(mode, null); };
+  const startQuiz = (mode: QuizMode) => {
+    setPicker(null); setShowStats(false); setShowPassport(false); setDailySummary(null);
+    lastQuizStopRef.current = null;
+    flightArcRef.current = null;
+    setQuiz(null);
+    startQuestion(mode, null);
+  };
   const nextQuestion = () => { const q = quizRef.current; if (q && q.phase !== "ask") startQuestion(q.mode, q); };
 
   const recordResult = (target: number, firstTry: boolean, misses: number, mode: QuizMode) => {
@@ -1908,6 +2346,29 @@ export default function WorldMap() {
     const conts = target === RUSSIA ? (mode.kind === "cont" ? [mode.c] : [1, 2]) : [ROWS[target].cont];
     for (const c of conts) { s.cont[c].a += 1; if (firstTry) s.cont[c].f += 1; }
     setStats(s);
+
+    // Strict 5-in-a-row mastery + major stamp unlock detection
+    if (QUIZ_POOL_SET.has(target)) {
+      const m0 = masteryRef.current;
+      const { next: m1, newlyMastered } = applyMasteryResult(m0, key, firstTry);
+      setMastery(m1);
+      if (newlyMastered) {
+        const nowDate = todayLocalISO(0);
+        const worldWas = countMastered(m0, QUIZ_POOL);
+        const worldNow = countMastered(m1, QUIZ_POOL);
+        if (worldWas < QUIZ_POOL.length && worldNow === QUIZ_POOL.length) {
+          showStampCelebration({ kind: "world", date: nowDate });
+        } else {
+          for (const c of QUIZ_CONTINENTS) {
+            const cp = CONT_POOLS[c];
+            if (countMastered(m0, cp) < cp.length && countMastered(m1, cp) === cp.length) {
+              showStampCelebration({ kind: "cont", c, date: nowDate });
+              break;
+            }
+          }
+        }
+      }
+    }
     return s;
   };
 
@@ -1915,7 +2376,12 @@ export default function WorldMap() {
     const q = quizRef.current;
     if (!q || q.phase !== "ask") return;
     const firstTry = q.tries === 0;
+    fireHaptic("good", hapticsRef.current);
     const s = recordResult(q.target, firstTry, q.tries, q.mode);
+    if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
+      triggerFlightArc(lastQuizStopRef.current, q.target);
+    }
+    lastQuizStopRef.current = q.target;
     setQuiz({ ...q, phase: "correct", asked: q.asked + 1, correct: q.correct + (firstTry ? 1 : 0), streak: s.streak });
     setSelected(q.target);
     setWrongFlash(null);
@@ -1928,6 +2394,10 @@ export default function WorldMap() {
     if (!q || q.phase !== "ask") return;
     const extra = q.tries === 0 ? 1 : 0;
     const s = recordResult(q.target, false, q.tries + extra, q.mode);
+    if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
+      triggerFlightArc(lastQuizStopRef.current, q.target);
+    }
+    lastQuizStopRef.current = q.target;
     setQuiz({ ...q, phase: "revealed", asked: q.asked + 1, streak: s.streak });
     setSelected(q.target);
     setWrongFlash(null);
@@ -1938,6 +2408,7 @@ export default function WorldMap() {
     const q = quizRef.current;
     if (!q || q.phase !== "ask" || hit === null) return;
     if (hit === q.target) { finishCorrect(); return; }
+    fireHaptic("tap", hapticsRef.current);
     const tries = q.tries + 1;
     setQuiz({ ...q, tries });
     flashKey.current += 1;
@@ -1949,8 +2420,24 @@ export default function WorldMap() {
 
   const exitQuiz = () => {
     clearQuizTimers();
+    if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
+    flightArcRef.current = null;
+    lastQuizStopRef.current = null;
     setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null);
     if (continentRef.current !== null) goWorld();
+  };
+
+  const takeMeSomewhere = () => {
+    const m = masteryRef.current;
+    let pool = QUIZ_POOL.filter((i) => !m[ROWS[i].a3]?.mastered);
+    if (!pool.length) pool = QUIZ_POOL.slice();
+    if (pool.length > 1 && selected !== null) pool = pool.filter((i) => i !== selected);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    fireHaptic("tap", hapticsRef.current);
+    setContinent(null); continentRef.current = null;
+    setSelected(pick);
+    setHover(null);
+    focusCountry(pick);
   };
 
   const localPoint = (clientX: number, clientY: number) => {
@@ -2408,6 +2895,91 @@ export default function WorldMap() {
       ctx.stroke();
       ctx.restore();
     }
+
+    // 14. Animated 3D curved great-circle flight arc between quiz stops
+    const arc = flightArcRef.current;
+    if (arc) {
+      const now = performance.now();
+      const rawT = Math.min(1, Math.max(0, (now - arc.startMs) / arc.durMs));
+      const prog = 1 - Math.pow(1 - rawT, 3);
+      let arcAlpha = 1;
+      if (arc.fadeOutMs !== null) {
+        arcAlpha = Math.max(0, 1 - (now - arc.fadeOutMs) / 450);
+      }
+      if (arcAlpha > 0.01 && prog > 0.005) {
+        const steps = 56;
+        const maxK = Math.max(1, Math.round(steps * prog));
+        const sinW = Math.sin(arc.omega) || 1;
+        const pts: { x: number; y: number; vis: boolean }[] = [];
+        for (let k = 0; k <= maxK; k++) {
+          const s = (k / steps);
+          const w0 = Math.sin((1 - s) * arc.omega) / sinW;
+          const w1 = Math.sin(s * arc.omega) / sinW;
+          const vx = arc.u0[0] * w0 + arc.u1[0] * w1;
+          const vy = arc.u0[1] * w0 + arc.u1[1] * w1;
+          const vz = arc.u0[2] * w0 + arc.u1[2] * w1;
+          const alt = 1 + arc.lift * Math.sin(Math.PI * s);
+          const rx = (M.m00 * vx + M.m01 * vy + M.m02 * vz) * alt;
+          const ry = (M.m10 * vx + M.m11 * vy + M.m12 * vz) * alt;
+          const rz = (M.m20 * vx + M.m21 * vy + M.m22 * vz) * alt;
+          const vis = rz >= 0 || (rx * rx + ry * ry) >= 1.0;
+          pts.push({ x: cx + rx * R, y: cy - ry * R, vis });
+        }
+        const traceVisible = () => {
+          ctx.beginPath();
+          let down = false;
+          for (let k = 0; k < pts.length; k++) {
+            const p = pts[k];
+            if (p.vis) {
+              if (!down) { ctx.moveTo(p.x, p.y); down = true; }
+              else ctx.lineTo(p.x, p.y);
+            } else {
+              down = false;
+            }
+          }
+        };
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        // Soft luminous outer trail
+        traceVisible();
+        ctx.strokeStyle = dark ? "rgba(255,222,125,0.34)" : "rgba(15,143,134,0.28)";
+        ctx.lineWidth = 4.6;
+        ctx.globalAlpha = arcAlpha;
+        ctx.stroke();
+        // Crisp dashed flight path
+        traceVisible();
+        ctx.setLineDash([6, 4.5]);
+        ctx.strokeStyle = dark ? "rgba(255,244,200,0.95)" : "rgba(10,115,108,0.94)";
+        ctx.lineWidth = 1.9;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Origin dot
+        const p0 = pts[0];
+        if (p0 && p0.vis) {
+          ctx.beginPath();
+          ctx.arc(p0.x, p0.y, 3.2, 0, TAU);
+          ctx.fillStyle = dark ? "rgba(255,235,170,0.85)" : "rgba(15,143,134,0.85)";
+          ctx.fill();
+        }
+        // Glowing head at tip
+        const head = pts[pts.length - 1];
+        if (head && head.vis) {
+          ctx.beginPath();
+          ctx.arc(head.x, head.y, 7.5, 0, TAU);
+          ctx.fillStyle = dark ? "rgba(255,226,130,0.32)" : "rgba(15,143,134,0.26)";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(head.x, head.y, 3.4, 0, TAU);
+          ctx.fillStyle = dark ? "#fff7d6" : "#0b7a72";
+          ctx.fill();
+          ctx.strokeStyle = dark ? "#f5c96b" : "#ffffff";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
   };
 
   const drawGlobeRef = useRef(drawGlobeNow);
@@ -2458,6 +3030,8 @@ export default function WorldMap() {
   useEffect(() => () => {
     stopGlobeMotion();
     if (globeDrawReqRef.current !== null) cancelAnimationFrame(globeDrawReqRef.current);
+    if (arcFadeRafRef.current !== null) cancelAnimationFrame(arcFadeRafRef.current);
+    if (stampTimer.current !== null) window.clearTimeout(stampTimer.current);
   }, []);
 
   // Apply an incremental 3D trackball rotation from screen-space pixel delta (dx, dy)
@@ -2597,7 +3171,10 @@ export default function WorldMap() {
     const hit = hitGlobe(e.clientX, e.clientY);
     const q = quizRef.current;
     if (q) quizTap(hit);
-    else setSelected((cur) => (cur === hit ? null : hit));
+    else {
+      if (hit !== null) fireHaptic("tap", hapticsRef.current);
+      setSelected((cur) => (cur === hit ? null : hit));
+    }
   };
   const onPointerCancel = (e: ReactPointerEvent<HTMLDivElement>) => { pointers.current.delete(e.pointerId); };
 
@@ -2679,10 +3256,25 @@ export default function WorldMap() {
           padding: land ? "6px 18px 7px" : "6px 14px 7px", borderRadius: 16, background: P.pill, border: "1px solid " + P.pillEdge,
           boxShadow: "0 8px 24px rgba(0,0,0,0.35)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", animation: "wmFadeIn 320ms ease both",
         }}>
-          <div style={{ fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: accent, fontWeight: 700 }}>{modeLabel(quiz.mode, lang) + " · " + T.quizSuffix}</div>
-          <div style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
-            <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.find + " "}</span>{cname(ROWS[quiz.target])}
+          <div style={{ fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: accent, fontWeight: 700 }}>
+            {quiz.mode.kind === "daily"
+              ? (T.dailyFlight + " · " + fmt(T.dailyStop, { i: (quiz.dailyIdx ?? 0) + 1, n: quiz.dailyList?.length || 5 }))
+              : (modeLabel(quiz.mode, lang) + " · " + (quiz.prompt === "flag" ? T.promptFlag : quiz.prompt === "capital" ? T.promptCapital : T.quizSuffix))}
           </div>
+          {quiz.prompt === "flag" ? (
+            <div data-quiz-prompt="flag" style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 3, marginBottom: 2 }}>
+              <span style={{ fontSize: land ? 17 : 15, fontWeight: 650 as unknown as number, color: P.pillText }}>{T.findFlag}</span>
+              <FlagPicture code={ROWS[quiz.target].flag} name={T.findFlag} alt={T.findFlag} h={land ? 36 : 32} dark={dark} />
+            </div>
+          ) : quiz.prompt === "capital" ? (
+            <div data-quiz-prompt="capital" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
+              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.capitalPrompt + " "}</span>{capName(ROWS[quiz.target].cap)}
+            </div>
+          ) : (
+            <div data-quiz-prompt="name" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
+              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.find + " "}</span>{cname(ROWS[quiz.target])}
+            </div>
+          )}
           <div data-quiz-score style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>
             {quiz.correct + " / " + quiz.asked + " " + T.firstTry}<span style={{ margin: "0 6px", opacity: 0.5 }}>·</span>{(quiz.streak >= 2 ? "🔥 " : "") + T.streak + " " + quiz.streak}
             {quiz.phase === "ask" && quiz.tries > 0 && <span style={{ color: bad }}>{"  ·  " + (3 - quiz.tries) + " " + (3 - quiz.tries === 1 ? T.tryLeft : T.triesLeft)}</span>}
@@ -2737,9 +3329,22 @@ export default function WorldMap() {
           </div>
           <div style={{ fontSize: t.name.length > 22 ? 16 : 19, fontWeight: 650 as unknown as number, letterSpacing: -0.2, lineHeight: 1.18 }}>{cname(t)}</div>
           {t.cap && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 2 }}>{T.capital + (lang === "zh" ? "：" : ": ") + capName(t.cap)}</div>}
+          {QUIZ_POOL_SET.has(t.i) && (() => {
+            const me = getMastery(mastery, t.a3);
+            return (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
+                <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
+                <span style={{ fontSize: 11, fontWeight: 600, color: me.mastered ? (dark ? "#f5c96b" : "#b87c10") : P.pillSub }}>
+                  {me.mastered ? T.mastered : (me.streak + "/5")}
+                </span>
+              </div>
+            );
+          })()}
           {ok && !firstTry && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>{quiz.tries + " " + (quiz.tries === 1 ? T.wrongTry : T.wrongTries)}</div>}
         </div>
-        <button aria-label={T.nextQuestion} className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(ok ? good : accent, dark ? "#06121f" : "#ffffff"), height: 42, marginLeft: 4, flex: "0 0 auto" }}>{T.next}</button>
+        <button aria-label={T.nextQuestion} className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(ok ? good : accent, dark ? "#06121f" : "#ffffff"), height: 42, marginLeft: 4, flex: "0 0 auto" }}>
+          {quiz.mode.kind === "daily" && (quiz.dailyIdx ?? 0) + 1 >= (quiz.dailyList?.length || 5) ? T.finish : T.next}
+        </button>
       </div>
     );
   })();
@@ -2777,11 +3382,82 @@ export default function WorldMap() {
           <button aria-label={T.close} className="wm-ctl" onClick={() => setPicker(null)} style={{ ...btnStyle, width: 36, height: 36, fontSize: 17 }}>✕</button>
         </div>
         {picker === "modes" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+            {(() => {
+              const today = todayLocalISO(0);
+              const doneToday = daily.completed.includes(today);
+              const dStreak = currentDailyStreak(daily);
+              return (
+                <button data-quiz-mode-btn="daily" className="wm-ctl" onClick={() => startQuiz({ kind: "daily" })} style={{
+                  display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: "12px 14px", borderRadius: 15, cursor: "pointer",
+                  border: "1px solid " + (dark ? "rgba(245,201,107,0.42)" : "rgba(184,124,16,0.34)"),
+                  background: dark ? "linear-gradient(135deg, rgba(245,201,107,0.14), rgba(79,209,197,0.09))" : "linear-gradient(135deg, rgba(245,201,107,0.22), rgba(15,143,134,0.08))",
+                  color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation",
+                }}>
+                  <span style={{
+                    width: 34, height: 34, borderRadius: 10, flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "center",
+                    background: dark ? "rgba(245,201,107,0.18)" : "rgba(184,124,16,0.16)", color: dark ? "#f5cb6c" : "#a86d08",
+                  }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
+                    </svg>
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 16, fontWeight: 700 }}>{T.dailyFlight}</span>
+                      <span style={{
+                        fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 999,
+                        background: doneToday ? (dark ? "rgba(94,224,138,0.18)" : "rgba(28,154,75,0.14)") : (dark ? "rgba(245,201,107,0.20)" : "rgba(184,124,16,0.15)"),
+                        color: doneToday ? good : (dark ? "#f5cb6c" : "#9c6506"),
+                      }}>
+                        {doneToday ? T.dailyDone : T.dailyReady}
+                      </span>
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: P.pillSub, marginTop: 2 }}>
+                      <span>{T.dailyFlightSub}</span>
+                      {dStreak > 0 && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: dark ? "#f5cb6c" : "#a86d08", fontWeight: 700 }}>
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 3.2 3.5 5.1 4.6 8.2.9 2.6.1 6-2.4 7.7 1-1.9.6-4.1-1.2-5.4-.2 1.8-1.4 3.1-2.8 3.9-.9-1.6-.6-3.7.5-5.1-2.4 1.1-4 3.7-3.4 6.4.6 2.5 2.7 4.3 5.2 4.3 3.9 0 7-3.2 7-7.2 0-4.9-3.6-8.4-7.5-12.8z" /></svg>
+                          {fmt(T.dailyStreak, { n: dStreak })}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  <span style={{ color: P.pillSub, fontSize: 20 }}>›</span>
+                </button>
+              );
+            })()}
+
+            <div data-quiz-prompt-selector style={{
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+              padding: "6px 8px 6px 12px", borderRadius: 13,
+              background: dark ? "rgba(255,255,255,0.04)" : "rgba(20,40,70,0.04)", border: "1px solid " + P.pillEdge,
+            }}>
+              <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.7, color: P.pillSub }}>{T.quizPrompt}</span>
+              <div style={{ display: "flex", gap: 4 }}>
+                {(["name", "flag", "capital"] as QuizPromptMode[]).map((pm) => {
+                  const active = promptMode === pm;
+                  const lbl = pm === "name" ? T.promptName : pm === "flag" ? T.promptFlag : T.promptCapital;
+                  return (
+                    <button key={pm} data-prompt-opt={pm} aria-pressed={active} className="wm-ctl" onClick={() => setPromptMode(pm)} style={{
+                      border: "1px solid " + (active ? (dark ? "rgba(120,230,220,0.55)" : "rgba(15,143,134,0.45)") : "transparent"),
+                      background: active ? (dark ? "rgba(20,120,112,0.55)" : "rgba(15,143,134,0.16)") : "transparent",
+                      color: active ? (dark ? "#e8fffd" : "#0a5e58") : P.pillSub,
+                      borderRadius: 9, padding: "5px 10px", fontSize: 12.5, fontWeight: active ? 700 : 500, cursor: "pointer",
+                      fontFamily: theme.font.family, touchAction: "manipulation",
+                    }}>{lbl}</button>
+                  );
+                })}
+              </div>
+            </div>
+
             {modeCard(T.allCountries, fmt(T.allCountriesSub, { n: QUIZ_POOL.length }), () => startQuiz({ kind: "all" }), false, dark ? "#4fd1c5" : "#0f8f86", "all")}
             {modeCard(T.byContinent, T.byContinentSub, () => setPicker("continents"), false, dark ? "#f2a63a" : "#d98a1c", "cont")}
             {modeCard(T.mostMissed, missedReady ? T.mostMissedSub : fmt(T.unlockMissed, { min: MISSED_MIN_COUNTRIES, n: missedList.length }), () => startQuiz({ kind: "missed" }), !missedReady, dark ? "#f0606c" : "#d7263d", "missed")}
-            <button data-quiz-open-stats className="wm-ctl" onClick={() => { setPicker(null); setShowStats(true); setConfirmReset(false); }} style={{ ...overlayBtn("transparent", P.pillText), marginTop: 4 }}>{T.viewStats}</button>
+            <div style={{ display: "flex", gap: 8, marginTop: 2 }}>
+              <button data-quiz-open-passport className="wm-ctl" onClick={() => { setPicker(null); setPassportCont(null); setShowPassport(true); }} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{T.passport}</button>
+              <button data-quiz-open-stats className="wm-ctl" onClick={() => { setPicker(null); setShowStats(true); setConfirmReset(false); }} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{T.viewStats}</button>
+            </div>
           </div>
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -2857,23 +3533,239 @@ export default function WorldMap() {
               ))}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 14, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
-            {!QUIZ_PERSIST && <span style={{ fontSize: 12, color: P.pillSub, marginRight: "auto" }}>{T.visitOnly}</span>}
-            {confirmReset ? (
-              <>
-                <span style={{ fontSize: 14, marginRight: "auto" }}>{T.resetQ}</span>
-                <button className="wm-ctl" onClick={() => setConfirmReset(false)} style={overlayBtn("transparent", P.pillText)}>{T.cancel}</button>
-                <button data-quiz-reset-confirm className="wm-ctl" onClick={() => { setStats(emptyStats()); setConfirmReset(false); }} style={overlayBtn(bad, "#ffffff")}>{T.reset}</button>
-              </>
-            ) : (
-              <button data-quiz-reset className="wm-ctl" onClick={() => setConfirmReset(true)} style={overlayBtn("transparent", bad)}>{T.resetStats}</button>
-            )}
+          <div style={{ display: "flex", gap: 8, marginTop: 14, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid " + P.pillEdge }}>
+            <button data-haptics-toggle aria-pressed={haptics} className="wm-ctl" onClick={toggleHaptics} style={{
+              display: "inline-flex", alignItems: "center", gap: 8, border: "1px solid " + P.pillEdge, background: "transparent", color: P.pillText,
+              borderRadius: 10, padding: "6px 10px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: theme.font.family,
+            }}>
+              <span>{T.haptics}</span>
+              <span style={{ width: 28, height: 16, borderRadius: 999, background: haptics ? accent : (dark ? "rgba(255,255,255,0.18)" : "rgba(20,40,70,0.18)"), position: "relative", transition: "background 180ms ease" }}>
+                <span style={{ position: "absolute", top: 2, left: haptics ? 14 : 2, width: 12, height: 12, borderRadius: 999, background: "#ffffff", transition: "left 180ms ease" }} />
+              </span>
+            </button>
+            {!QUIZ_PERSIST && <span style={{ fontSize: 12, color: P.pillSub }}>{T.visitOnly}</span>}
+            <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto" }}>
+              {confirmReset ? (
+                <>
+                  <span style={{ fontSize: 13 }}>{T.resetQ}</span>
+                  <button className="wm-ctl" onClick={() => setConfirmReset(false)} style={overlayBtn("transparent", P.pillText)}>{T.cancel}</button>
+                  <button data-quiz-reset-confirm className="wm-ctl" onClick={() => { setStats(emptyStats()); setMastery({}); setDaily(emptyDaily()); setConfirmReset(false); }} style={overlayBtn(bad, "#ffffff")}>{T.reset}</button>
+                </>
+              ) : (
+                <button data-quiz-reset className="wm-ctl" onClick={() => setConfirmReset(true)} style={overlayBtn("transparent", bad)}>{T.resetStats}</button>
+              )}
+            </div>
           </div>
         </div>
       </div>
     );
   })();
 
+
+  const totalMastered = useMemo(() => countMastered(mastery, QUIZ_POOL), [mastery]);
+  const totalSovereign = QUIZ_POOL.length;
+
+  const passportPanel = showPassport && (() => {
+    const worldUnlocked = totalMastered === totalSovereign;
+    const worldDate = worldUnlocked ? latestMasteredDate(mastery, QUIZ_POOL) : undefined;
+    const paperBg = dark
+      ? "linear-gradient(165deg, rgba(13,26,46,0.97), rgba(6,14,27,0.98))"
+      : "linear-gradient(165deg, rgba(252,249,242,0.98), rgba(244,238,226,0.98))";
+    const goldEdge = dark ? "rgba(232,198,125,0.32)" : "rgba(155,118,45,0.28)";
+    const goldText = dark ? "#f5cb6c" : "#a36c0c";
+    const cardBg = dark ? "rgba(255,255,255,0.045)" : "rgba(120,90,40,0.055)";
+
+    return (
+      <div data-passport-modal onPointerDown={stop} onPointerUp={stop} onClick={() => setShowPassport(false)} style={{
+        position: "absolute", inset: 0, zIndex: 7, background: "rgba(2,8,16,0.62)", display: "flex", alignItems: "center", justifyContent: "center",
+        padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 12px)",
+        animation: "wmFadeIn 200ms ease both",
+      }}>
+        <div onClick={(e) => e.stopPropagation()} style={{
+          width: "100%", maxWidth: land ? 680 : 450, maxHeight: "100%", display: "flex", flexDirection: "column", boxSizing: "border-box",
+          padding: 16, borderRadius: 22, background: paperBg, border: "1px solid " + goldEdge,
+          boxShadow: "0 22px 56px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.10)", color: P.pillText,
+        }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12, borderBottom: "1px solid " + goldEdge }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              {passportCont !== null ? (
+                <button data-passport-back className="wm-ctl" onClick={() => setPassportCont(null)} style={{ ...btnStyle, width: 34, height: 34, fontSize: 16, borderRadius: 10 }}>‹</button>
+              ) : (
+                <span style={{
+                  width: 34, height: 34, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center",
+                  background: dark ? "rgba(245,203,108,0.14)" : "rgba(163,108,12,0.12)", color: goldText, border: "1px solid " + goldEdge, flex: "0 0 auto",
+                }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="4" y="2.5" width="16" height="19" rx="2.5" />
+                    <circle cx="12" cy="10.5" r="4" />
+                    <path d="M8 10.5h8M12 6.5a6.5 6.5 0 0 1 0 8a6.5 6.5 0 0 1 0-8zM8.5 17.5h7" />
+                  </svg>
+                </span>
+              )}
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: -0.3, lineHeight: 1.15 }}>
+                  {passportCont !== null ? contName(passportCont) : T.travelPassport}
+                </div>
+                <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 2 }}>
+                  {passportCont !== null
+                    ? fmt(T.masteredOf, { n: countMastered(mastery, CONT_POOLS[passportCont]), total: CONT_POOLS[passportCont].length })
+                    : fmt(T.masteredOf, { n: totalMastered, total: totalSovereign })}
+                </div>
+              </div>
+            </div>
+            <button aria-label={T.close} className="wm-ctl" onClick={() => setShowPassport(false)} style={{ ...btnStyle, width: 36, height: 36, fontSize: 17 }}>✕</button>
+          </div>
+
+          <div style={{ overflowY: "auto", flex: "1 1 auto", paddingTop: 12, paddingBottom: 6 }}>
+            {passportCont === null ? (
+              <>
+                <div data-world-seal={worldUnlocked ? "unlocked" : "locked"} style={{
+                  display: "flex", alignItems: "center", gap: 14, padding: "10px 14px", borderRadius: 16, marginBottom: 12,
+                  background: worldUnlocked ? (dark ? "rgba(245,203,108,0.12)" : "rgba(184,124,16,0.10)") : cardBg,
+                  border: "1px solid " + (worldUnlocked ? goldText : goldEdge),
+                }}>
+                  <WorldSealSVG unlocked={worldUnlocked} dark={dark} date={worldDate} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 700, color: worldUnlocked ? goldText : P.pillText }}>{T.worldSeal}</div>
+                    <div style={{ fontSize: 12, color: P.pillSub, marginTop: 2 }}>{fmt(T.worldSealSub, { n: totalSovereign })}</div>
+                    <div style={{ marginTop: 7, height: 5, borderRadius: 999, background: dark ? "rgba(255,255,255,0.10)" : "rgba(20,40,70,0.10)", overflow: "hidden" }}>
+                      <div style={{ height: "100%", width: ((totalMastered / totalSovereign) * 100) + "%", borderRadius: 999, background: worldUnlocked ? goldText : accent, transition: "width 360ms ease" }} />
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: worldUnlocked ? goldText : P.pillText, flex: "0 0 auto" }}>
+                    {totalMastered}/{totalSovereign}
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: land ? "repeat(3, 1fr)" : "repeat(2, 1fr)", gap: 9 }}>
+                  {QUIZ_CONTINENTS.map((c) => {
+                    const pool = CONT_POOLS[c];
+                    const earned = countMastered(mastery, pool);
+                    const unlocked = earned === pool.length;
+                    const date = unlocked ? latestMasteredDate(mastery, pool) : undefined;
+                    const ink = dark ? VISA_INK[c].dark : VISA_INK[c].light;
+                    return (
+                      <button key={c} data-visa-cont={c} data-visa-unlocked={unlocked ? "1" : "0"} className="wm-ctl" onClick={() => setPassportCont(c)} style={{
+                        display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "11px 8px 10px", borderRadius: 15, cursor: "pointer",
+                        background: unlocked ? (dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.72)") : cardBg,
+                        border: "1px solid " + (unlocked ? ink : P.pillEdge),
+                        color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation", textAlign: "center",
+                      }}>
+                        <ContinentVisaSVG c={c} unlocked={unlocked} dark={dark} label={contName(c)} date={date} stampedText={T.visaStamped} />
+                        <div style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.15 }}>{contName(c)}</div>
+                        <div style={{ fontSize: 11.5, color: unlocked ? ink : P.pillSub, fontWeight: unlocked ? 700 : 500 }}>
+                          {earned} / {pool.length}
+                        </div>
+                        <div style={{ width: "80%", height: 3.5, borderRadius: 999, background: dark ? "rgba(255,255,255,0.10)" : "rgba(20,40,70,0.10)", overflow: "hidden" }}>
+                          <div style={{ height: "100%", width: ((earned / pool.length) * 100) + "%", background: ink, borderRadius: 999 }} />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 11.5, color: P.pillSub, marginTop: 10, textAlign: "center" }}>{T.masteryRule}</div>
+              </>
+            ) : (() => {
+              const sorted = CONT_POOLS[passportCont].slice().sort((a, b) => cname(ROWS[a]).localeCompare(cname(ROWS[b]), lang === "zh" ? "zh-Hans" : lang));
+              return (
+                <div data-passport-cont-list={passportCont} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                  {sorted.map((idx) => {
+                    const r = ROWS[idx];
+                    const me = getMastery(mastery, r.a3);
+                    return (
+                      <button key={idx} className="wm-ctl" onClick={() => { setShowPassport(false); setContinent(null); continentRef.current = null; setSelected(idx); focusCountry(idx); fireHaptic("tap", hapticsRef.current); }} style={{
+                        display: "flex", alignItems: "center", gap: 10, padding: "7px 10px", borderRadius: 12, cursor: "pointer",
+                        background: me.mastered ? (dark ? "rgba(245,203,108,0.08)" : "rgba(184,124,16,0.07)") : cardBg,
+                        border: "1px solid " + (me.mastered ? goldEdge : P.pillEdge),
+                        color: P.pillText, fontFamily: theme.font.family, textAlign: "left",
+                      }}>
+                        <FlagPicture code={r.flag} name={cname(r)} alt={fmt(T.flagOf, { name: cname(r) })} h={22} dark={dark} />
+                        <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: me.mastered ? 650 as unknown as number : 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {cname(r)}
+                        </span>
+                        <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
+                        <span style={{ fontSize: 11, color: me.mastered ? goldText : P.pillSub, fontWeight: me.mastered ? 700 : 500, minWidth: 62, textAlign: "right", fontFamily: me.mastered ? "ui-monospace, SFMono-Regular, Menlo, monospace" : undefined }}>
+                          {me.mastered && me.masteredAt ? me.masteredAt : (me.streak + "/5")}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 10, borderTop: "1px solid " + goldEdge, marginTop: 4 }}>
+            <button data-haptics-toggle aria-pressed={haptics} className="wm-ctl" onClick={toggleHaptics} style={{
+              display: "inline-flex", alignItems: "center", gap: 8, border: "1px solid " + P.pillEdge, background: "transparent", color: P.pillText,
+              borderRadius: 10, padding: "5px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: theme.font.family,
+            }}>
+              <span>{T.haptics}</span>
+              <span style={{ width: 28, height: 16, borderRadius: 999, background: haptics ? accent : (dark ? "rgba(255,255,255,0.18)" : "rgba(20,40,70,0.18)"), position: "relative", transition: "background 180ms ease" }}>
+                <span style={{ position: "absolute", top: 2, left: haptics ? 14 : 2, width: 12, height: 12, borderRadius: 999, background: "#ffffff", transition: "left 180ms ease" }} />
+              </span>
+            </button>
+            <button className="wm-ctl" onClick={() => { setShowPassport(false); setShowStats(true); setConfirmReset(false); }} style={{ ...overlayBtn("transparent", P.pillSub), height: 34, fontSize: 13 }}>
+              {T.viewStats}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  })();
+
+  const dailySummaryPanel = dailySummary && (
+    <div data-daily-summary onPointerDown={stop} onPointerUp={stop} onClick={() => setDailySummary(null)} style={{
+      position: "absolute", inset: 0, zIndex: 7, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center",
+      padding: "16px", animation: "wmFadeIn 220ms ease both",
+    }}>
+      <div onClick={(e) => e.stopPropagation()} style={{
+        width: "100%", maxWidth: 360, padding: 20, borderRadius: 22, textAlign: "center",
+        background: panelBg, border: "1px solid " + (dark ? "rgba(245,201,107,0.42)" : "rgba(184,124,16,0.32)"),
+        boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText,
+      }}>
+        <div style={{
+          width: 48, height: 48, borderRadius: 14, margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center",
+          background: dark ? "rgba(245,201,107,0.16)" : "rgba(184,124,16,0.14)", color: dark ? "#f5cb6c" : "#a86d08",
+        }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
+          </svg>
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: -0.3 }}>{T.dailyComplete}</div>
+        <div style={{ fontSize: 26, fontWeight: 800, color: good, marginTop: 6 }}>{fmt(T.dailyScore, { n: dailySummary.score })}</div>
+        <div style={{ fontSize: 13.5, color: dark ? "#f5cb6c" : "#a86d08", fontWeight: 700, marginTop: 4 }}>
+          {fmt(T.dailyStreak, { n: dailySummary.streak })}
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+          <button className="wm-ctl" onClick={() => { setDailySummary(null); setPassportCont(null); setShowPassport(true); }} style={{ ...overlayBtn(accent, dark ? "#06121f" : "#ffffff"), flex: 1 }}>{T.openPassport}</button>
+          <button className="wm-ctl" onClick={() => setDailySummary(null)} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{T.backToGlobe}</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const stampToastEl = stampToast && (
+    <div data-stamp-toast onPointerDown={stop} onPointerUp={stop} onClick={() => { setStampToast(null); setPassportCont(null); setShowPassport(true); }} style={{
+      position: "absolute", left: "50%", top: "calc(" + safeTop + " + 14px)", transform: "translateX(-50%)", zIndex: 9,
+      cursor: "pointer", display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", borderRadius: 18,
+      background: dark ? "linear-gradient(145deg, rgba(16,32,56,0.97), rgba(8,18,34,0.97))" : "rgba(252,249,242,0.98)",
+      border: "1.5px solid " + (dark ? "#f5cb6c" : "#b87c10"),
+      boxShadow: "0 14px 36px rgba(0,0,0,0.48)", color: P.pillText, animation: "wmFadeIn 280ms ease both",
+      maxWidth: "calc(100% - 28px)",
+    }}>
+      {stampToast.kind === "world" ? (
+        <WorldSealSVG unlocked dark={dark} date={stampToast.date} />
+      ) : (
+        <ContinentVisaSVG c={stampToast.c} unlocked dark={dark} label={contName(stampToast.c)} date={stampToast.date} stampedText={T.visaStamped} />
+      )}
+      <div style={{ textAlign: "left" }}>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.9, textTransform: "uppercase", color: dark ? "#f5cb6c" : "#a36c0c" }}>{T.stampUnlocked}</div>
+        <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>{stampToast.kind === "world" ? T.worldSeal : contName(stampToast.c)}</div>
+        <div style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>{T.openPassport} ›</div>
+      </div>
+    </div>
+  );
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 380, background: P.oceanBottom, color: P.title, fontFamily: theme.font.family, overflow: "hidden" }}>
@@ -2916,6 +3808,17 @@ export default function WorldMap() {
               {sel.cap && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3 }}>{T.capital + (lang === "zh" ? "：" : ": ") + capName(sel.cap)}</div>}
               {sel.note && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 2, opacity: 0.9 }}>{noteText(sel.note)}</div>}
               {!sel.cap && !sel.note && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3 }}>{contName(sel.cont)}</div>}
+              {QUIZ_POOL_SET.has(sel.i) && (() => {
+                const me = getMastery(mastery, sel.a3);
+                return (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5 }}>
+                    <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
+                    <span style={{ fontSize: 11, fontWeight: 600, color: me.mastered ? (dark ? "#f5c96b" : "#b87c10") : P.pillSub }}>
+                      {me.mastered ? T.mastered : (me.streak + "/5")}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
             {selOutline && (
               <svg width="56" height="46" viewBox="0 0 56 46" aria-hidden="true" style={{ flex: "0 0 auto", opacity: 0.95, filter: dark ? "drop-shadow(0 2px 5px rgba(0,0,0,0.45))" : "drop-shadow(0 1px 3px rgba(0,0,0,0.15))" }}>
@@ -2941,6 +3844,47 @@ export default function WorldMap() {
               {langSelector}
             </div>
           </div>
+
+          <div style={{ display: "flex", alignItems: "center", pointerEvents: "none" }}>
+            <button
+              data-progress-bar
+              aria-label={T.travelPassport + " · " + fmt(T.masteredOf, { n: totalMastered, total: totalSovereign })}
+              className="wm-ctl"
+              onPointerDown={stop}
+              onPointerUp={stop}
+              onClick={() => { setPassportCont(null); setShowPassport(true); fireHaptic("tap", hapticsRef.current); }}
+              style={{
+                pointerEvents: "auto", display: "flex", alignItems: "center", gap: 8,
+                width: land ? 268 : "100%", maxWidth: land ? 280 : 362, height: 28, padding: "0 10px 0 9px",
+                borderRadius: 999, cursor: "pointer", fontFamily: theme.font.family, touchAction: "manipulation",
+                border: "1px solid " + (dark ? "rgba(232,198,125,0.28)" : "rgba(20,50,80,0.16)"),
+                background: dark ? "rgba(8,20,38,0.78)" : "rgba(255,255,255,0.86)",
+                color: P.btnText, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+                boxShadow: "0 3px 10px rgba(0,0,0,0.18)",
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={dark ? "#f5cb6c" : "#a86d08"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "0 0 auto" }}>
+                <rect x="4" y="2.5" width="16" height="19" rx="2.5" />
+                <circle cx="12" cy="10.5" r="3.6" />
+                <path d="M8.5 17.5h7" />
+              </svg>
+              <span style={{ flex: 1, height: 5, borderRadius: 999, background: dark ? "rgba(255,255,255,0.12)" : "rgba(20,40,70,0.12)", overflow: "hidden" }}>
+                <span style={{
+                  display: "block", height: "100%", borderRadius: 999,
+                  width: ((totalMastered / totalSovereign) * 100) + "%",
+                  background: totalMastered === totalSovereign
+                    ? (dark ? "#f5cb6c" : "#b87c10")
+                    : (dark ? "linear-gradient(90deg, #4fd1c5, #f5cb6c)" : "linear-gradient(90deg, #0f8f86, #c78b18)"),
+                  transition: "width 420ms cubic-bezier(.2,.8,.2,1)",
+                }} />
+              </span>
+              <span data-progress-count style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 0.1, whiteSpace: "nowrap", color: P.btnText }}>
+                {totalMastered} / {totalSovereign}
+              </span>
+              <span style={{ fontSize: 13, opacity: 0.55, lineHeight: 1 }}>›</span>
+            </button>
+          </div>
+
           <div data-cont-bar onPointerDown={stop} onPointerUp={stop}
             style={{ display: "flex", alignItems: "center", gap: 6, overflowX: "auto", pointerEvents: "auto", paddingBottom: 2, scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } as CSSProperties}>
             <button data-cont-btn="all" className="wm-ctl" onClick={goWorld}
@@ -2971,6 +3915,25 @@ export default function WorldMap() {
       {wrongPill}
 
       <div style={{ position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", flexDirection: "column", gap: 8 }}>
+        {!quiz && (
+          <button
+            aria-label={T.takeMeSomewhere}
+            title={T.takeMeSomewhere}
+            data-random-btn
+            className="wm-ctl"
+            onClick={takeMeSomewhere}
+            style={{
+              ...btnStyle,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              border: "1px solid " + (dark ? "rgba(245,201,107,0.38)" : "rgba(184,124,16,0.30)"),
+              color: dark ? "#f5cb6c" : "#a86d08",
+            }}
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
+            </svg>
+          </button>
+        )}
         <button
           aria-label={clouds ? T.cloudsOn : T.cloudsOff}
           aria-pressed={clouds}
@@ -3009,6 +3972,9 @@ export default function WorldMap() {
       {resultCard}
       {pickerPanel}
       {statsPanel}
+      {passportPanel}
+      {dailySummaryPanel}
+      {stampToastEl}
     </div>
   );
 }
