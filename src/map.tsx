@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v22, Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
+// Countries of the World — 3D Interactive Globe (v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -1939,6 +1939,323 @@ function samplePolylineVec(pts: [number, number, number][], u: number): [number,
   const scaled = clamped * n;
   const i = Math.min(n - 1, Math.floor(scaled));
   return slerpVec(pts[i], pts[i + 1], scaled - i);
+}
+
+// ---- v23: realistic SpaceX Starship + Super Heavy vector rendering ----
+// Local frame: +x points toward the nose, the origin sits at the middle of whatever is drawn.
+type SSMode = "stack" | "ship" | "booster";
+type SSFx = { plume: number; landing: number; plasma: number; flash: number; time: number };
+
+function ssSteel(ctx: CanvasRenderingContext2D, hw: number, glint = 0): CanvasGradient {
+  const g = ctx.createLinearGradient(0, -hw, 0, hw);
+  g.addColorStop(0.00, "#3d4754");
+  g.addColorStop(0.16, "#9aa6b5");
+  g.addColorStop(0.36, "#f4f8fc");
+  g.addColorStop(0.60, "#c8d1dc");
+  g.addColorStop(0.82, "#8d99a8");
+  g.addColorStop(1.00, "#495462");
+  void glint;
+  return g;
+}
+
+function ssWelds(ctx: CanvasRenderingContext2D, x0: number, x1: number, hw: number, n: number) {
+  if (hw < 2.2) return;
+  ctx.save();
+  ctx.lineWidth = Math.max(0.45, hw * 0.07);
+  for (let i = 1; i <= n; i++) {
+    const x = x0 + ((x1 - x0) * i) / (n + 1);
+    ctx.strokeStyle = "rgba(38,46,58,0.30)";
+    ctx.beginPath(); ctx.moveTo(x, -hw * 0.96); ctx.lineTo(x, hw * 0.96); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.beginPath(); ctx.moveTo(x + ctx.lineWidth, -hw * 0.9); ctx.lineTo(x + ctx.lineWidth, hw * 0.9); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Raptor plume streaming from xTail toward -x.
+function ssRaptorPlume(ctx: CanvasRenderingContext2D, xTail: number, hw: number, len: number, time: number, strength: number) {
+  if (strength <= 0.01 || len <= 0.5) return;
+  const flick = 1 + 0.07 * Math.sin(time * 41) + 0.045 * Math.sin(time * 67 + 1.3) + 0.03 * Math.sin(time * 23 + 0.4);
+  const L = len * flick;
+  const w = hw * 0.92;
+  ctx.save();
+  ctx.globalAlpha *= Math.min(1, strength);
+  // soft volumetric glow
+  ctx.save();
+  ctx.translate(xTail - L * 0.42, 0); ctx.scale(1, 0.55);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, L * 0.75);
+  glow.addColorStop(0, "rgba(190,215,255,0.55)");
+  glow.addColorStop(0.45, "rgba(150,120,255,0.22)");
+  glow.addColorStop(0.8, "rgba(255,170,90,0.10)");
+  glow.addColorStop(1, "rgba(255,150,80,0)");
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, L * 0.75, 0, TAU); ctx.fill();
+  ctx.restore();
+  // outer shock cone: violet-blue near the nozzle warming to amber downstream
+  const outer = ctx.createLinearGradient(xTail, 0, xTail - L, 0);
+  outer.addColorStop(0, "rgba(196,214,255,0.92)");
+  outer.addColorStop(0.25, "rgba(150,140,255,0.70)");
+  outer.addColorStop(0.6, "rgba(255,176,110,0.42)");
+  outer.addColorStop(1, "rgba(255,140,70,0)");
+  ctx.fillStyle = outer;
+  ctx.beginPath();
+  ctx.moveTo(xTail, -w);
+  ctx.bezierCurveTo(xTail - L * 0.25, -w * 1.25, xTail - L * 0.62, -w * 0.95, xTail - L, -w * 0.18);
+  ctx.quadraticCurveTo(xTail - L * 1.06, 0, xTail - L, w * 0.18);
+  ctx.bezierCurveTo(xTail - L * 0.62, w * 0.95, xTail - L * 0.25, w * 1.25, xTail, w);
+  ctx.closePath(); ctx.fill();
+  // bright white-blue inner core
+  const core = ctx.createLinearGradient(xTail, 0, xTail - L * 0.7, 0);
+  core.addColorStop(0, "rgba(238,248,255,0.98)");
+  core.addColorStop(0.4, "rgba(124,198,255,0.85)");
+  core.addColorStop(1, "rgba(124,198,255,0)");
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.moveTo(xTail, -w * 0.55);
+  ctx.quadraticCurveTo(xTail - L * 0.35, -w * 0.42, xTail - L * 0.7, 0);
+  ctx.quadraticCurveTo(xTail - L * 0.35, w * 0.42, xTail, w * 0.55);
+  ctx.closePath(); ctx.fill();
+  // Mach-diamond bright nodes
+  const nodes = [0.12, 0.27, 0.42, 0.56];
+  for (let i = 0; i < nodes.length; i++) {
+    const x = xTail - L * nodes[i];
+    const s = (1 - i * 0.2) * (0.9 + 0.1 * Math.sin(time * 50 + i));
+    const rx = L * 0.055 * s, ry = w * 0.34 * s;
+    ctx.fillStyle = i === 0 ? "rgba(255,255,255,0.95)" : "rgba(226,240,255," + (0.85 - i * 0.15).toFixed(2) + ")";
+    ctx.beginPath();
+    ctx.moveTo(x + rx, 0); ctx.lineTo(x, -ry); ctx.lineTo(x - rx, 0); ctx.lineTo(x, ry);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function ssShipPath(ctx: CanvasRenderingContext2D, xBase: number, xNose: number, hw: number) {
+  const noseLen = (xNose - xBase) * 0.40;
+  const ns = xNose - noseLen;
+  ctx.beginPath();
+  ctx.moveTo(xBase, -hw);
+  ctx.lineTo(ns, -hw);
+  ctx.bezierCurveTo(ns + noseLen * 0.55, -hw * 0.97, xNose - noseLen * 0.18, -hw * 0.46, xNose - hw * 0.12, -hw * 0.10);
+  ctx.quadraticCurveTo(xNose + hw * 0.06, 0, xNose - hw * 0.12, hw * 0.10);
+  ctx.bezierCurveTo(xNose - noseLen * 0.18, hw * 0.46, ns + noseLen * 0.55, hw * 0.97, ns, hw);
+  ctx.lineTo(xBase, hw);
+  ctx.closePath();
+  return ns;
+}
+
+// Starship upper stage. xBase = aft end, xNose = nose tip.
+function ssDrawShip(ctx: CanvasRenderingContext2D, xBase: number, xNose: number, hw: number, fx: SSFx) {
+  const len = xNose - xBase;
+  const noseLen = len * 0.40;
+  const ns = xNose - noseLen;
+  // plasma bow shock on the heat-shield (+y) side, drawn under the hull, hugging the belly
+  if (fx.plasma > 0.01) {
+    const p = fx.plasma;
+    const flick = 1 + 0.06 * Math.sin(fx.time * 33);
+    ctx.save();
+    ctx.globalAlpha *= p;
+    // trailing ionized wake streaming behind (-x) and off the belly
+    const wake = ctx.createLinearGradient(xNose, 0, xBase - len * 1.3, 0);
+    wake.addColorStop(0, "rgba(255,214,150,0.0)");
+    wake.addColorStop(0.25, "rgba(255,150,80,0.55)");
+    wake.addColorStop(0.6, "rgba(236,72,170,0.38)");
+    wake.addColorStop(1, "rgba(170,50,200,0)");
+    ctx.fillStyle = wake;
+    ctx.beginPath();
+    ctx.moveTo(xNose - noseLen * 0.2, hw * 0.6);
+    ctx.quadraticCurveTo(xBase, hw * 3.2 * flick, xBase - len * 1.35, hw * 3.6);
+    ctx.lineTo(xBase - len * 1.35, hw * 0.2);
+    ctx.quadraticCurveTo(xBase - len * 0.3, hw * 1.2, xBase, -hw * 0.2);
+    ctx.closePath(); ctx.fill();
+    // bow shock layer wrapped around the windward belly
+    ctx.beginPath();
+    ctx.moveTo(xNose + hw * 1.1, hw * 0.9);
+    ctx.bezierCurveTo(xNose - noseLen * 0.3, hw * 2.6 * flick, ns - len * 0.1, hw * 2.9 * flick, xBase - hw * 0.6, hw * 2.6);
+    ctx.lineTo(xBase - hw * 0.4, hw * 0.85);
+    ctx.lineTo(xNose - hw * 0.1, hw * 0.2);
+    ctx.closePath();
+    const bow = ctx.createLinearGradient(0, hw * 0.3, 0, hw * 2.9);
+    bow.addColorStop(0, "rgba(255,250,225,0.98)");
+    bow.addColorStop(0.28, "rgba(255,196,92,0.92)");
+    bow.addColorStop(0.62, "rgba(255,112,70,0.70)");
+    bow.addColorStop(0.85, "rgba(226,62,176,0.42)");
+    bow.addColorStop(1, "rgba(180,40,170,0)");
+    ctx.fillStyle = bow; ctx.fill();
+    ctx.restore();
+  }
+  // aft flaps (larger trapezoids) at the base, drawn behind hull edges
+  const aftLen = len * 0.20;
+  ctx.save();
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(xBase + aftLen * 1.05, s * hw * 0.9);
+    ctx.lineTo(xBase + aftLen * 0.55, s * hw * 2.05);
+    ctx.lineTo(xBase - hw * 0.15, s * hw * 2.25);
+    ctx.lineTo(xBase - hw * 0.1, s * hw * 0.9);
+    ctx.closePath();
+    const fg = ctx.createLinearGradient(0, s * hw * 0.9, 0, s * hw * 2.25);
+    if (s > 0) { fg.addColorStop(0, "#2a2e36"); fg.addColorStop(1, "#14171d"); }
+    else { fg.addColorStop(0, "#d5dde6"); fg.addColorStop(1, "#7f8b9a"); }
+    ctx.fillStyle = fg; ctx.fill();
+    ctx.lineWidth = Math.max(0.5, hw * 0.12); ctx.strokeStyle = "#11141a"; ctx.stroke();
+  }
+  ctx.restore();
+  // forward flaps near the nosecone
+  ctx.save();
+  for (const s of [-1, 1]) {
+    const fxr = ns + noseLen * 0.12;
+    ctx.beginPath();
+    ctx.moveTo(fxr + noseLen * 0.30, s * hw * 0.75);
+    ctx.lineTo(fxr + noseLen * 0.02, s * hw * 1.62);
+    ctx.lineTo(fxr - noseLen * 0.30, s * hw * 1.70);
+    ctx.lineTo(fxr - noseLen * 0.22, s * hw * 0.85);
+    ctx.closePath();
+    const fg = ctx.createLinearGradient(0, s * hw * 0.7, 0, s * hw * 1.7);
+    if (s > 0) { fg.addColorStop(0, "#2c3038"); fg.addColorStop(1, "#15181e"); }
+    else { fg.addColorStop(0, "#dbe2ea"); fg.addColorStop(1, "#8793a2"); }
+    ctx.fillStyle = fg; ctx.fill();
+    ctx.lineWidth = Math.max(0.45, hw * 0.11); ctx.strokeStyle = "#11141a"; ctx.stroke();
+  }
+  ctx.restore();
+  // hull
+  ctx.save();
+  ssShipPath(ctx, xBase, xNose, hw);
+  ctx.fillStyle = ssSteel(ctx, hw);
+  ctx.fill();
+  ctx.clip();
+  ssWelds(ctx, xBase, ns, hw, 4);
+  // matte-black heat-shield tiles on the windward (+y) side, covering hull and nosecone
+  const tile = ctx.createLinearGradient(0, hw * 0.02, 0, hw);
+  tile.addColorStop(0, "#252a33");
+  tile.addColorStop(0.5, "#1c2027");
+  tile.addColorStop(1, "#161920");
+  ctx.fillStyle = tile;
+  ctx.beginPath();
+  ctx.moveTo(xBase - 1, hw * 0.10);
+  ctx.lineTo(ns + noseLen * 0.35, hw * 0.06);
+  ctx.quadraticCurveTo(xNose - noseLen * 0.25, hw * 0.02, xNose + 1, -hw * 0.02);
+  ctx.lineTo(xNose + 1, hw + 1); ctx.lineTo(xBase - 1, hw + 1);
+  ctx.closePath(); ctx.fill();
+  // tile seam hint
+  if (hw > 3) {
+    ctx.strokeStyle = "rgba(120,130,145,0.22)"; ctx.lineWidth = Math.max(0.4, hw * 0.05);
+    ctx.beginPath(); ctx.moveTo(xBase, hw * 0.55); ctx.lineTo(ns + noseLen * 0.5, hw * 0.5); ctx.stroke();
+  }
+  // sunlight glint streak on the steel side
+  const gl = ctx.createLinearGradient(xBase, 0, xNose, 0);
+  gl.addColorStop(0, "rgba(255,255,255,0.0)");
+  gl.addColorStop(0.5, "rgba(255,255,255,0.55)");
+  gl.addColorStop(1, "rgba(255,255,255,0.0)");
+  ctx.fillStyle = gl;
+  ctx.fillRect(xBase, -hw * 0.40, len, Math.max(0.6, hw * 0.16));
+  ctx.restore();
+  // outline
+  ssShipPath(ctx, xBase, xNose, hw);
+  ctx.lineWidth = Math.max(0.5, hw * 0.09); ctx.strokeStyle = "rgba(28,34,44,0.75)"; ctx.stroke();
+  // engine skirt hint at base
+  ctx.fillStyle = "#2b313a";
+  ctx.fillRect(xBase, -hw * 0.98, Math.max(0.8, hw * 0.28), hw * 1.96);
+}
+
+// Super Heavy booster. xBase = aft end, xTop = top of hot-stage ring.
+function ssDrawBooster(ctx: CanvasRenderingContext2D, xBase: number, xTop: number, hw: number) {
+  const len = xTop - xBase;
+  const ringH = Math.max(hw * 0.55, len * 0.045);
+  const bodyTop = xTop - ringH;
+  // grid fins near the top, deployed left/right
+  const gfTop = bodyTop - len * 0.015;
+  const gfBot = bodyTop - len * 0.085;
+  for (const s of [-1, 1]) {
+    const y0 = s * hw * 0.92, y1 = s * hw * 2.05;
+    ctx.beginPath();
+    ctx.moveTo(gfTop, y0);
+    ctx.lineTo(gfTop - len * 0.006, y1);
+    ctx.lineTo(gfBot + len * 0.004, y1 * 1.02);
+    ctx.lineTo(gfBot, y0);
+    ctx.closePath();
+    ctx.fillStyle = "#1b1e24"; ctx.fill();
+    ctx.lineWidth = Math.max(0.45, hw * 0.09); ctx.strokeStyle = "#3a404a"; ctx.stroke();
+    if (hw > 2.6) {
+      ctx.save(); ctx.clip();
+      ctx.strokeStyle = "rgba(150,160,175,0.55)"; ctx.lineWidth = Math.max(0.35, hw * 0.05);
+      for (let k = 1; k <= 2; k++) {
+        const yy = y0 + (y1 - y0) * (k / 3);
+        ctx.beginPath(); ctx.moveTo(gfTop, yy); ctx.lineTo(gfBot, yy); ctx.stroke();
+      }
+      for (let k = 1; k <= 3; k++) {
+        const xx = gfBot + (gfTop - gfBot) * (k / 4);
+        ctx.beginPath(); ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  // body
+  ctx.save();
+  ctx.beginPath(); ctx.rect(xBase, -hw, bodyTop - xBase, hw * 2);
+  ctx.fillStyle = ssSteel(ctx, hw); ctx.fill();
+  ctx.clip();
+  ssWelds(ctx, xBase, bodyTop, hw, 9);
+  // raceway stripe
+  ctx.fillStyle = "rgba(34,40,50,0.55)";
+  ctx.fillRect(xBase, hw * 0.50, bodyTop - xBase, Math.max(0.6, hw * 0.17));
+  // aft engine skirt
+  const skirt = ctx.createLinearGradient(0, -hw, 0, hw);
+  skirt.addColorStop(0, "#1d2128"); skirt.addColorStop(0.45, "#3a414c"); skirt.addColorStop(1, "#171a20");
+  ctx.fillStyle = skirt;
+  ctx.fillRect(xBase, -hw, len * 0.055, hw * 2);
+  ctx.restore();
+  ctx.lineWidth = Math.max(0.5, hw * 0.09); ctx.strokeStyle = "rgba(28,34,44,0.75)";
+  ctx.strokeRect(xBase, -hw, bodyTop - xBase, hw * 2);
+  // engine bells
+  ctx.fillStyle = "#23272e";
+  for (const yy of [-0.55, 0, 0.55]) {
+    ctx.beginPath();
+    ctx.moveTo(xBase, yy * hw - hw * 0.2); ctx.lineTo(xBase - hw * 0.32, yy * hw - hw * 0.26);
+    ctx.lineTo(xBase - hw * 0.32, yy * hw + hw * 0.26); ctx.lineTo(xBase, yy * hw + hw * 0.2);
+    ctx.closePath(); ctx.fill();
+  }
+  // hot-stage interstage ring (charcoal/gunmetal with vent slots)
+  const rg = ctx.createLinearGradient(0, -hw, 0, hw);
+  rg.addColorStop(0, "#1a1d23"); rg.addColorStop(0.35, "#4a515c"); rg.addColorStop(0.6, "#363c45"); rg.addColorStop(1, "#15181d");
+  ctx.fillStyle = rg;
+  ctx.fillRect(bodyTop, -hw * 1.01, ringH, hw * 2.02);
+  if (hw > 2.2) {
+    ctx.fillStyle = "rgba(8,9,12,0.85)";
+    const slots = 4;
+    for (let k = 0; k < slots; k++) {
+      const yy = -hw * 0.78 + (k * hw * 1.56) / slots;
+      ctx.fillRect(bodyTop + ringH * 0.25, yy, ringH * 0.5, Math.max(0.4, hw * 0.16));
+    }
+  }
+}
+
+function ssDrawVehicle(ctx: CanvasRenderingContext2D, mode: SSMode, L: number, fx: SSFx) {
+  // L = full-stack length in px; diameter ~ L/11.5
+  const hw = L / 23;
+  if (mode === "stack") {
+    const xTail = -L * 0.5, xNose = L * 0.5;
+    const sep = xTail + L * 0.585;
+    ssRaptorPlume(ctx, xTail - hw * 0.3, hw * 1.15, L * 0.62, fx.time, fx.plume);
+    ssDrawBooster(ctx, xTail, sep, hw);
+    ssDrawShip(ctx, sep, xNose, hw, fx);
+  } else if (mode === "ship") {
+    const Ls = L * 0.415;
+    const xBase = -Ls * 0.5, xNose = Ls * 0.5;
+    if (fx.landing > 0.01) ssRaptorPlume(ctx, xBase - hw * 0.3, hw * 0.8, L * 0.30, fx.time, fx.landing);
+    ssDrawShip(ctx, xBase, xNose, hw, fx);
+  } else {
+    const Lb = L * 0.585;
+    const xBase = -Lb * 0.5, xTop = Lb * 0.5;
+    if (fx.landing > 0.01) ssRaptorPlume(ctx, xBase - hw * 0.3, hw * 0.95, L * 0.34, fx.time, fx.landing);
+    ssDrawBooster(ctx, xBase, xTop, hw);
+  }
+}
+
+function ssLerpAngle(a: number, b: number, u: number) {
+  let d = b - a;
+  while (d > Math.PI) d -= TAU;
+  while (d < -Math.PI) d += TAU;
+  const s = u * u * (3 - 2 * u);
+  return a + d * s;
 }
 
 type StarshipPadId = "tx" | "la" | "fl";
@@ -4636,22 +4953,9 @@ export default function WorldMap() {
           ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
         }
         ctx.restore();
-        if (t >= 0.175 && t <= 0.37) {
-          if (t < 0.215) {
-            const fp = proj3D(0.26, 0.145);
-            if (fp.vis) {
-              const fa = Math.max(0, 1 - Math.abs((t - 0.185) / 0.03));
-              const fg = ctx.createRadialGradient(fp.x, fp.y, 0, fp.x, fp.y, 18);
-              fg.addColorStop(0, `rgba(255,250,220,${(0.95 * fa).toFixed(3)})`);
-              fg.addColorStop(0.5, `rgba(255,165,60,${(0.55 * fa).toFixed(3)})`);
-              fg.addColorStop(1, "rgba(255,120,30,0)");
-              ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fp.x, fp.y, 18, 0, TAU); ctx.fill();
-            }
-          }
+        if (t >= 0.18 && t <= 0.37) {
           const bp = Math.min(1, Math.max(0, (t - 0.18) / 0.16));
-          const bTheta = 0.26 * (1 - bp * bp * (3 - 2 * bp));
-          const bAlt = 0.145 * (1 - bp) + 0.035 * Math.sin(bp * Math.PI);
-          const bPos = proj3D(bTheta, bAlt);
+          const bPos = proj3D(0.26 * (1 - bp * bp * (3 - 2 * bp)), 0.145 * (1 - bp) + 0.035 * Math.sin(bp * Math.PI));
           if (bPos.vis && bp < 1) {
             ctx.save();
             ctx.strokeStyle = "rgba(255,195,110,0.48)"; ctx.lineWidth = 1.4; ctx.setLineDash([3, 4]);
@@ -4662,43 +4966,89 @@ export default function WorldMap() {
               if (s === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
             }
             ctx.stroke(); ctx.restore();
-            if (bp < 0.25 || bp > 0.72) {
-              const bg = ctx.createRadialGradient(bPos.x, bPos.y, 0, bPos.x, bPos.y, 11);
-              bg.addColorStop(0, "rgba(255,240,190,0.95)"); bg.addColorStop(0.5, "rgba(255,145,45,0.55)"); bg.addColorStop(1, "rgba(255,100,20,0)");
-              ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(bPos.x, bPos.y, 11, 0, TAU); ctx.fill();
-            }
-            ctx.fillStyle = "#e2ecf7";
-            ctx.beginPath(); ctx.arc(bPos.x, bPos.y, 2.8, 0, TAU); ctx.fill();
-          }
-          if (t >= 0.335 && t <= 0.37 && padP.vis) {
-            const ca = 1 - (t - 0.335) / 0.035;
-            ctx.save(); ctx.strokeStyle = `rgba(255,220,130,${(0.9 * ca).toFixed(3)})`; ctx.lineWidth = 2.2;
-            ctx.beginPath(); ctx.arc(padP.x, padP.y, 5 + (1 - ca) * 18, 0, TAU); ctx.stroke(); ctx.restore();
           }
         }
         const curPos = proj3D(sTheta(t), sAlt(t));
         const prevPos = proj3D(sTheta(Math.max(0, t - 0.004)), sAlt(Math.max(0, t - 0.004)));
-        if (curPos.vis) {
-          const ang = Math.atan2(curPos.y - prevPos.y, curPos.x - prevPos.x);
-          const isAscent = t < 0.19, isReentry = t > 0.85 && t < 0.975, isLanding = t >= 0.96 && t < 0.995;
-          ctx.save(); ctx.translate(curPos.x, curPos.y); ctx.rotate(ang);
-          if (isAscent || isLanding) {
-            const pl = ctx.createRadialGradient(-7, 0, 0, -7, 0, isAscent ? 15 : 11);
-            pl.addColorStop(0, "rgba(255,252,225,0.98)"); pl.addColorStop(0.45, "rgba(255,162,48,0.72)"); pl.addColorStop(1, "rgba(255,80,20,0)");
-            ctx.fillStyle = pl; ctx.beginPath(); ctx.arc(-7, 0, isAscent ? 15 : 11, 0, TAU); ctx.fill();
-          } else if (isReentry) {
-            const pl = ctx.createRadialGradient(2, 0, 0, 0, 0, 16);
-            pl.addColorStop(0, "rgba(255,240,210,0.96)"); pl.addColorStop(0.42, "rgba(255,112,92,0.78)"); pl.addColorStop(0.78, "rgba(218,52,188,0.42)"); pl.addColorStop(1, "rgba(180,30,160,0)");
-            ctx.fillStyle = pl; ctx.beginPath(); ctx.arc(0, 0, 16, 0, TAU); ctx.fill();
-          } else {
-            const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, 9);
-            gl.addColorStop(0, "rgba(195,242,255,0.75)"); gl.addColorStop(1, "rgba(110,210,255,0)");
-            ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, 0, 9, 0, TAU); ctx.fill();
+        const nextPos = proj3D(sTheta(Math.min(1, t + 0.004)), sAlt(Math.min(1, t + 0.004)));
+        const ssL = Math.max(58, Math.min(96, Math.min(size.w, size.h) * 0.17));
+        const ssHw = ssL / 23;
+        const sepT = 0.18;
+        const stacked = t < sepT;
+          // hot-staging ignition flash at the interstage ring
+          if (t < 0.215) {
+            const fp = proj3D(sTheta(sepT), sAlt(sepT));
+            if (fp.vis) {
+              const fa = Math.max(0, 1 - Math.abs((t - 0.185) / 0.03));
+              const fr = ssL * 0.20;
+              const fg = ctx.createRadialGradient(fp.x, fp.y, 0, fp.x, fp.y, fr);
+              fg.addColorStop(0, "rgba(255,252,235," + (0.98 * fa).toFixed(3) + ")");
+              fg.addColorStop(0.35, "rgba(255,214,120," + (0.75 * fa).toFixed(3) + ")");
+              fg.addColorStop(0.7, "rgba(255,140,50," + (0.40 * fa).toFixed(3) + ")");
+              fg.addColorStop(1, "rgba(255,110,30,0)");
+              ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(fp.x, fp.y, fr, 0, TAU); ctx.fill();
+            }
           }
-          ctx.fillStyle = "#f4f8ff"; ctx.strokeStyle = "#1b2c44"; ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.moveTo(7.5, 0); ctx.lineTo(-4.5, -2.8); ctx.lineTo(-6.2, -4.2); ctx.lineTo(-5.2, 0); ctx.lineTo(-6.2, 4.2); ctx.lineTo(-4.5, 2.8);
-          ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+        if (curPos.vis) {
+          let vx = curPos.x - prevPos.x, vy = curPos.y - prevPos.y;
+          if (Math.hypot(vx, vy) < 0.01) { vx = nextPos.x - curPos.x; vy = nextPos.y - curPos.y; }
+          let ang = Math.hypot(vx, vy) < 0.01 ? -Math.PI / 2 : Math.atan2(vy, vx);
+          if (t < 0.012) ang = ssLerpAngle(-Math.PI / 2, ang, t / 0.012);
+          const isLanding = t >= 0.955;
+          let rot = ang;
+          let plasma = 0;
+          if (!stacked) {
+            // belly-first reentry: heat-shield (+y) side faces into the velocity vector
+            const belly = ang - Math.PI / 2;
+            if (t < 0.80) rot = ang;
+            else if (t < 0.845) rot = ssLerpAngle(ang, belly, (t - 0.80) / 0.045);
+            else if (t < 0.94) rot = belly;
+            else if (t < 0.962) rot = ssLerpAngle(belly, ang + Math.PI, (t - 0.94) / 0.022);
+            else rot = ang + Math.PI;
+            if (t > 0.815 && t < 0.955) plasma = Math.min(1, (t - 0.815) / 0.03) * Math.min(1, (0.955 - t) / 0.02);
+          }
+          const plume = stacked ? Math.min(1, 0.35 + t / 0.02) : 0;
+          const landing = isLanding && t < 0.998 ? Math.min(1, (t - 0.955) / 0.008) : 0;
+          ctx.save(); ctx.translate(curPos.x, curPos.y); ctx.rotate(rot);
+          if (!stacked && t >= sepT && t < 0.80) {
+            const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, ssL * 0.32);
+            gl.addColorStop(0, "rgba(205,240,255,0.30)"); gl.addColorStop(1, "rgba(110,210,255,0)");
+            ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, 0, ssL * 0.32, 0, TAU); ctx.fill();
+          }
+          ssDrawVehicle(ctx, stacked ? "stack" : "ship", ssL, { plume, landing, plasma, flash: 0, time: elap });
+          ctx.restore();
+        }
+        // Super Heavy booster return: detaches at hot staging, flips tail-first toward the pad, landing burn
+        if (t >= sepT && t <= 0.37) {
+          const bp = Math.min(1, Math.max(0, (t - sepT) / 0.16));
+          const bAt = (q: number) => proj3D(0.26 * (1 - q * q * (3 - 2 * q)), 0.145 * (1 - q) + 0.035 * Math.sin(q * Math.PI));
+          const bPos = bAt(bp);
+          if (bPos.vis && bp < 1) {
+            const sepPrev = proj3D(sTheta(sepT - 0.004), sAlt(sepT - 0.004));
+            const sepNow = proj3D(sTheta(sepT), sAlt(sepT));
+            const ascAng = Math.atan2(sepNow.y - sepPrev.y, sepNow.x - sepPrev.x);
+            // tail-first: nose points away from the pad
+            const padAng = Math.atan2(bPos.y - padP.y, bPos.x - padP.x);
+            let bRot = ascAng;
+            if (bp < 0.06) bRot = ascAng;
+            else if (bp < 0.30) bRot = ssLerpAngle(ascAng, padAng, (bp - 0.06) / 0.24);
+            else bRot = padAng;
+            const boostBack = bp < 0.16 ? 0.8 * (1 - bp / 0.16) : 0;
+            const landBurn = bp > 0.66 ? Math.min(1, (bp - 0.66) / 0.08) : 0;
+            ctx.save(); ctx.translate(bPos.x, bPos.y); ctx.rotate(bRot);
+            if (boostBack > 0) {
+              ssRaptorPlume(ctx, -ssL * 0.585 * 0.5 - ssHw * 0.3, ssHw * 0.8, ssL * 0.22, elap, boostBack);
+            }
+            ssDrawVehicle(ctx, "booster", ssL, { plume: 0, landing: landBurn, plasma: 0, flash: 0, time: elap });
+            ctx.restore();
+          }
+          if (bp >= 1 && padP.vis) {
+            const ca = Math.max(0, 1 - (t - 0.34) / 0.03);
+            const tg = ctx.createRadialGradient(padP.x, padP.y, 0, padP.x, padP.y, ssL * 0.28);
+            tg.addColorStop(0, "rgba(255,236,180," + (0.85 * ca).toFixed(3) + ")");
+            tg.addColorStop(1, "rgba(255,160,60,0)");
+            ctx.fillStyle = tg; ctx.beginPath(); ctx.arc(padP.x, padP.y, ssL * 0.28, 0, TAU); ctx.fill();
+          }
         }
         if (t >= 0.975 && padP.vis) {
           const sp = (t - 0.975) / 0.025;
@@ -6165,11 +6515,14 @@ export default function WorldMap() {
                 color: starship || launchMenuOpen ? (dark ? "#ffd27d" : "#c0560a") : P.btnText,
               }}
             >
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09Z" />
-                <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2Z" />
-                <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
-                <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 1.2c1.7 1.9 2.6 3.9 2.75 6.2V20.1c0 .5-.25.9-.65.9H9.9c-.4 0-.65-.4-.65-.9V7.4C9.4 5.1 10.3 3.1 12 1.2Z" fill="currentColor" />
+                <path d="M12 1.2c1.7 1.9 2.6 3.9 2.75 6.2V20.1c0 .5-.25.9-.65.9H12Z" fill="#000" opacity="0.32" />
+                <path d="M9.3 6.6 6.1 8.5l.45 1.9 2.75-1.1Z" fill="currentColor" />
+                <path d="M14.7 6.6 17.9 8.5l-.45 1.9-2.75-1.1Z" fill="currentColor" />
+                <path d="M9.3 15.4 5.1 18.4l.6 2.6 3.6-1.8Z" fill="currentColor" />
+                <path d="M14.7 15.4 18.9 18.4l-.6 2.6-3.6-1.8Z" fill="currentColor" />
+                <path d="M10.2 21.3h3.6l-.5 1.3h-2.6Z" fill="currentColor" opacity="0.8" />
               </svg>
             </button>
             {launchMenuOpen && (
