@@ -641,7 +641,7 @@ type UIStrings = {
 };
 const UI: Record<Lang, UIStrings> = {
   en: {
-    worldMap: "World Map", tapContinent: "Tap a continent to explore it", tapCountry: "Tap a country to see its name", world: "World", backToWorld: "Back to world",
+    worldMap: "Terra Nostra", tapContinent: "Tap a continent to explore it", tapCountry: "Tap a country to see its name", world: "World", backToWorld: "Back to world",
     capital: "Capital", flagOf: "Flag of {name}", quiz: "Quiz", quizStats: "Quiz stats", exitQuiz: "Exit quiz", zoomIn: "Zoom in", zoomOut: "Zoom out",
     find: "Find:", quizSuffix: "Quiz", firstTry: "first try", streak: "Streak", triesLeft: "tries left", tryLeft: "try left",
     notIt: "· not it", revealing: "· revealing answer", skip: "Skip", skipReveal: "Skip and reveal answer", correct: "✓ Correct!", foundIt: "✓ Found it", answer: "Answer",
@@ -658,7 +658,7 @@ const UI: Record<Lang, UIStrings> = {
     dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics",
   },
   es: {
-    worldMap: "Mapa del mundo", tapContinent: "Toca un continente para explorarlo", tapCountry: "Toca un país para ver su nombre", world: "Mundo", backToWorld: "Volver al mundo",
+    worldMap: "Terra Nostra", tapContinent: "Toca un continente para explorarlo", tapCountry: "Toca un país para ver su nombre", world: "Mundo", backToWorld: "Volver al mundo",
     capital: "Capital", flagOf: "Bandera de {name}", quiz: "Quiz", quizStats: "Estadísticas del quiz", exitQuiz: "Salir del quiz", zoomIn: "Acercar", zoomOut: "Alejar",
     find: "Encuentra:", quizSuffix: "Quiz", firstTry: "a la primera", streak: "Racha", triesLeft: "intentos restantes", tryLeft: "intento restante",
     notIt: "· no es ese", revealing: "· mostrando la respuesta", skip: "Saltar", skipReveal: "Saltar y mostrar la respuesta", correct: "✓ ¡Correcto!", foundIt: "✓ ¡Lo encontraste!", answer: "Respuesta",
@@ -675,7 +675,7 @@ const UI: Record<Lang, UIStrings> = {
     dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica",
   },
   pt: {
-    worldMap: "Mapa-múndi", tapContinent: "Toque em um continente para explorá-lo", tapCountry: "Toque em um país para ver seu nome", world: "Mundo", backToWorld: "Voltar ao mundo",
+    worldMap: "Terra Nostra", tapContinent: "Toque em um continente para explorá-lo", tapCountry: "Toque em um país para ver seu nome", world: "Mundo", backToWorld: "Voltar ao mundo",
     capital: "Capital", flagOf: "Bandeira: {name}", quiz: "Quiz", quizStats: "Estatísticas do quiz", exitQuiz: "Sair do quiz", zoomIn: "Aproximar", zoomOut: "Afastar",
     find: "Encontre:", quizSuffix: "Quiz", firstTry: "de primeira", streak: "Sequência", triesLeft: "tentativas restantes", tryLeft: "tentativa restante",
     notIt: "· não é esse", revealing: "· mostrando a resposta", skip: "Pular", skipReveal: "Pular e mostrar a resposta", correct: "✓ Correto!", foundIt: "✓ Você encontrou!", answer: "Resposta",
@@ -692,7 +692,7 @@ const UI: Record<Lang, UIStrings> = {
     dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil",
   },
   fr: {
-    worldMap: "Carte du monde", tapContinent: "Touchez un continent pour l'explorer", tapCountry: "Touchez un pays pour voir son nom", world: "Monde", backToWorld: "Retour au monde",
+    worldMap: "Terra Nostra", tapContinent: "Touchez un continent pour l'explorer", tapCountry: "Touchez un pays pour voir son nom", world: "Monde", backToWorld: "Retour au monde",
     capital: "Capitale", flagOf: "Drapeau : {name}", quiz: "Quiz", quizStats: "Statistiques du quiz", exitQuiz: "Quitter le quiz", zoomIn: "Zoom avant", zoomOut: "Zoom arrière",
     find: "Trouvez :", quizSuffix: "Quiz", firstTry: "du premier coup", streak: "Série", triesLeft: "essais restants", tryLeft: "essai restant",
     notIt: "· ce n'est pas ça", revealing: "· réponse révélée", skip: "Passer", skipReveal: "Passer et révéler la réponse", correct: "✓ Correct !", foundIt: "✓ Trouvé !", answer: "Réponse",
@@ -709,7 +709,7 @@ const UI: Record<Lang, UIStrings> = {
     dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique",
   },
   de: {
-    worldMap: "Weltkarte", tapContinent: "Tippe auf einen Kontinent, um ihn zu erkunden", tapCountry: "Tippe auf ein Land, um seinen Namen zu sehen", world: "Welt", backToWorld: "Zurück zur Welt",
+    worldMap: "Terra Nostra", tapContinent: "Tippe auf einen Kontinent, um ihn zu erkunden", tapCountry: "Tippe auf ein Land, um seinen Namen zu sehen", world: "Welt", backToWorld: "Zurück zur Welt",
     capital: "Hauptstadt", flagOf: "Flagge: {name}", quiz: "Quiz", quizStats: "Quiz-Statistik", exitQuiz: "Quiz beenden", zoomIn: "Vergrößern", zoomOut: "Verkleinern",
     find: "Finde:", quizSuffix: "Quiz", firstTry: "beim ersten Versuch", streak: "Serie", triesLeft: "Versuche übrig", tryLeft: "Versuch übrig",
     notIt: "· nicht dieses", revealing: "· Antwort wird gezeigt", skip: "Überspringen", skipReveal: "Überspringen und Antwort zeigen", correct: "✓ Richtig!", foundIt: "✓ Gefunden!", answer: "Antwort",
@@ -726,7 +726,7 @@ const UI: Record<Lang, UIStrings> = {
     dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik",
   },
   zh: {
-    worldMap: "世界地图", tapContinent: "点击大洲进行探索", tapCountry: "点击国家查看名称", world: "世界", backToWorld: "返回世界地图",
+    worldMap: "Terra Nostra", tapContinent: "点击大洲进行探索", tapCountry: "点击国家查看名称", world: "世界", backToWorld: "返回世界地图",
     capital: "首都", flagOf: "{name}国旗", quiz: "问答", quizStats: "问答统计", exitQuiz: "退出问答", zoomIn: "放大", zoomOut: "缩小",
     find: "找出：", quizSuffix: "问答", firstTry: "一次答对", streak: "连对", triesLeft: "次机会", tryLeft: "次机会",
     notIt: "· 不是这个", revealing: "· 显示答案", skip: "跳过", skipReveal: "跳过并显示答案", correct: "✓ 答对了！", foundIt: "✓ 找到了！", answer: "答案",

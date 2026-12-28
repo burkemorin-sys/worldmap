@@ -1,4 +1,4 @@
-# World Map
+# Terra Nostra
 
 An interactive world map web app, installable on a phone home screen: https://burkemorin-sys.github.io/worldmap/
 

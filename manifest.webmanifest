@@ -1,6 +1,6 @@
 {
-  "name": "World Map",
-  "short_name": "World Map",
+  "name": "Terra Nostra",
+  "short_name": "Terra Nostra",
   "description": "An interactive world map. Tap a continent to explore it, then tap a country to see its name.",
   "id": "./",
   "start_url": "./",
