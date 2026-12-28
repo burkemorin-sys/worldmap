@@ -638,6 +638,7 @@ type UIStrings = {
   quizPrompt: string; promptName: string; promptFlag: string; promptCapital: string; findFlag: string; capitalPrompt: string;
   dailyFlight: string; dailyFlightSub: string; dailyReady: string; dailyDone: string; dailyStreak: string; dailyStop: string;
   dailyComplete: string; dailyScore: string; finish: string; backToGlobe: string; takeMeSomewhere: string; haptics: string;
+  dailyFive: string; antarcticaAll: string; noMissedAll: string;
 };
 const UI: Record<Lang, UIStrings> = {
   en: {
@@ -655,8 +656,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visas", visaStamped: "VISA · MASTERED", worldSeal: "World Explorer Seal", worldSealSub: "Master all {n} sovereign countries", stampUnlocked: "Passport stamp earned!", openPassport: "Open Passport",
     quizPrompt: "Prompt", promptName: "Name", promptFlag: "Flag", promptCapital: "Capital", findFlag: "Find this flag", capitalPrompt: "Capital:",
     dailyFlight: "Daily Flight", dailyFlightSub: "5 countries around the world", dailyReady: "Ready", dailyDone: "Completed today", dailyStreak: "{n}d streak", dailyStop: "Stop {i} / {n}",
-    dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics",
-  },
+    dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics", dailyFive: "Daily 5", antarcticaAll: "Antarctica has no countries to quiz — quizzing All", noMissedAll: "No missed countries yet — quizzing All" },
   es: {
     worldMap: "Terra Nostra", tapContinent: "Toca un continente para explorarlo", tapCountry: "Toca un país para ver su nombre", world: "Mundo", backToWorld: "Volver al mundo",
     capital: "Capital", flagOf: "Bandera de {name}", quiz: "Quiz", quizStats: "Estadísticas del quiz", exitQuiz: "Salir del quiz", zoomIn: "Acercar", zoomOut: "Alejar",
@@ -672,8 +672,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visados", visaStamped: "VISADO · COMPLETO", worldSeal: "Sello Explorador Mundial", worldSealSub: "Domina los {n} países soberanos", stampUnlocked: "¡Sello de pasaporte obtenido!", openPassport: "Abrir pasaporte",
     quizPrompt: "Modo", promptName: "Nombre", promptFlag: "Bandera", promptCapital: "Capital", findFlag: "Encuentra esta bandera", capitalPrompt: "Capital:",
     dailyFlight: "Vuelo diario", dailyFlightSub: "5 países alrededor del mundo", dailyReady: "Listo", dailyDone: "Completado hoy", dailyStreak: "Racha {n}d", dailyStop: "Escala {i} / {n}",
-    dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica",
-  },
+    dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica", dailyFive: "Diario 5", antarcticaAll: "La Antártida no tiene países para el quiz — jugando con todos", noMissedAll: "Aún no hay países fallados — jugando con todos" },
   pt: {
     worldMap: "Terra Nostra", tapContinent: "Toque em um continente para explorá-lo", tapCountry: "Toque em um país para ver seu nome", world: "Mundo", backToWorld: "Voltar ao mundo",
     capital: "Capital", flagOf: "Bandeira: {name}", quiz: "Quiz", quizStats: "Estatísticas do quiz", exitQuiz: "Sair do quiz", zoomIn: "Aproximar", zoomOut: "Afastar",
@@ -689,8 +688,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Vistos", visaStamped: "VISTO · COMPLETO", worldSeal: "Selo Explorador Mundial", worldSealSub: "Domine todos os {n} países soberanos", stampUnlocked: "Carimbo do passaporte obtido!", openPassport: "Abrir passaporte",
     quizPrompt: "Modo", promptName: "Nome", promptFlag: "Bandeira", promptCapital: "Capital", findFlag: "Encontre esta bandeira", capitalPrompt: "Capital:",
     dailyFlight: "Voo diário", dailyFlightSub: "5 países pelo mundo", dailyReady: "Pronto", dailyDone: "Concluído hoje", dailyStreak: "Série {n}d", dailyStop: "Escala {i} / {n}",
-    dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil",
-  },
+    dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil", dailyFive: "Diário 5", antarcticaAll: "A Antártida não tem países para o quiz — jogando com todos", noMissedAll: "Ainda não há países errados — jogando com todos" },
   fr: {
     worldMap: "Terra Nostra", tapContinent: "Touchez un continent pour l'explorer", tapCountry: "Touchez un pays pour voir son nom", world: "Monde", backToWorld: "Retour au monde",
     capital: "Capitale", flagOf: "Drapeau : {name}", quiz: "Quiz", quizStats: "Statistiques du quiz", exitQuiz: "Quitter le quiz", zoomIn: "Zoom avant", zoomOut: "Zoom arrière",
@@ -706,8 +704,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visas", visaStamped: "VISA · COMPLET", worldSeal: "Sceau Explorateur Mondial", worldSealSub: "Maîtrisez les {n} pays souverains", stampUnlocked: "Tampon de passeport obtenu !", openPassport: "Ouvrir le passeport",
     quizPrompt: "Mode", promptName: "Nom", promptFlag: "Drapeau", promptCapital: "Capitale", findFlag: "Trouvez ce drapeau", capitalPrompt: "Capitale :",
     dailyFlight: "Vol du jour", dailyFlightSub: "5 pays autour du monde", dailyReady: "Prêt", dailyDone: "Terminé aujourd'hui", dailyStreak: "Série {n}j", dailyStop: "Étape {i} / {n}",
-    dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique",
-  },
+    dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique", dailyFive: "Quotidien 5", antarcticaAll: "L'Antarctique n'a aucun pays à deviner — quiz sur tous les pays", noMissedAll: "Aucun pays manqué pour l'instant — quiz sur tous les pays" },
   de: {
     worldMap: "Terra Nostra", tapContinent: "Tippe auf einen Kontinent, um ihn zu erkunden", tapCountry: "Tippe auf ein Land, um seinen Namen zu sehen", world: "Welt", backToWorld: "Zurück zur Welt",
     capital: "Hauptstadt", flagOf: "Flagge: {name}", quiz: "Quiz", quizStats: "Quiz-Statistik", exitQuiz: "Quiz beenden", zoomIn: "Vergrößern", zoomOut: "Verkleinern",
@@ -723,8 +720,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visa", visaStamped: "VISUM · KOMPLETT", worldSeal: "Weltenbummler-Siegel", worldSealSub: "Meistere alle {n} souveränen Länder", stampUnlocked: "Reisepass-Stempel erhalten!", openPassport: "Reisepass öffnen",
     quizPrompt: "Modus", promptName: "Name", promptFlag: "Flagge", promptCapital: "Hauptstadt", findFlag: "Finde diese Flagge", capitalPrompt: "Hauptstadt:",
     dailyFlight: "Tagesflug", dailyFlightSub: "5 Länder rund um die Welt", dailyReady: "Bereit", dailyDone: "Heute abgeschlossen", dailyStreak: "{n}T-Serie", dailyStop: "Stopp {i} / {n}",
-    dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik",
-  },
+    dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik", dailyFive: "Tages-5", antarcticaAll: "Antarktika hat keine Länder für das Quiz — alle Länder", noMissedAll: "Noch keine verfehlten Länder — alle Länder" },
   zh: {
     worldMap: "Terra Nostra", tapContinent: "点击大洲进行探索", tapCountry: "点击国家查看名称", world: "世界", backToWorld: "返回世界地图",
     capital: "首都", flagOf: "{name}国旗", quiz: "问答", quizStats: "问答统计", exitQuiz: "退出问答", zoomIn: "放大", zoomOut: "缩小",
@@ -740,8 +736,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "签证", visaStamped: "签证 · 已集齐", worldSeal: "环球探索者金印", worldSealSub: "掌握全部 {n} 个主权国家", stampUnlocked: "获得护照印章！", openPassport: "打开护照",
     quizPrompt: "题目类型", promptName: "国名", promptFlag: "国旗", promptCapital: "首都", findFlag: "找出此国旗对应的国家", capitalPrompt: "首都：",
     dailyFlight: "每日航班", dailyFlightSub: "环球 5 国每日挑战", dailyReady: "可开始", dailyDone: "今日已完成", dailyStreak: "连续 {n} 天", dailyStop: "第 {i} / {n} 站",
-    dailyComplete: "每日航班完成", dailyScore: "{n} / 5 一次答对", finish: "完成 ›", backToGlobe: "返回地球", takeMeSomewhere: "带我去随机国家", haptics: "触感反馈",
-  },
+    dailyComplete: "每日航班完成", dailyScore: "{n} / 5 一次答对", finish: "完成 ›", backToGlobe: "返回地球", takeMeSomewhere: "带我去随机国家", haptics: "触感反馈", dailyFive: "每日5题", antarcticaAll: "南极洲没有可问答的国家 — 改为所有国家", noMissedAll: "还没有答错的国家 — 改为所有国家" },
 };
 const CONTINENT_I18N: Record<Lang, string[]> = {
   en: ["Africa", "Asia", "Europe", "North America", "South America", "Oceania", "Antarctica"],
@@ -2268,10 +2263,11 @@ function StampMedallion({ name, unlocked, size, glow, dark }: { name: string; un
 // Antique brass compass wheel: continent selector (All + 7 continents).
 // A rotary picker only; it does not indicate north (no cardinal letters, no needle).
 // ---------------------------------------------------------------------------
-const COMPASS_ORDER = [0, 1, 2, 3, 4, 5, 6];
-const COMPASS_N = 7;
+const COMPASS_MISSED = 7; // 8th outer sector: Most missed
+const COMPASS_ORDER = [0, 1, 2, 3, 4, 5, 6, COMPASS_MISSED];
+const COMPASS_N = 8;
 const COMPASS_STEP = 360 / COMPASS_N;
-const COMPASS_COLORS = ["#f2a63a", "#f0606c", "#9d7ff2", "#2cc7a8", "#a2d13f", "#f58d3c", "#bcd6f0"];
+const COMPASS_COLORS = ["#f2a63a", "#f0606c", "#9d7ff2", "#2cc7a8", "#a2d13f", "#f58d3c", "#bcd6f0", "#e0563a"];
 
 function compassPolar(r: number, deg: number): [number, number] {
   const a = ((deg - 90) * Math.PI) / 180;
@@ -2288,7 +2284,37 @@ function compassSplitLabel(s: string): string[] {
   const parts = s.trim().split(/\s+/);
   if (parts.length <= 1) return [s];
   if (parts.length === 2) return parts;
-  return [parts.slice(0, -1).join(" "), parts[parts.length - 1]];
+  // 3+ words: choose the split that balances the two lines best.
+  let best: string[] = [parts.slice(0, -1).join(" "), parts[parts.length - 1]];
+  let bestScore = Infinity;
+  for (let k = 1; k < parts.length; k++) {
+    const a = parts.slice(0, k).join(" "), b = parts.slice(k).join(" ");
+    const score = Math.max(a.length, b.length);
+    if (score < bestScore) { bestScore = score; best = [a, b]; }
+  }
+  return best;
+}
+// Largest font (in viewBox units) at which a label fits inside its 45° sector.
+function compassLabelFont(lines: string[], lx: number, ly: number): number {
+  const dx = lx - 150, dy = ly - 150;
+  const R = Math.hypot(dx, dy);
+  const ux = dx / R, uy = dy / R; // radial direction
+  const half = Math.PI / COMPASS_N;
+  let fs = lines.length === 1 ? 13 : 11.5;
+  for (let it = 0; it < 40; it++) {
+    const w = Math.max(...lines.map((t) => t.length)) * fs * 0.56 + 3;
+    const h = (lines.length > 1 ? fs * 2.15 : fs * 1.15) + 2;
+    // axis-aligned box extents projected onto radial and tangential directions
+    const radial = (Math.abs(ux) * w + Math.abs(uy) * h) / 2;
+    const tang = (Math.abs(uy) * w + Math.abs(ux) * h) / 2;
+    const rIn = R - radial, rOut = R + radial;
+    const okR = rIn >= 48.5 && rOut <= 123;
+    const okT = tang <= Math.max(0, rIn) * Math.tan(half) - 1.2;
+    if (okR && okT) break;
+    fs -= 0.25;
+    if (fs < 6.5) break;
+  }
+  return fs;
 }
 const compassNorm = (d: number) => { let x = d % 360; if (x > 180) x -= 360; if (x < -180) x += 360; return x; };
 
@@ -2310,10 +2336,10 @@ function CompassDialIcon({ size, dark }: { size: number; dark: boolean }) {
       <circle cx="150" cy="150" r="124" fill="none" stroke="#f8e6ad" strokeWidth="3" opacity="0.7" />
       {ticks}
       <circle cx="150" cy="150" r="98" fill={dark ? "#0d1a30" : "#f6ecd2"} stroke="#6a4712" strokeWidth="5" />
-      {COMPASS_ORDER.map((i) => {
+      {COMPASS_ORDER.map((c, i) => {
         const a = i * COMPASS_STEP;
         const [x0, y0] = compassPolar(40, a - COMPASS_STEP / 2), [x1, y1] = compassPolar(96, a - COMPASS_STEP / 2);
-        return <g key={a}><path d={compassSectorPath(i, 40, 96)} fill={COMPASS_COLORS[i]} opacity={0.55} /><line x1={x0} y1={y0} x2={x1} y2={y1} stroke={dark ? "#e8c878" : "#8a6420"} strokeWidth="2.5" opacity="0.8" /></g>;
+        return <g key={a}><path d={compassSectorPath(i, 40, 96)} fill={COMPASS_COLORS[c]} opacity={0.55} /><line x1={x0} y1={y0} x2={x1} y2={y1} stroke={dark ? "#e8c878" : "#8a6420"} strokeWidth="2.5" opacity="0.8" /></g>;
       })}
       <circle cx="150" cy="150" r="40" fill="url(#tncMiniBrass)" stroke="#5a3d0c" strokeWidth="4" />
       <path d="M150 8 L160 24 L150 34 L140 24 Z" fill="#fff1c2" stroke="#5a3d0c" strokeWidth="3" strokeLinejoin="round" />
@@ -2325,7 +2351,7 @@ type CompassProps = {
   open: boolean; setOpen: (o: boolean) => void;
   continent: number | null; dark: boolean; land: boolean;
   label: (c: number) => string; allLabel: string; title: string; fontFamily: string;
-  onSelect: (c: number | null) => void; haptic: () => void;
+  onSelect: (c: number | null) => void; haptic: () => void; compact?: boolean;
 };
 
 function CompassSelector(p: CompassProps) {
@@ -2366,7 +2392,7 @@ function CompassSelector(p: CompassProps) {
   useEffect(() => {
     if (!open) return;
     stopAnim();
-    const want = continent !== null && continent < COMPASS_N ? -continent * COMPASS_STEP : rotRef.current;
+    const want = continent !== null && COMPASS_ORDER.includes(continent) ? -COMPASS_ORDER.indexOf(continent) * COMPASS_STEP : rotRef.current;
     setR(rotRef.current + compassNorm(want - rotRef.current));
     const t = window.setTimeout(() => wheelRef.current && wheelRef.current.focus({ preventScroll: true }), 30);
     return () => window.clearTimeout(t);
@@ -2381,13 +2407,13 @@ function CompassSelector(p: CompassProps) {
       window.setTimeout(() => close(), 260);
       return;
     }
-    const target = rotRef.current + compassNorm(-c * COMPASS_STEP - rotRef.current);
+    const target = rotRef.current + compassNorm(-COMPASS_ORDER.indexOf(c) * COMPASS_STEP - rotRef.current);
     animateTo(target, 420);
     p.onSelect(c);
     window.setTimeout(() => close(), 520);
   };
 
-  const sectorAtIndex = (r: number) => (((Math.round(-r / COMPASS_STEP) % COMPASS_N) + COMPASS_N) % COMPASS_N);
+  const sectorAtIndex = (r: number) => COMPASS_ORDER[(((Math.round(-r / COMPASS_STEP) % COMPASS_N) + COMPASS_N) % COMPASS_N)];
 
   const settle = (velocity: number) => {
     // Momentum glide, then detent snap to the nearest sector.
@@ -2463,8 +2489,8 @@ function CompassSelector(p: CompassProps) {
       else if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowUp") {
         e.preventDefault();
         const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
-        const cur = continent === null ? (dir > 0 ? -1 : 0) : continent;
-        const next = ((cur + dir) % COMPASS_N + COMPASS_N) % COMPASS_N;
+        const cur = continent === null ? (dir > 0 ? -1 : 0) : COMPASS_ORDER.indexOf(continent);
+        const next = COMPASS_ORDER[((cur + dir) % COMPASS_N + COMPASS_N) % COMPASS_N];
         p.haptic();
         animateTo(rotRef.current + compassNorm(-next * COMPASS_STEP - rotRef.current), 320);
         p.onSelect(next);
@@ -2517,10 +2543,12 @@ function CompassSelector(p: CompassProps) {
           backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
         }}
       >
-        <span style={{ display: "flex", borderRadius: "50%", boxShadow: "0 1px 3px rgba(0,0,0,0.45)", transform: continent !== null && continent < COMPASS_N ? "rotate(" + (-continent * COMPASS_STEP) + "deg)" : "none", transition: "transform 420ms cubic-bezier(.2,.8,.2,1)" }}>
+        <span style={{ display: "flex", borderRadius: "50%", boxShadow: "0 1px 3px rgba(0,0,0,0.45)", transform: continent !== null && COMPASS_ORDER.includes(continent) ? "rotate(" + (-COMPASS_ORDER.indexOf(continent) * COMPASS_STEP) + "deg)" : "none", transition: "transform 420ms cubic-bezier(.2,.8,.2,1)" }}>
           <CompassDialIcon size={36} dark={dark} />
         </span>
-        <span data-compass-current style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: 0.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{currentLabel}</span>
+        <span data-compass-current style={p.compact && currentLabel.length > 11
+          ? { fontSize: 11.5, fontWeight: 700, lineHeight: 1.1, letterSpacing: 0.1, whiteSpace: "normal", overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", textAlign: "left" } as CSSProperties
+          : { fontSize: 13.5, fontWeight: 700, letterSpacing: 0.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{currentLabel}</span>
         <span aria-hidden="true" style={{ fontSize: 11, opacity: 0.7, marginLeft: -2 }}>▾</span>
       </button>
 
@@ -2610,10 +2638,9 @@ function CompassSelector(p: CompassProps) {
                 })}
                 {COMPASS_ORDER.map((c, i) => {
                   const on = continent === c;
-                  const [lx, ly] = compassPolar(88, i * COMPASS_STEP);
+                  const [lx, ly] = compassPolar(86, i * COMPASS_STEP);
                   const lines = compassSplitLabel(p.label(c));
-                  const longest = Math.max(...lines.map((s) => s.length));
-                  const fs = lines.length === 1 ? (longest > 9 ? 11 : 13.5) : longest > 9 ? 10.5 : 12;
+                  const fs = compassLabelFont(lines, lx, ly);
                   const fill = on ? (dark ? "#fffaf0" : "#1c1408") : faceText;
                   return (
                     <g key={c} data-compass-sector={c} data-cont-btn={c} role="button" tabIndex={0} aria-label={p.label(c)} aria-pressed={on}
@@ -2698,6 +2725,12 @@ export default function WorldMap() {
   const globeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 390, h: 780 });
   const [continent, setContinent] = useState<number | null>(null);
+  // Compass wheel selection: null = All, 0..6 = continent, COMPASS_MISSED = Most missed.
+  const [wheelSel, setWheelSelState] = useState<number | null>(null);
+  const wheelSelRef = useRef<number | null>(null);
+  const setWheelSel = (w: number | null) => { wheelSelRef.current = w; setWheelSelState(w); };
+  const [quizNote, setQuizNote] = useState<string | null>(null);
+  const quizNoteTimer = useRef<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const continentRef = useRef<number | null>(null);
@@ -2741,7 +2774,6 @@ export default function WorldMap() {
   const [quiz, setQuizState] = useState<QuizState | null>(null);
   const quizRef = useRef<QuizState | null>(null);
   const setQuiz = (q: QuizState | null) => { quizRef.current = q; setQuizState(q); };
-  const [picker, setPicker] = useState<null | "modes" | "continents">(null);
   const [compassOpen, setCompassOpen] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showPassport, setShowPassport] = useState(false);
@@ -2888,11 +2920,11 @@ export default function WorldMap() {
     stampTimer.current = window.setTimeout(() => { stampTimer.current = null; setStampToast(null); }, 4800);
   };
 
-  const startQuestion = (mode: QuizMode, prev: QuizState | null) => {
+  const startQuestion = (mode: QuizMode, prev: QuizState | null, fresh = false) => {
     clearQuizTimers();
     setWrongFlash(null);
     if (prev && flightArcRef.current) fadeOutFlightArc();
-    const prompt = prev ? prev.prompt : promptModeRef.current;
+    const prompt = prev && !fresh ? prev.prompt : promptModeRef.current;
 
     let target: number;
     let used: number[];
@@ -2900,8 +2932,8 @@ export default function WorldMap() {
     let dailyIdx: number | undefined;
 
     if (mode.kind === "daily") {
-      dailyList = prev?.dailyList || getDailyCountries(todayLocalISO(0), prompt);
-      dailyIdx = prev ? (prev.dailyIdx ?? 0) + 1 : 0;
+      dailyList = (prev && !fresh ? prev.dailyList : undefined) || getDailyCountries(todayLocalISO(0), prompt);
+      dailyIdx = prev ? (fresh ? (prev.dailyIdx ?? 0) : (prev.dailyIdx ?? 0) + 1) : 0;
       if (dailyIdx >= dailyList.length) {
         const finalScore = prev ? prev.correct : 0;
         const dNext = recordDailyCompletion(dailyRef.current, finalScore);
@@ -2941,7 +2973,7 @@ export default function WorldMap() {
     };
     setQuiz(q);
     setSelected(null); setHover(null);
-    const revealed = !!prev && prev.phase === "revealed";
+    const revealed = !!prev && prev.phase === "revealed" && !fresh;
     if (mode.kind === "cont") {
       if (!prev || revealed || continentRef.current !== mode.c) goToContinent(mode.c);
     } else if (!prev || revealed) {
@@ -2950,13 +2982,70 @@ export default function WorldMap() {
   };
 
   const startQuiz = (mode: QuizMode) => {
-    setPicker(null); setShowStats(false); setShowPassport(false); setDailySummary(null);
+    setShowStats(false); setShowPassport(false); setDailySummary(null); setCompassOpen(false);
     lastQuizStopRef.current = null;
     flightArcRef.current = null;
     setQuiz(null);
     startQuestion(mode, null);
   };
   const nextQuestion = () => { const q = quizRef.current; if (q && q.phase !== "ask") startQuestion(q.mode, q); };
+
+  const showQuizNote = (msg: string) => {
+    if (quizNoteTimer.current !== null) window.clearTimeout(quizNoteTimer.current);
+    setQuizNote(msg);
+    quizNoteTimer.current = window.setTimeout(() => { quizNoteTimer.current = null; setQuizNote(null); }, 3200);
+  };
+
+  // Resolve the compass wheel selection into a quiz mode, with graceful fallbacks to All countries.
+  const modeForWheel = (w: number | null): { mode: QuizMode; note: string | null } => {
+    if (w === null) return { mode: { kind: "all" }, note: null };
+    if (w === COMPASS_MISSED) {
+      if (missedCountries(statsRef.current).length === 0) return { mode: { kind: "all" }, note: UI[lang].noMissedAll };
+      return { mode: { kind: "missed" }, note: null };
+    }
+    if (w === 6 || !QUIZ_CONTINENTS.includes(w)) return { mode: { kind: "all" }, note: UI[lang].antarcticaAll };
+    return { mode: { kind: "cont", c: w }, note: null };
+  };
+  const wheelForMode = (m: QuizMode): number | null => (m.kind === "cont" ? m.c : m.kind === "missed" ? COMPASS_MISSED : null);
+
+  const startWheelQuiz = () => {
+    const { mode, note } = modeForWheel(wheelSelRef.current);
+    fireHaptic("tap", hapticsRef.current);
+    startQuiz(mode);
+    if (note) showQuizNote(note); else setQuizNote(null);
+  };
+  const startDailyQuiz = () => {
+    fireHaptic("tap", hapticsRef.current);
+    setQuizNote(null);
+    startQuiz({ kind: "daily" });
+  };
+
+  // Compass wheel picked a region (explore or mid-quiz).
+  const onWheelSelect = (w: number | null) => {
+    setWheelSel(w);
+    const q = quizRef.current;
+    if (w === null || w === COMPASS_MISSED) { if (!q) goWorld(); } else goToContinent(w);
+    if (!q) return;
+    const { mode, note } = modeForWheel(w);
+    lastQuizStopRef.current = null;
+    startQuestion(mode, null);
+    if (note) showQuizNote(note); else setQuizNote(null);
+  };
+
+  // Switch Name / Flag / Capital during a quiz: re-deal the current question in the new prompt style.
+  const switchPrompt = (pm: QuizPromptMode) => {
+    if (pm === promptModeRef.current && quizRef.current?.prompt === pm) return;
+    setPromptMode(pm);
+    fireHaptic("tap", hapticsRef.current);
+    const q = quizRef.current;
+    if (!q) return;
+    if (q.mode.kind === "daily") {
+      // Daily list depends on the prompt style; restart today's flight with the new style.
+      startQuiz({ kind: "daily" });
+      return;
+    }
+    startQuestion(q.mode, { ...q, prompt: pm }, true);
+  };
 
   const recordResult = (target: number, firstTry: boolean, misses: number, mode: QuizMode) => {
     const s0 = statsRef.current;
@@ -3048,8 +3137,9 @@ export default function WorldMap() {
     if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
     flightArcRef.current = null;
     lastQuizStopRef.current = null;
-    setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null);
+    setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null); setQuizNote(null); setCompassOpen(false);
     if (continentRef.current !== null) goWorld();
+    setWheelSel(null);
   };
 
   const takeMeSomewhere = () => {
@@ -3827,6 +3917,7 @@ export default function WorldMap() {
   });
   const pillBtn: CSSProperties = { ...btnStyle, width: "auto", padding: "0 14px", display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 600, pointerEvents: "auto" };
   const missedList = missedCountries(stats);
+  const quizBtnLabel = wheelSel === null ? T.quiz : T.quiz + " · " + (wheelSel === COMPASS_MISSED ? T.mostMissed : contName(wheelSel));
   const missedReady = missedList.length >= MISSED_MIN_COUNTRIES;
   const stop = (e: ReactPointerEvent<HTMLElement>) => e.stopPropagation();
 
@@ -3863,19 +3954,65 @@ export default function WorldMap() {
     </div>
   );
 
+  const dailyDoneToday = daily.completed.includes(todayLocalISO(0));
+  const dailyBtn = (compact: boolean) => (
+    <button
+      data-daily-btn
+      aria-label={T.dailyFive + (dailyDoneToday ? " · " + T.dailyDone : "")}
+      title={T.dailyFlight}
+      className="wm-ctl"
+      onPointerDown={stop}
+      onPointerUp={stop}
+      onClick={startDailyQuiz}
+      style={{
+        pointerEvents: "auto", position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5,
+        height: compact ? 42 : 36, minWidth: compact ? 42 : 0, padding: compact ? "0 10px" : "0 11px 0 9px", borderRadius: compact ? 13 : 999,
+        cursor: "pointer", touchAction: "manipulation", fontFamily: theme.font.family, whiteSpace: "nowrap",
+        border: "1px solid " + (dark ? "rgba(245,201,107,0.5)" : "rgba(168,109,8,0.42)"),
+        background: dark ? "linear-gradient(180deg, rgba(58,44,18,0.9), rgba(18,18,16,0.9))" : "linear-gradient(180deg, rgba(255,248,226,0.96), rgba(244,226,180,0.96))",
+        color: dark ? "#f5cb6c" : "#8a5a06", boxShadow: "0 3px 10px rgba(0,0,0,0.22)",
+        backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+      }}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
+      </svg>
+      {!compact && <span style={{ fontSize: 12.5, fontWeight: 750 as unknown as number, letterSpacing: 0.1 }}>{T.dailyFive}</span>}
+      {dailyDoneToday && (
+        <span data-daily-done aria-hidden="true" style={{
+          position: "absolute", top: -4, right: -4, width: 15, height: 15, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+          background: good, color: "#fff", border: "1.5px solid " + (dark ? "#06121f" : "#ffffff"), fontSize: 9, fontWeight: 900, lineHeight: 1,
+        }}>✓</span>
+      )}
+    </button>
+  );
+
+  const compassEl = (
+    <CompassSelector
+      open={compassOpen}
+      setOpen={setCompassOpen}
+      continent={wheelSel}
+      dark={dark}
+      land={land}
+      label={(c) => (c === COMPASS_MISSED ? T.mostMissed : contName(c))}
+      allLabel={T.allWorld}
+      title={T.chooseContinent}
+      fontFamily={theme.font.family}
+      onSelect={onWheelSelect}
+      haptic={() => fireHaptic("tap", hapticsRef.current)}
+      compact={quiz !== null && !land}
+    />
+  );
+
   const quizHeader = quiz && (
     <div data-quiz-phase={quiz.phase} data-quiz-target={ROWS[quiz.target].a3} data-quiz-mode={quiz.mode.kind === "cont" ? "cont" + quiz.mode.c : quiz.mode.kind}
       style={{ position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none",
         padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) 0 calc(env(safe-area-inset-left, 0px) + 12px)",
-        display: "flex", alignItems: "flex-start", gap: 8, flexWrap: land ? "nowrap" : "wrap" }}>
-      {inContinent && (
-        <button aria-label={T.backToWorld} className="wm-ctl" onClick={goWorld}
-          style={{ ...pillBtn, padding: "0 12px 0 9px", flex: "0 0 auto" }}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
-          {land ? T.world : ""}
-        </button>
-      )}
-      <div style={{ flex: land ? "1 1 auto" : "1 1 100%", order: land ? 0 : 3, minWidth: 0, display: "flex", justifyContent: "center" }}>
+        display: "grid", alignItems: "start", gap: 8, gridTemplateColumns: land ? "auto minmax(0, 1fr) auto" : "minmax(0, 1fr) auto" }}>
+      <div data-quiz-compass style={{ minWidth: 0, maxWidth: "100%", display: "flex", justifySelf: "start", gridColumn: 1, gridRow: 1 }}>
+        {compassEl}
+      </div>
+      <div style={{ gridColumn: land ? 2 : "1 / -1", gridRow: land ? 1 : 2, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
         <div key={"q" + quiz.target + quiz.asked} data-quiz-banner style={{
           pointerEvents: "auto", maxWidth: "100%", display: "flex", flexDirection: "column", alignItems: "center",
           padding: land ? "6px 18px 7px" : "6px 14px 7px", borderRadius: 16, background: P.pill, border: "1px solid " + P.pillEdge,
@@ -3905,8 +4042,34 @@ export default function WorldMap() {
             {quiz.phase === "ask" && quiz.tries > 0 && <span style={{ color: bad }}>{"  ·  " + (3 - quiz.tries) + " " + (3 - quiz.tries === 1 ? T.tryLeft : T.triesLeft)}</span>}
           </div>
         </div>
+        <div data-quiz-prompt-switch role="group" aria-label={T.quizPrompt} onPointerDown={stop} onPointerUp={stop} style={{
+          pointerEvents: "auto", display: "inline-flex", gap: 2, padding: 3, borderRadius: 999,
+          background: dark ? "rgba(8,20,38,0.82)" : "rgba(255,255,255,0.9)", border: "1px solid " + (dark ? "rgba(226,184,92,0.38)" : "rgba(138,95,20,0.32)"),
+          boxShadow: "0 4px 12px rgba(0,0,0,0.25)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+        }}>
+          {(["name", "flag", "capital"] as QuizPromptMode[]).map((pm) => {
+            const active = quiz.prompt === pm;
+            const lbl = pm === "name" ? T.promptName : pm === "flag" ? T.promptFlag : T.promptCapital;
+            return (
+              <button key={pm} data-prompt-opt={pm} aria-pressed={active} className="wm-ctl" onClick={() => switchPrompt(pm)} style={{
+                border: "1px solid " + (active ? (dark ? "rgba(246,214,140,0.7)" : "rgba(138,95,20,0.55)") : "transparent"),
+                background: active ? (dark ? "linear-gradient(180deg, rgba(120,90,30,0.85), rgba(70,52,16,0.9))" : "linear-gradient(180deg, rgba(255,240,200,0.98), rgba(236,210,150,0.98))") : "transparent",
+                color: active ? (dark ? "#fbe9b0" : "#4a3008") : P.pillSub,
+                borderRadius: 999, padding: "4px 12px", fontSize: 12.5, fontWeight: active ? 750 as unknown as number : 550 as unknown as number, cursor: "pointer",
+                fontFamily: theme.font.family, touchAction: "manipulation", lineHeight: 1.3,
+              }}>{lbl}</button>
+            );
+          })}
+        </div>
+        {quizNote && (
+          <div data-quiz-note role="status" style={{
+            pointerEvents: "none", maxWidth: "92%", padding: "5px 12px", borderRadius: 12, fontSize: 12.5, fontWeight: 600, textAlign: "center",
+            background: dark ? "rgba(60,40,12,0.92)" : "rgba(255,246,222,0.96)", color: dark ? "#fbe3a4" : "#5a3d0c",
+            border: "1px solid " + (dark ? "rgba(246,214,140,0.55)" : "rgba(138,95,20,0.45)"), boxShadow: "0 6px 16px rgba(0,0,0,0.3)", animation: "wmFadeIn 220ms ease both",
+          }}>{quizNote}</div>
+        )}
       </div>
-      <div style={{ display: "flex", gap: 6, flex: "0 0 auto", marginLeft: land ? 0 : "auto" }}>
+      <div style={{ display: "flex", gap: 6, flex: "0 0 auto", gridColumn: land ? 3 : 2, gridRow: 1, justifySelf: "end" }}>
         <button aria-label={T.quizStats} className="wm-ctl" onClick={() => { setShowStats(true); setConfirmReset(false); }} style={{ ...btnStyle, pointerEvents: "auto", fontSize: 18 }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M5 20V11M12 20V4M19 20v-6" /></svg>
         </button>
@@ -3989,121 +4152,6 @@ export default function WorldMap() {
     </button>
   );
 
-  const pickerPanel = picker && (
-    <div data-quiz-picker={picker} onPointerDown={stop} onPointerUp={stop} onClick={() => setPicker(null)} style={{
-      position: "absolute", inset: 0, zIndex: 5, background: "rgba(2,8,16,0.55)", display: "flex", alignItems: "center", justifyContent: "center",
-      padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 12px)",
-      animation: "wmFadeIn 200ms ease both",
-    }}>
-      <div onClick={(e) => e.stopPropagation()} style={{
-        width: "100%", maxWidth: 440, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: 16, borderRadius: 20,
-        background: panelBg, border: "1px solid " + P.pillEdge, boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText,
-      }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-          <div>
-            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: -0.3 }}>{picker === "modes" ? T.findCountry : T.chooseContinent}</div>
-            <div style={{ fontSize: 13, color: P.pillSub, marginTop: 2 }}>{picker === "modes" ? T.findCountrySub : T.chooseContinentSub}</div>
-          </div>
-          <button aria-label={T.close} className="wm-ctl" onClick={() => setPicker(null)} style={{ ...btnStyle, width: 36, height: 36, fontSize: 17 }}>✕</button>
-        </div>
-        {picker === "modes" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-            {(() => {
-              const today = todayLocalISO(0);
-              const doneToday = daily.completed.includes(today);
-              const dStreak = currentDailyStreak(daily);
-              return (
-                <button data-quiz-mode-btn="daily" className="wm-ctl" onClick={() => startQuiz({ kind: "daily" })} style={{
-                  display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: "12px 14px", borderRadius: 15, cursor: "pointer",
-                  border: "1px solid " + (dark ? "rgba(245,201,107,0.42)" : "rgba(184,124,16,0.34)"),
-                  background: dark ? "linear-gradient(135deg, rgba(245,201,107,0.14), rgba(79,209,197,0.09))" : "linear-gradient(135deg, rgba(245,201,107,0.22), rgba(15,143,134,0.08))",
-                  color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation",
-                }}>
-                  <span style={{
-                    width: 34, height: 34, borderRadius: 10, flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "center",
-                    background: dark ? "rgba(245,201,107,0.18)" : "rgba(184,124,16,0.16)", color: dark ? "#f5cb6c" : "#a86d08",
-                  }}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
-                    </svg>
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <span style={{ fontSize: 16, fontWeight: 700 }}>{T.dailyFlight}</span>
-                      <span style={{
-                        fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 999,
-                        background: doneToday ? (dark ? "rgba(94,224,138,0.18)" : "rgba(28,154,75,0.14)") : (dark ? "rgba(245,201,107,0.20)" : "rgba(184,124,16,0.15)"),
-                        color: doneToday ? good : (dark ? "#f5cb6c" : "#9c6506"),
-                      }}>
-                        {doneToday ? T.dailyDone : T.dailyReady}
-                      </span>
-                    </span>
-                    <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: P.pillSub, marginTop: 2 }}>
-                      <span>{T.dailyFlightSub}</span>
-                      {dStreak > 0 && (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: dark ? "#f5cb6c" : "#a86d08", fontWeight: 700 }}>
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.6 3.2 3.5 5.1 4.6 8.2.9 2.6.1 6-2.4 7.7 1-1.9.6-4.1-1.2-5.4-.2 1.8-1.4 3.1-2.8 3.9-.9-1.6-.6-3.7.5-5.1-2.4 1.1-4 3.7-3.4 6.4.6 2.5 2.7 4.3 5.2 4.3 3.9 0 7-3.2 7-7.2 0-4.9-3.6-8.4-7.5-12.8z" /></svg>
-                          {fmt(T.dailyStreak, { n: dStreak })}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  <span style={{ color: P.pillSub, fontSize: 20 }}>›</span>
-                </button>
-              );
-            })()}
-
-            <div data-quiz-prompt-selector style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
-              padding: "6px 8px 6px 12px", borderRadius: 13,
-              background: dark ? "rgba(255,255,255,0.04)" : "rgba(20,40,70,0.04)", border: "1px solid " + P.pillEdge,
-            }}>
-              <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.7, color: P.pillSub }}>{T.quizPrompt}</span>
-              <div style={{ display: "flex", gap: 4 }}>
-                {(["name", "flag", "capital"] as QuizPromptMode[]).map((pm) => {
-                  const active = promptMode === pm;
-                  const lbl = pm === "name" ? T.promptName : pm === "flag" ? T.promptFlag : T.promptCapital;
-                  return (
-                    <button key={pm} data-prompt-opt={pm} aria-pressed={active} className="wm-ctl" onClick={() => setPromptMode(pm)} style={{
-                      border: "1px solid " + (active ? (dark ? "rgba(120,230,220,0.55)" : "rgba(15,143,134,0.45)") : "transparent"),
-                      background: active ? (dark ? "rgba(20,120,112,0.55)" : "rgba(15,143,134,0.16)") : "transparent",
-                      color: active ? (dark ? "#e8fffd" : "#0a5e58") : P.pillSub,
-                      borderRadius: 9, padding: "5px 10px", fontSize: 12.5, fontWeight: active ? 700 : 500, cursor: "pointer",
-                      fontFamily: theme.font.family, touchAction: "manipulation",
-                    }}>{lbl}</button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {modeCard(T.allCountries, fmt(T.allCountriesSub, { n: QUIZ_POOL.length }), () => startQuiz({ kind: "all" }), false, dark ? "#4fd1c5" : "#0f8f86", "all")}
-            {modeCard(T.byContinent, T.byContinentSub, () => setPicker("continents"), false, dark ? "#f2a63a" : "#d98a1c", "cont")}
-            {modeCard(T.mostMissed, missedReady ? T.mostMissedSub : fmt(T.unlockMissed, { min: MISSED_MIN_COUNTRIES, n: missedList.length }), () => startQuiz({ kind: "missed" }), !missedReady, dark ? "#f0606c" : "#d7263d", "missed")}
-            <div style={{ display: "flex", gap: 8, marginTop: 2 }}>
-              <button data-quiz-open-passport className="wm-ctl" onClick={() => { setPicker(null); setPassportCont(null); setShowPassport(true); }} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{T.passport}</button>
-              <button data-quiz-open-stats className="wm-ctl" onClick={() => { setPicker(null); setShowStats(true); setConfirmReset(false); }} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{T.viewStats}</button>
-            </div>
-          </div>
-        ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            {QUIZ_CONTINENTS.map((c) => {
-              const n = quizPool({ kind: "cont", c }, stats).length;
-              return (
-                <button key={c} data-quiz-cont={c} className="wm-ctl" onClick={() => startQuiz({ kind: "cont", c })} style={{
-                  display: "flex", alignItems: "center", gap: 10, padding: "12px 12px", borderRadius: 14, cursor: "pointer", textAlign: "left",
-                  border: "1px solid " + (dark ? "rgba(226,184,92,0.42)" : "rgba(138,95,20,0.38)"), background: dark ? "linear-gradient(180deg, rgba(226,184,92,0.10), rgba(255,255,255,0.03))" : "linear-gradient(180deg, rgba(255,246,220,0.9), rgba(236,214,160,0.45))", color: P.pillText, fontFamily: theme.font.family, boxShadow: "inset 0 1px 0 rgba(255,240,200,0.25)"
-                }}>
-                  <span style={{ width: 16, height: 16, borderRadius: "50%", background: P.cont[c], flex: "0 0 auto", border: "2px solid " + (dark ? "#d9ad52" : "#a4762a"), boxShadow: "0 1px 2px rgba(0,0,0,0.35)" }} />
-                  <span><span style={{ display: "block", fontSize: 15, fontWeight: 650 as unknown as number }}>{contName(c)}</span><span style={{ display: "block", fontSize: 12, color: P.pillSub }}>{fmt(T.countries, { n })}</span></span>
-                </button>
-              );
-            })}
-            <button className="wm-ctl" onClick={() => setPicker("modes")} style={{ ...overlayBtn("transparent", P.pillText), gridColumn: "1 / -1" }}>{T.back}</button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
 
   const statBox = (label: string, value: string) => (
     <div style={{ flex: "1 1 0", minWidth: 70, padding: "8px 10px", borderRadius: 12, background: dark ? "rgba(255,255,255,0.05)" : "rgba(20,40,70,0.04)", border: "1px solid " + P.pillEdge }}>
@@ -4504,13 +4552,11 @@ export default function WorldMap() {
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
             <div key={continent === null ? "w" : "c" + continent} style={{ animation: "wmFadeIn 420ms ease both", pointerEvents: "none", flex: "1 1 auto", minWidth: 0 }}>
               <div style={{ fontSize: land ? 23 : 20, fontWeight: 650 as unknown as number, letterSpacing: -0.4, textShadow: P.shadow, lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as CSSProperties}>
-                {continent !== null ? contName(continent) : T.worldMap}
-              </div>
-              <div style={{ fontSize: land ? 13 : 11.5, color: P.sub, marginTop: 2, textShadow: P.shadow, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {T.globeSub}
+                {wheelSel === COMPASS_MISSED ? T.mostMissed : continent !== null ? contName(continent) : T.worldMap}
               </div>
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, flex: "0 0 auto" }}>
+              {dailyBtn(false)}
               {langSelector}
             </div>
           </div>
@@ -4555,19 +4601,7 @@ export default function WorldMap() {
             </button>
           </div>
 
-          <CompassSelector
-            open={compassOpen}
-            setOpen={setCompassOpen}
-            continent={continent}
-            dark={dark}
-            land={land}
-            label={contName}
-            allLabel={T.allWorld}
-            title={T.chooseContinent}
-            fontFamily={theme.font.family}
-            onSelect={(c) => { if (c === null) goWorld(); else goToContinent(c); }}
-            haptic={() => fireHaptic("tap", hapticsRef.current)}
-          />
+          {compassEl}
         </div>
       )}
       {quizHeader}
@@ -4618,18 +4652,14 @@ export default function WorldMap() {
       </div>
       {!quiz && !sel && (
         <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", gap: 8 }}>
-          <button aria-label={T.quiz} data-quiz-open className="wm-ctl" onClick={() => setPicker("modes")} style={{ ...pillBtn, height: 42, background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
-            {T.quiz}
-          </button>
-          <button aria-label={T.quizStats} data-quiz-stats-open className="wm-ctl" onClick={() => { setShowStats(true); setConfirmReset(false); }} style={{ ...btnStyle }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M5 20V11M12 20V4M19 20v-6" /></svg>
+          <button aria-label={quizBtnLabel} data-quiz-open className="wm-ctl" onClick={startWheelQuiz} style={{ ...pillBtn, height: 42, maxWidth: "calc(100vw - 28px)", background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "0 0 auto" }}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
+            <span data-quiz-open-label style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{quizBtnLabel}</span>
           </button>
         </div>
       )}
       {skipBtn}
       {resultCard}
-      {pickerPanel}
       {statsPanel}
       {passportPanel}
       {dailySummaryPanel}
