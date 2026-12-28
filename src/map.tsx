@@ -359,7 +359,187 @@ const MISSED_MIN_COUNTRIES = 3;
 
 type CStat = { a: number; f: number; m: number };
 type QuizStats = { v: 1; c: Record<string, CStat>; answered: number; first: number; streak: number; best: number; cont: { a: number; f: number }[] };
-type QuizMode = { kind: "all" } | { kind: "cont"; c: number } | { kind: "missed" } | { kind: "daily" };
+type DialTab = "continents" | "islands" | "waters";
+type IslandRegion = "all" | "caribbean" | "pacific" | "indian" | "atlmed";
+type WaterKind = "ocean" | "sea" | "river";
+type WaterGroup = "all" | "oceans" | "seas" | "rivers";
+type DialSelection =
+  | { tab: "continents"; sel: number | null }
+  | { tab: "islands"; sel: IslandRegion }
+  | { tab: "waters"; sel: WaterGroup };
+type QuizMode =
+  | { kind: "all" }
+  | { kind: "cont"; c: number }
+  | { kind: "missed" }
+  | { kind: "daily" }
+  | { kind: "islands"; region: IslandRegion }
+  | { kind: "waters"; group: WaterGroup };
+
+const ISLAND_REGIONS: { id: Exclude<IslandRegion, "all">; color: string; view: { lon: number; lat: number; zoom: number }; codes: string[] }[] = [
+  { id: "caribbean", color: "#2cc7a8", view: { lon: -68.5, lat: 17.5, zoom: 4.1 }, codes: ["ATG","BHS","BRB","CUB","DMA","DOM","GRD","HTI","JAM","KNA","LCA","VCT","TTO"] },
+  { id: "pacific", color: "#f58d3c", view: { lon: 168, lat: -4, zoom: 1.9 }, codes: ["FJI","KIR","MHL","FSM","NRU","PLW","PNG","WSM","SLB","TON","TUV","VUT"] },
+  { id: "indian", color: "#f2a63a", view: { lon: 78, lat: 2, zoom: 1.75 }, codes: ["BHR","COM","MDG","MDV","MUS","SYC","SGP","LKA","TLS","BRN"] },
+  { id: "atlmed", color: "#9d7ff2", view: { lon: -4, lat: 34, zoom: 1.75 }, codes: ["CPV","CYP","ISL","MLT","STP"] },
+];
+const ISLAND_POOLS: Record<IslandRegion, number[]> = (() => {
+  const byA3 = new Map<string, number>();
+  for (const i of QUIZ_POOL) byA3.set(ROWS[i].a3, i);
+  const out: Record<IslandRegion, number[]> = { all: [], caribbean: [], pacific: [], indian: [], atlmed: [] };
+  for (const reg of ISLAND_REGIONS) {
+    out[reg.id] = reg.codes.map((c) => byA3.get(c)).filter((v): v is number => v !== undefined);
+    out.all.push(...out[reg.id]);
+  }
+  return out;
+})();
+const ISLAND_POOL_SETS: Record<IslandRegion, Set<number>> = {
+  all: new Set(ISLAND_POOLS.all),
+  caribbean: new Set(ISLAND_POOLS.caribbean),
+  pacific: new Set(ISLAND_POOLS.pacific),
+  indian: new Set(ISLAND_POOLS.indian),
+  atlmed: new Set(ISLAND_POOLS.atlmed),
+};
+
+const ISLAND_TIPS: Record<string, string> = {
+  ATG: "Twin-island nation in the Leeward chain, right east of Saint Kitts and Nevis—famous for 365 beaches.",
+  BHS: "Wide archipelago of 700 coral islands arching southeast from Florida just north of Cuba.",
+  BRB: "Easternmost Caribbean island, sitting out in the Atlantic east of Saint Vincent.",
+  CUB: "Largest Caribbean island, curving like a long crocodile directly south of Florida.",
+  DMA: "Lush volcanic 'Nature Island' tucked between Guadeloupe and Martinique in the Windward chain.",
+  DOM: "Shares Hispaniola—occupying the larger eastern two-thirds of the island next to Haiti.",
+  GRD: "The 'Spice Isle' at the southern tip of the Windward chain, just north of Trinidad and Tobago.",
+  HTI: "Occupies the western third of Hispaniola, across the Windward Passage from eastern Cuba.",
+  JAM: "Third-largest Caribbean island, sitting in the western Caribbean directly south of eastern Cuba.",
+  KNA: "Smallest sovereign nation in the Americas, a twin-island pair just west of Antigua.",
+  LCA: "Middle of the Windward chain—right between Martinique and Saint Vincent, famous for the twin Pitons.",
+  VCT: "Chain of volcanic islands just south of Saint Lucia and north of Grenada.",
+  TTO: "Southernmost Caribbean nation, sitting just off the northeastern coast of Venezuela.",
+  FJI: "Crossroads of Melanesia and Polynesia—an archipelago straddling the 180° meridian northeast of New Zealand.",
+  KIR: "Vast equatorial atoll nation stretching across all four hemispheres in the central Pacific.",
+  MHL: "Two parallel chains of low coral atolls in eastern Micronesia, north of Kiribati and Nauru.",
+  FSM: "Four volcanic island states scattered across a wide east-west belt north of Papua New Guinea.",
+  NRU: "World's smallest island nation—a single raised coral oval just south of the Equator.",
+  PLW: "Westernmost Micronesian island nation, sitting in the Philippine Sea east of the southern Philippines.",
+  PNG: "Occupies the eastern half of the giant island of New Guinea, directly north of Australia.",
+  WSM: "Two lush volcanic Polynesian islands just west of American Samoa and northeast of Fiji.",
+  SLB: "Double chain of mountainous islands arching southeast from Papua New Guinea toward Vanuatu.",
+  TON: "Polynesian kingdom of 170 islands sitting just south of Samoa and east of Fiji.",
+  TUV: "Tiny string of nine low coral atolls halfway between Hawaii and Australia, just north of Fiji.",
+  VUT: "Y-shaped volcanic archipelago in Melanesia between the Solomon Islands and Fiji.",
+  BHR: "Small island kingdom tucked in the Persian Gulf just off the eastern coast of Saudi Arabia.",
+  COM: "Volcanic archipelago nestled in the northern Mozambique Channel between Madagascar and mainland Africa.",
+  MDG: "World's fourth-largest island, separated from southeastern Africa by the Mozambique Channel.",
+  MDV: "Long vertical chain of coral atolls trailing southwest off the southern tip of India.",
+  MUS: "Volcanic island east of Madagascar in the Indian Ocean—once home to the dodo.",
+  SYC: "Granite and coral archipelago scattered across the western Indian Ocean northeast of Madagascar.",
+  SGP: "Island city-state sitting right at the southern tip of the Malay Peninsula.",
+  LKA: "Teardrop-shaped island sitting just off the southeastern tip of India.",
+  TLS: "Occupies the eastern half of Timor island at the southeastern edge of Indonesia, northwest of Australia.",
+  BRN: "Compact sultanate nestled on the northern coast of Borneo, surrounded by Malaysia.",
+  CPV: "Volcanic Atlantic archipelago sitting about 600 km west of Senegal's coast.",
+  CYP: "Easternmost Mediterranean island, sitting directly south of Turkey and west of Syria.",
+  ISL: "Volcanic Nordic island straddling the Mid-Atlantic Ridge just south of the Arctic Circle.",
+  MLT: "Tiny limestone archipelago in the central Mediterranean, just south of Sicily.",
+  STP: "Twin volcanic islands sitting right on the Equator in the Gulf of Guinea off Gabon.",
+};
+
+type WaterFeature = {
+  id: string; kind: WaterKind; name: string; i18n: [string, string, string, string, string];
+  fact: string; lon: number; lat: number; zoom: number;
+  pts?: [number, number][];
+  vx: number; vy: number; vz: number;
+  xyz?: Float32Array;
+};
+
+const WATER_RAW: {
+  id: string; kind: WaterKind; name: string; i18n: [string, string, string, string, string];
+  fact: string; lon: number; lat: number; zoom: number; pts?: [number, number][];
+}[] = [
+  { id: "pacific", kind: "ocean", name: "Pacific Ocean", i18n: ["Océano Pacífico","Oceano Pacífico","Océan Pacifique","Pazifischer Ozean","太平洋"], fact: "Earth's largest and deepest ocean, covering nearly a third of the planet's surface.", lon: -148, lat: 4, zoom: 1.15 },
+  { id: "atlantic", kind: "ocean", name: "Atlantic Ocean", i18n: ["Océano Atlántico","Oceano Atlântico","Océan Atlantique","Atlantischer Ozean","大西洋"], fact: "Second-largest ocean, separating the Americas from Europe and Africa along the Mid-Atlantic Ridge.", lon: -34, lat: 14, zoom: 1.2 },
+  { id: "indian", kind: "ocean", name: "Indian Ocean", i18n: ["Océano Índico","Oceano Índico","Océan Indien","Indischer Ozean","印度洋"], fact: "Warmest major ocean, bounded by Asia to the north, Africa to the west, and Australia to the east.", lon: 78, lat: -18, zoom: 1.25 },
+  { id: "southern", kind: "ocean", name: "Southern Ocean", i18n: ["Océano Antártico","Oceano Antártico","Océan Austral","Südlicher Ozean","南大洋"], fact: "Encircles Antarctica with the planet's strongest unbroken current, the Antarctic Circumpolar Current.", lon: 20, lat: -63, zoom: 1.55 },
+  { id: "arctic", kind: "ocean", name: "Arctic Ocean", i18n: ["Océano Ártico","Oceano Ártico","Océan Arctique","Arktischer Ozean","北冰洋"], fact: "Earth's smallest and shallowest ocean, centered on the North Pole and crowned by drifting sea ice.", lon: 0, lat: 84, zoom: 1.7 },
+  { id: "mediterranean", kind: "sea", name: "Mediterranean Sea", i18n: ["Mar Mediterráneo","Mar Mediterrâneo","Mer Méditerranée","Mittelmeer","地中海"], fact: "Almost landlocked sea linking southern Europe, North Africa, and the Levant via the Strait of Gibraltar.", lon: 18, lat: 35.5, zoom: 2.8 },
+  { id: "caribbean", kind: "sea", name: "Caribbean Sea", i18n: ["Mar Caribe","Mar do Caribe","Mer des Caraïbes","Karibisches Meer","加勒比海"], fact: "Warm tropical sea framed by Central America, northern South America, and the Antilles islands.", lon: -75, lat: 15.2, zoom: 3.1 },
+  { id: "red_sea", kind: "sea", name: "Red Sea", i18n: ["Mar Rojo","Mar Vermelho","Mer Rouge","Rotes Meer","红海"], fact: "Narrow seawater inlet between Africa and Arabia connecting the Indian Ocean to the Suez Canal.", lon: 38.2, lat: 20.5, zoom: 3.1 },
+  { id: "black_sea", kind: "sea", name: "Black Sea", i18n: ["Mar Negro","Mar Negro","Mer Noire","Schwarzes Meer","黑海"], fact: "Inland sea between Eastern Europe and Turkey linked to the Mediterranean through the Bosphorus.", lon: 34.5, lat: 43.3, zoom: 3.6 },
+  { id: "baltic_sea", kind: "sea", name: "Baltic Sea", i18n: ["Mar Báltico","Mar Báltico","Mer Baltique","Ostsee","波罗的海"], fact: "Brackish arm of the North Atlantic ringed by Scandinavia, Finland, the Baltic states, Poland, and Germany.", lon: 19.5, lat: 58.2, zoom: 3.6 },
+  { id: "north_sea", kind: "sea", name: "North Sea", i18n: ["Mar del Norte","Mar do Norte","Mer du Nord","Nordsee","北海"], fact: "Shelf sea of the Atlantic bordered by Great Britain, Norway, Denmark, Germany, and the Netherlands.", lon: 3.2, lat: 56.2, zoom: 3.6 },
+  { id: "caspian_sea", kind: "sea", name: "Caspian Sea", i18n: ["Mar Caspio","Mar Cáspio","Mer Caspienne","Kaspisches Meer","里海"], fact: "World's largest inland body of water, bordered by Russia, Kazakhstan, Turkmenistan, Iran, and Azerbaijan.", lon: 50.8, lat: 41.8, zoom: 3.2 },
+  { id: "arabian_sea", kind: "sea", name: "Arabian Sea", i18n: ["Mar Arábigo","Mar Arábico","Mer d'Arabie","Arabisches Meer","阿拉伯海"], fact: "Northwestern basin of the Indian Ocean stretching between the Arabian Peninsula and western India.", lon: 64.5, lat: 15.5, zoom: 2.4 },
+  { id: "bay_of_bengal", kind: "sea", name: "Bay of Bengal", i18n: ["Bahía de Bengala","Baía de Bengala","Golfe du Bengale","Golf von Bengalen","孟加拉湾"], fact: "World's largest bay, fed by the Ganges and Brahmaputra between India, Bangladesh, and Myanmar.", lon: 88.0, lat: 14.5, zoom: 2.5 },
+  { id: "south_china_sea", kind: "sea", name: "South China Sea", i18n: ["Mar de la China Meridional","Mar da China Meridional","Mer de Chine méridionale","Südchinesisches Meer","南海"], fact: "Major marginal sea of the western Pacific bordered by China, Vietnam, the Philippines, and Borneo.", lon: 114.2, lat: 13.0, zoom: 2.5 },
+  { id: "east_china_sea", kind: "sea", name: "East China Sea", i18n: ["Mar de la China Oriental","Mar da China Oriental","Mer de Chine orientale","Ostchinesisches Meer","东海"], fact: "Marginal Pacific sea between eastern China, the Ryukyu Islands, and South Korea.", lon: 125.0, lat: 29.0, zoom: 3.0 },
+  { id: "sea_of_japan", kind: "sea", name: "Sea of Japan", i18n: ["Mar del Japón","Mar do Japão","Mer du Japon","Japanisches Meer","日本海"], fact: "Deep marginal sea enclosed by the Japanese archipelago, the Korean Peninsula, and Russia's Far East.", lon: 134.5, lat: 39.8, zoom: 3.1 },
+  { id: "bering_sea", kind: "sea", name: "Bering Sea", i18n: ["Mar de Bering","Mar de Bering","Mer de Béring","Beringmeer","白令海"], fact: "Subarctic Pacific sea between Alaska and Siberia, separated from the open ocean by the Aleutian Islands.", lon: -175.0, lat: 57.5, zoom: 2.5 },
+  { id: "sea_of_okhotsk", kind: "sea", name: "Sea of Okhotsk", i18n: ["Mar de Ojotsk","Mar de Okhotsk","Mer d'Okhotsk","Ochotskisches Meer","鄂霍次克海"], fact: "Cold marginal sea tucked between Siberia, the Kamchatka Peninsula, and the Kuril Islands.", lon: 148.5, lat: 53.5, zoom: 2.8 },
+  { id: "coral_sea", kind: "sea", name: "Coral Sea", i18n: ["Mar del Coral","Mar de Coral","Mer de Corail","Korallenmeer","珊瑚海"], fact: "Warm southwest Pacific sea off northeastern Australia, home to the Great Barrier Reef.", lon: 155.5, lat: -17.5, zoom: 2.4 },
+  { id: "tasman_sea", kind: "sea", name: "Tasman Sea", i18n: ["Mar de Tasmania","Mar da Tasmânia","Mer de Tasman","Tasmansee","塔斯曼海"], fact: "South Pacific sea spanning roughly 2,000 km between southeastern Australia and New Zealand.", lon: 160.5, lat: -38.0, zoom: 2.6 },
+  { id: "gulf_of_mexico", kind: "sea", name: "Gulf of Mexico", i18n: ["Golfo de México","Golfo do México","Golfe du Mexique","Golf von Mexiko","墨西哥湾"], fact: "Warm ocean basin framed by the southern United States, Mexico, and western Cuba.", lon: -90.0, lat: 25.0, zoom: 2.8 },
+  { id: "hudson_bay", kind: "sea", name: "Hudson Bay", i18n: ["Bahía de Hudson","Baía de Hudson","Baie d'Hudson","Hudson Bay","哈德逊湾"], fact: "Vast shallow saltwater bay cutting deep into northeastern Canada.", lon: -85.0, lat: 59.5, zoom: 2.7 },
+  { id: "persian_gulf", kind: "sea", name: "Persian Gulf", i18n: ["Golfo Pérsico","Golfo Pérsico","Golfe Persique","Persischer Golf","波斯湾"], fact: "Shallow inland sea between Iran and the Arabian Peninsula, exiting through the Strait of Hormuz.", lon: 51.6, lat: 26.8, zoom: 3.7 },
+  { id: "adriatic_sea", kind: "sea", name: "Adriatic Sea", i18n: ["Mar Adriático","Mar Adriático","Mer Adriatique","Adriatisches Meer","亚得里亚海"], fact: "Elongated arm of the Mediterranean separating the Italian Peninsula from Croatia and the Balkans.", lon: 15.6, lat: 43.0, zoom: 4.5 },
+  { id: "aegean_sea", kind: "sea", name: "Aegean Sea", i18n: ["Mar Egeo","Mar Egeu","Mer Égée","Ägäisches Meer","爱琴海"], fact: "Island-studded Mediterranean embayment between mainland Greece and western Turkey.", lon: 25.3, lat: 38.2, zoom: 4.5 },
+  { id: "gulf_of_aden", kind: "sea", name: "Gulf of Aden", i18n: ["Golfo de Adén","Golfo de Áden","Golfe d'Aden","Golf von Aden","亚丁湾"], fact: "Strategic deepwater gulf between Yemen and Somalia linking the Red Sea to the Arabian Sea.", lon: 47.5, lat: 12.6, zoom: 3.6 },
+  { id: "nile", kind: "river", name: "Nile", i18n: ["Nilo","Nilo","Nil","Nil","尼罗河"], fact: "Flows ~6,650 km north from East Africa through Sudan and Egypt into the Mediterranean Sea.", lon: 31.8, lat: 16.0, zoom: 2.3, pts: [[33.0,-1.2],[32.5,2.2],[31.6,5.2],[31.6,9.5],[32.5,15.6],[33.9,19.1],[31.2,22.0],[32.9,24.1],[32.6,26.1],[31.2,30.0],[30.9,31.4]] },
+  { id: "amazon", kind: "river", name: "Amazon", i18n: ["Amazonas","Amazonas","Amazone","Amazonas","亚马孙河"], fact: "Earth's largest river by water volume, flowing ~6,400 km from the Peruvian Andes to the Atlantic.", lon: -61.5, lat: -3.5, zoom: 2.4, pts: [[-73.5,-10.5],[-73.3,-4.4],[-70.0,-4.2],[-65.2,-3.2],[-60.0,-3.1],[-55.5,-2.3],[-51.0,-0.4],[-49.2,0.1]] },
+  { id: "yangtze", kind: "river", name: "Yangtze", i18n: ["Yangtsé","Yangtzé","Yangtsé","Jangtsekiang","长江"], fact: "Asia's longest river (~6,300 km), flowing from the Tibetan Plateau across central China to Shanghai.", lon: 108.5, lat: 30.2, zoom: 2.6, pts: [[92.5,33.5],[99.0,30.5],[101.8,26.5],[106.5,29.5],[111.3,30.7],[114.3,30.6],[118.8,32.1],[121.8,31.4]] },
+  { id: "yellow_river", kind: "river", name: "Yellow River", i18n: ["Río Amarillo","Rio Amarelo","Fleuve Jaune","Gelber Fluss","黄河"], fact: "Cradle of Chinese civilization (~5,460 km), looping north through the Loess Plateau to the Bohai Sea.", lon: 108.5, lat: 36.5, zoom: 2.8, pts: [[96.2,34.8],[102.5,35.6],[106.2,38.4],[109.5,40.4],[110.3,34.6],[114.3,34.9],[119.1,37.8]] },
+  { id: "mississippi", kind: "river", name: "Mississippi", i18n: ["Misisipi","Mississipi","Mississippi","Mississippi","密西西比河"], fact: "North America's chief river artery, flowing ~3,730 km south from Minnesota to the Gulf of Mexico.", lon: -90.5, lat: 38.0, zoom: 2.6, pts: [[-95.2,47.2],[-93.2,44.9],[-91.2,42.5],[-90.2,38.6],[-89.2,37.0],[-90.1,35.1],[-91.1,32.3],[-90.1,29.9],[-89.2,29.1]] },
+  { id: "missouri", kind: "river", name: "Missouri", i18n: ["Misuri","Missouri","Missouri","Missouri","密苏里河"], fact: "Longest river in North America (~3,767 km), draining the northern Rockies and Great Plains into the Mississippi.", lon: -101.5, lat: 44.5, zoom: 2.7, pts: [[-111.5,45.9],[-108.5,47.8],[-104.0,48.0],[-100.8,46.8],[-98.5,43.0],[-95.9,41.2],[-94.6,39.1],[-90.2,38.8]] },
+  { id: "yukon", kind: "river", name: "Yukon", i18n: ["Yukón","Yukon","Yukon","Yukon","育空河"], fact: "Major northwestern river flowing ~3,190 km from Canada's Yukon across Alaska to the Bering Sea.", lon: -151.0, lat: 64.5, zoom: 2.9, pts: [[-135.0,60.7],[-139.4,64.1],[-145.2,66.6],[-152.0,65.2],[-158.0,64.7],[-162.5,62.0],[-164.8,62.6]] },
+  { id: "mackenzie", kind: "river", name: "Mackenzie", i18n: ["Mackenzie","Mackenzie","Mackenzie","Mackenzie","麦肯齐河"], fact: "Canada's longest river system, carrying Great Slave Lake's waters north to the Arctic Ocean.", lon: -124.5, lat: 64.8, zoom: 2.9, pts: [[-116.5,61.2],[-121.3,61.9],[-123.5,63.2],[-126.8,65.3],[-130.5,67.4],[-134.8,68.9]] },
+  { id: "danube", kind: "river", name: "Danube", i18n: ["Danubio","Danúbio","Danube","Donau","多瑙河"], fact: "Flows through 10 European countries—more than any other river—from Germany's Black Forest to the Black Sea.", lon: 18.8, lat: 46.2, zoom: 3.6, pts: [[8.5,48.0],[12.1,49.0],[16.4,48.2],[19.0,47.5],[19.0,45.2],[20.5,44.8],[24.5,43.7],[28.0,45.2],[29.6,45.2]] },
+  { id: "rhine", kind: "river", name: "Rhine", i18n: ["Rin","Reno","Rhin","Rhein","莱茵河"], fact: "Western Europe's busiest waterway, flowing ~1,230 km from the Swiss Alps to the North Sea.", lon: 7.4, lat: 49.8, zoom: 4.3, pts: [[9.5,46.7],[7.6,47.6],[7.8,48.6],[8.3,50.0],[7.0,50.9],[6.1,51.8],[4.1,52.0]] },
+  { id: "volga", kind: "river", name: "Volga", i18n: ["Volga","Volga","Volga","Wolga","伏尔加河"], fact: "Europe's longest river (~3,530 km), winding across western Russia into the Caspian Sea.", lon: 45.5, lat: 53.0, zoom: 2.9, pts: [[32.6,57.2],[38.8,58.0],[44.0,56.3],[49.1,55.8],[50.1,53.2],[46.0,51.5],[44.5,48.7],[48.0,46.3]] },
+  { id: "congo", kind: "river", name: "Congo", i18n: ["Congo","Congo","Congo","Kongo","刚果河"], fact: "World's deepest river, arching twice across the Equator through Central Africa's rainforest to the Atlantic.", lon: 21.0, lat: -1.5, zoom: 2.6, pts: [[26.5,-9.5],[25.9,-5.0],[25.2,0.5],[21.5,2.1],[18.2,0.0],[15.3,-4.3],[12.4,-6.0]] },
+  { id: "niger", kind: "river", name: "Niger", i18n: ["Níger","Níger","Niger","Niger","尼日尔河"], fact: "West Africa's great boomerang river (~4,180 km), curving from Guinea through the Sahara's edge to Nigeria.", lon: 1.5, lat: 13.0, zoom: 2.7, pts: [[-10.8,9.1],[-8.0,12.6],[-4.2,14.5],[-3.0,16.7],[0.0,16.2],[2.1,13.5],[5.5,9.5],[6.7,7.8],[6.2,4.3]] },
+  { id: "zambezi", kind: "river", name: "Zambezi", i18n: ["Zambeze","Zambeze","Zambèze","Sambesi","赞比西河"], fact: "Southern Africa's great eastward river (~2,574 km), plunging over Victoria Falls en route to the Indian Ocean.", lon: 29.0, lat: -16.8, zoom: 3.1, pts: [[24.3,-11.4],[23.1,-15.2],[25.8,-17.9],[28.8,-16.5],[30.4,-15.6],[33.6,-16.2],[36.3,-18.8]] },
+  { id: "ganges", kind: "river", name: "Ganges", i18n: ["Ganges","Ganges","Gange","Ganges","恒河"], fact: "Sacred river of South Asia flowing ~2,525 km from the Himalayas across northern India into the Bay of Bengal.", lon: 83.2, lat: 25.5, zoom: 3.2, pts: [[78.9,30.9],[78.1,29.9],[80.3,26.5],[83.0,25.3],[85.1,25.6],[87.9,25.2],[89.8,23.5],[90.6,22.2]] },
+  { id: "indus", kind: "river", name: "Indus", i18n: ["Indo","Indo","Indus","Indus","印度河"], fact: "Major South Asian river (~3,180 km) descending from Tibet through the length of Pakistan to the Arabian Sea.", lon: 71.5, lat: 29.5, zoom: 3.0, pts: [[81.2,31.2],[77.5,34.1],[74.5,35.9],[72.2,33.9],[71.0,30.2],[68.8,27.7],[67.4,24.0]] },
+  { id: "mekong", kind: "river", name: "Mekong", i18n: ["Mekong","Mekong","Mékong","Mekong","湄公河"], fact: "Southeast Asia's lifeline (~4,350 km), flowing from Tibet through six countries to Vietnam's Mekong Delta.", lon: 103.5, lat: 17.5, zoom: 2.8, pts: [[94.5,33.0],[98.8,28.5],[100.5,22.0],[102.6,18.0],[105.8,15.1],[105.0,11.6],[106.6,9.8]] },
+  { id: "euphrates", kind: "river", name: "Euphrates", i18n: ["Éufrates","Eufrates","Euphrate","Euphrat","幼发拉底河"], fact: "Western twin river of Mesopotamia (~2,800 km), flowing from eastern Turkey through Syria and Iraq to the Persian Gulf.", lon: 42.0, lat: 34.5, zoom: 3.4, pts: [[40.5,39.8],[38.0,37.0],[38.5,35.9],[40.1,35.3],[43.3,33.4],[45.3,31.3],[47.4,31.0],[48.5,29.9]] },
+  { id: "tigris", kind: "river", name: "Tigris", i18n: ["Tigris","Tigre","Tigre","Tigris","底格里斯河"], fact: "Eastern twin river of Mesopotamia (~1,750 km), flowing from Turkey past Mosul and Baghdad to join the Euphrates.", lon: 44.2, lat: 34.8, zoom: 3.6, pts: [[39.8,38.4],[41.8,37.7],[43.1,36.3],[43.8,34.4],[44.4,33.3],[45.8,32.5],[47.4,31.0]] },
+  { id: "parana", kind: "river", name: "Paraná", i18n: ["Paraná","Paraná","Paraná","Paraná","巴拉那河"], fact: "South America's second-longest river (~4,880 km), flowing from Brazil through Paraguay and Argentina to the Río de la Plata.", lon: -56.5, lat: -26.5, zoom: 2.7, pts: [[-48.5,-19.8],[-52.5,-22.5],[-54.6,-25.5],[-58.8,-27.5],[-60.6,-31.6],[-60.6,-33.0],[-58.4,-34.5]] },
+  { id: "orinoco", kind: "river", name: "Orinoco", i18n: ["Orinoco","Orinoco","Orénoque","Orinoco","奥里诺科河"], fact: "Great northern South American river (~2,250 km) arching across Venezuela into a vast Atlantic delta.", lon: -65.0, lat: 6.8, zoom: 3.3, pts: [[-64.0,2.3],[-66.5,3.2],[-67.6,5.7],[-66.5,7.6],[-63.5,8.1],[-60.7,8.9]] },
+  { id: "murray", kind: "river", name: "Murray", i18n: ["Murray","Murray","Murray","Murray","墨累河"], fact: "Australia's longest river (~2,508 km), winding west from the Snowy Mountains to the Southern Ocean.", lon: 143.5, lat: -35.2, zoom: 3.4, pts: [[148.2,-36.8],[146.9,-36.1],[144.7,-36.1],[142.2,-34.2],[140.6,-34.2],[139.6,-35.0],[138.9,-35.6]] },
+];
+
+const WATER_FEATURES: WaterFeature[] = WATER_RAW.map((w) => {
+  const lam = w.lon * (Math.PI / 180), phi = w.lat * (Math.PI / 180), cp = Math.cos(phi);
+  let xyz: Float32Array | undefined;
+  if (w.pts && w.pts.length > 1) {
+    const sub: number[] = [];
+    for (let i = 0; i < w.pts.length - 1; i++) {
+      const [lo0, la0] = w.pts[i], [lo1, la1] = w.pts[i + 1];
+      const steps = Math.max(2, Math.ceil(Math.hypot(lo1 - lo0, la1 - la0) / 2.2));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        const lo = (lo0 + (lo1 - lo0) * t) * (Math.PI / 180);
+        const la = (la0 + (la1 - la0) * t) * (Math.PI / 180);
+        const c = Math.cos(la);
+        sub.push(c * Math.sin(lo), Math.sin(la), c * Math.cos(lo));
+      }
+    }
+    const last = w.pts[w.pts.length - 1];
+    const lo = last[0] * (Math.PI / 180), la = last[1] * (Math.PI / 180), c = Math.cos(la);
+    sub.push(c * Math.sin(lo), Math.sin(la), c * Math.cos(lo));
+    xyz = new Float32Array(sub);
+  }
+  return { ...w, vx: cp * Math.sin(lam), vy: Math.sin(phi), vz: cp * Math.cos(lam), xyz };
+});
+
+const WATER_POOLS: Record<WaterGroup, number[]> = {
+  all: WATER_FEATURES.map((_, i) => i),
+  oceans: WATER_FEATURES.map((w, i) => (w.kind === "ocean" ? i : -1)).filter((i) => i >= 0),
+  seas: WATER_FEATURES.map((w, i) => (w.kind === "sea" ? i : -1)).filter((i) => i >= 0),
+  rivers: WATER_FEATURES.map((w, i) => (w.kind === "river" ? i : -1)).filter((i) => i >= 0),
+};
+const WATER_GROUPS: { id: Exclude<WaterGroup, "all">; color: string; view: { lon: number; lat: number; zoom: number } }[] = [
+  { id: "oceans", color: "#38bdf8", view: { lon: -28, lat: 8, zoom: 1.0 } },
+  { id: "seas", color: "#2dd4bf", view: { lon: 34, lat: 28, zoom: 1.35 } },
+  { id: "rivers", color: "#60a5fa", view: { lon: 14, lat: 20, zoom: 1.15 } },
+];
 type QuizPromptMode = "name" | "flag" | "capital";
 type QuizState = {
   mode: QuizMode; prompt: QuizPromptMode; target: number; phase: "ask" | "correct" | "revealed"; tries: number;
@@ -392,6 +572,8 @@ const inQuizContinent = (i: number, c: number) => ROWS[i].cont === c || (i === R
 function quizPool(mode: QuizMode, s: QuizStats): number[] {
   if (mode.kind === "cont") return QUIZ_POOL.filter((i) => inQuizContinent(i, mode.c));
   if (mode.kind === "missed") return missedCountries(s);
+  if (mode.kind === "islands") return ISLAND_POOLS[mode.region].slice();
+  if (mode.kind === "waters") return WATER_POOLS[mode.group].slice();
   return QUIZ_POOL.slice();
 }
 const QUIZ_POOL_SET = new Set<number>(QUIZ_POOL);
@@ -586,7 +768,17 @@ function fireHaptic(kind: "tap" | "good" | "stamp", enabled: boolean) {
   } catch { /* ignore */ }
 }
 
-const modeLabel = (m: QuizMode, lang: Lang = "en") => m.kind === "all" ? UI[lang].allCountries : m.kind === "missed" ? UI[lang].mostMissed : m.kind === "daily" ? UI[lang].dailyFlight : CONTINENT_I18N[lang][m.c];
+const islandRegionLabel = (r: IslandRegion, lang: Lang = "en") =>
+  r === "all" ? UI[lang].allIslands : r === "caribbean" ? UI[lang].islandCaribbean : r === "pacific" ? UI[lang].islandPacific : r === "indian" ? UI[lang].islandIndian : UI[lang].islandAtlMed;
+const waterGroupLabel = (g: WaterGroup, lang: Lang = "en") =>
+  g === "all" ? UI[lang].allWaters : g === "oceans" ? UI[lang].waterOceans : g === "seas" ? UI[lang].waterSeas : UI[lang].waterRivers;
+const modeLabel = (m: QuizMode, lang: Lang = "en") =>
+  m.kind === "all" ? UI[lang].allCountries
+  : m.kind === "missed" ? UI[lang].mostMissed
+  : m.kind === "daily" ? UI[lang].dailyFlight
+  : m.kind === "islands" ? islandRegionLabel(m.region, lang)
+  : m.kind === "waters" ? waterGroupLabel(m.group, lang)
+  : CONTINENT_I18N[lang][m.c];
 const pct = (a: number, b: number) => (b > 0 ? Math.round((100 * a) / b) + "%" : "–");
 
 
@@ -639,6 +831,11 @@ type UIStrings = {
   dailyFlight: string; dailyFlightSub: string; dailyReady: string; dailyDone: string; dailyStreak: string; dailyStop: string;
   dailyComplete: string; dailyScore: string; finish: string; backToGlobe: string; takeMeSomewhere: string; haptics: string;
   dailyFive: string; antarcticaAll: string; noMissedAll: string;
+  tabContinents: string; tabIslands: string; tabWaters: string;
+  allIslands: string; islandCaribbean: string; islandPacific: string; islandIndian: string; islandAtlMed: string;
+  allWaters: string; waterOceans: string; waterSeas: string; waterRivers: string;
+  waterOcean: string; waterSea: string; waterRiver: string;
+  tip: string; showTip: string; hideTip: string;
 };
 const UI: Record<Lang, UIStrings> = {
   en: {
@@ -656,7 +853,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visas", visaStamped: "VISA · MASTERED", worldSeal: "World Explorer Seal", worldSealSub: "Master all {n} sovereign countries", stampUnlocked: "Passport stamp earned!", openPassport: "Open Passport",
     quizPrompt: "Prompt", promptName: "Name", promptFlag: "Flag", promptCapital: "Capital", findFlag: "Find this flag", capitalPrompt: "Capital:",
     dailyFlight: "Daily Flight", dailyFlightSub: "5 countries around the world", dailyReady: "Ready", dailyDone: "Completed today", dailyStreak: "{n}d streak", dailyStop: "Stop {i} / {n}",
-    dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics", dailyFive: "Daily 5", antarcticaAll: "Antarctica has no countries to quiz — quizzing All", noMissedAll: "No missed countries yet — quizzing All" },
+    dailyComplete: "Daily Flight Complete", dailyScore: "{n} / 5 first try", finish: "Finish ›", backToGlobe: "Back to globe", takeMeSomewhere: "Take me somewhere", haptics: "Haptics", dailyFive: "Daily 5", antarcticaAll: "Antarctica has no countries to quiz — quizzing All", noMissedAll: "No missed countries yet — quizzing All", tabContinents: "Continents", tabIslands: "Islands", tabWaters: "Waters", allIslands: "All Islands", islandCaribbean: "Caribbean", islandPacific: "Pacific", islandIndian: "Indian Ocean", islandAtlMed: "Atlantic & Med", allWaters: "All Waters", waterOceans: "Oceans", waterSeas: "Seas", waterRivers: "Rivers", waterOcean: "Ocean", waterSea: "Sea", waterRiver: "River", tip: "Tip", showTip: "Tip", hideTip: "Hide tip" },
   es: {
     worldMap: "Terra Nostra", tapContinent: "Toca un continente para explorarlo", tapCountry: "Toca un país para ver su nombre", world: "Mundo", backToWorld: "Volver al mundo",
     capital: "Capital", flagOf: "Bandera de {name}", quiz: "Quiz", quizStats: "Estadísticas del quiz", exitQuiz: "Salir del quiz", zoomIn: "Acercar", zoomOut: "Alejar",
@@ -672,7 +869,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visados", visaStamped: "VISADO · COMPLETO", worldSeal: "Sello Explorador Mundial", worldSealSub: "Domina los {n} países soberanos", stampUnlocked: "¡Sello de pasaporte obtenido!", openPassport: "Abrir pasaporte",
     quizPrompt: "Modo", promptName: "Nombre", promptFlag: "Bandera", promptCapital: "Capital", findFlag: "Encuentra esta bandera", capitalPrompt: "Capital:",
     dailyFlight: "Vuelo diario", dailyFlightSub: "5 países alrededor del mundo", dailyReady: "Listo", dailyDone: "Completado hoy", dailyStreak: "Racha {n}d", dailyStop: "Escala {i} / {n}",
-    dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica", dailyFive: "Diario 5", antarcticaAll: "La Antártida no tiene países para el quiz — jugando con todos", noMissedAll: "Aún no hay países fallados — jugando con todos" },
+    dailyComplete: "Vuelo diario completado", dailyScore: "{n} / 5 a la primera", finish: "Finalizar ›", backToGlobe: "Volver al globo", takeMeSomewhere: "Llévame a algún lugar", haptics: "Vibración háptica", dailyFive: "Diario 5", antarcticaAll: "La Antártida no tiene países para el quiz — jugando con todos", noMissedAll: "Aún no hay países fallados — jugando con todos", tabContinents: "Continentes", tabIslands: "Islas", tabWaters: "Aguas", allIslands: "Todas las islas", islandCaribbean: "Caribe", islandPacific: "Pacífico", islandIndian: "Índico", islandAtlMed: "Atlántico y Med.", allWaters: "Todas las aguas", waterOceans: "Océanos", waterSeas: "Mares", waterRivers: "Ríos", waterOcean: "Océano", waterSea: "Mar", waterRiver: "Río", tip: "Pista", showTip: "Pista", hideTip: "Ocultar pista" },
   pt: {
     worldMap: "Terra Nostra", tapContinent: "Toque em um continente para explorá-lo", tapCountry: "Toque em um país para ver seu nome", world: "Mundo", backToWorld: "Voltar ao mundo",
     capital: "Capital", flagOf: "Bandeira: {name}", quiz: "Quiz", quizStats: "Estatísticas do quiz", exitQuiz: "Sair do quiz", zoomIn: "Aproximar", zoomOut: "Afastar",
@@ -688,7 +885,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Vistos", visaStamped: "VISTO · COMPLETO", worldSeal: "Selo Explorador Mundial", worldSealSub: "Domine todos os {n} países soberanos", stampUnlocked: "Carimbo do passaporte obtido!", openPassport: "Abrir passaporte",
     quizPrompt: "Modo", promptName: "Nome", promptFlag: "Bandeira", promptCapital: "Capital", findFlag: "Encontre esta bandeira", capitalPrompt: "Capital:",
     dailyFlight: "Voo diário", dailyFlightSub: "5 países pelo mundo", dailyReady: "Pronto", dailyDone: "Concluído hoje", dailyStreak: "Série {n}d", dailyStop: "Escala {i} / {n}",
-    dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil", dailyFive: "Diário 5", antarcticaAll: "A Antártida não tem países para o quiz — jogando com todos", noMissedAll: "Ainda não há países errados — jogando com todos" },
+    dailyComplete: "Voo diário concluído", dailyScore: "{n} / 5 na primeira", finish: "Concluir ›", backToGlobe: "Voltar ao globo", takeMeSomewhere: "Leve-me a algum lugar", haptics: "Resposta tátil", dailyFive: "Diário 5", antarcticaAll: "A Antártida não tem países para o quiz — jogando com todos", noMissedAll: "Ainda não há países errados — jogando com todos", tabContinents: "Continentes", tabIslands: "Ilhas", tabWaters: "Águas", allIslands: "Todas as ilhas", islandCaribbean: "Caribe", islandPacific: "Pacífico", islandIndian: "Índico", islandAtlMed: "Atlântico e Med.", allWaters: "Todas as águas", waterOceans: "Oceanos", waterSeas: "Mares", waterRivers: "Rios", waterOcean: "Oceano", waterSea: "Mar", waterRiver: "Rio", tip: "Dica", showTip: "Dica", hideTip: "Ocultar dica" },
   fr: {
     worldMap: "Terra Nostra", tapContinent: "Touchez un continent pour l'explorer", tapCountry: "Touchez un pays pour voir son nom", world: "Monde", backToWorld: "Retour au monde",
     capital: "Capitale", flagOf: "Drapeau : {name}", quiz: "Quiz", quizStats: "Statistiques du quiz", exitQuiz: "Quitter le quiz", zoomIn: "Zoom avant", zoomOut: "Zoom arrière",
@@ -704,7 +901,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visas", visaStamped: "VISA · COMPLET", worldSeal: "Sceau Explorateur Mondial", worldSealSub: "Maîtrisez les {n} pays souverains", stampUnlocked: "Tampon de passeport obtenu !", openPassport: "Ouvrir le passeport",
     quizPrompt: "Mode", promptName: "Nom", promptFlag: "Drapeau", promptCapital: "Capitale", findFlag: "Trouvez ce drapeau", capitalPrompt: "Capitale :",
     dailyFlight: "Vol du jour", dailyFlightSub: "5 pays autour du monde", dailyReady: "Prêt", dailyDone: "Terminé aujourd'hui", dailyStreak: "Série {n}j", dailyStop: "Étape {i} / {n}",
-    dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique", dailyFive: "Quotidien 5", antarcticaAll: "L'Antarctique n'a aucun pays à deviner — quiz sur tous les pays", noMissedAll: "Aucun pays manqué pour l'instant — quiz sur tous les pays" },
+    dailyComplete: "Vol du jour terminé", dailyScore: "{n} / 5 du premier coup", finish: "Terminer ›", backToGlobe: "Retour au globe", takeMeSomewhere: "Emmène-moi quelque part", haptics: "Retour haptique", dailyFive: "Quotidien 5", antarcticaAll: "L'Antarctique n'a aucun pays à deviner — quiz sur tous les pays", noMissedAll: "Aucun pays manqué pour l'instant — quiz sur tous les pays", tabContinents: "Continents", tabIslands: "Îles", tabWaters: "Eaux", allIslands: "Toutes les îles", islandCaribbean: "Caraïbes", islandPacific: "Pacifique", islandIndian: "Océan Indien", islandAtlMed: "Atlantique & Méd.", allWaters: "Toutes les eaux", waterOceans: "Océans", waterSeas: "Mers", waterRivers: "Fleuves", waterOcean: "Océan", waterSea: "Mer", waterRiver: "Fleuve", tip: "Astuce", showTip: "Astuce", hideTip: "Masquer" },
   de: {
     worldMap: "Terra Nostra", tapContinent: "Tippe auf einen Kontinent, um ihn zu erkunden", tapCountry: "Tippe auf ein Land, um seinen Namen zu sehen", world: "Welt", backToWorld: "Zurück zur Welt",
     capital: "Hauptstadt", flagOf: "Flagge: {name}", quiz: "Quiz", quizStats: "Quiz-Statistik", exitQuiz: "Quiz beenden", zoomIn: "Vergrößern", zoomOut: "Verkleinern",
@@ -720,7 +917,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "Visa", visaStamped: "VISUM · KOMPLETT", worldSeal: "Weltenbummler-Siegel", worldSealSub: "Meistere alle {n} souveränen Länder", stampUnlocked: "Reisepass-Stempel erhalten!", openPassport: "Reisepass öffnen",
     quizPrompt: "Modus", promptName: "Name", promptFlag: "Flagge", promptCapital: "Hauptstadt", findFlag: "Finde diese Flagge", capitalPrompt: "Hauptstadt:",
     dailyFlight: "Tagesflug", dailyFlightSub: "5 Länder rund um die Welt", dailyReady: "Bereit", dailyDone: "Heute abgeschlossen", dailyStreak: "{n}T-Serie", dailyStop: "Stopp {i} / {n}",
-    dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik", dailyFive: "Tages-5", antarcticaAll: "Antarktika hat keine Länder für das Quiz — alle Länder", noMissedAll: "Noch keine verfehlten Länder — alle Länder" },
+    dailyComplete: "Tagesflug abgeschlossen", dailyScore: "{n} / 5 beim ersten Versuch", finish: "Fertig ›", backToGlobe: "Zurück zum Globus", takeMeSomewhere: "Bring mich irgendwohin", haptics: "Haptik", dailyFive: "Tages-5", antarcticaAll: "Antarktika hat keine Länder für das Quiz — alle Länder", noMissedAll: "Noch keine verfehlten Länder — alle Länder", tabContinents: "Kontinente", tabIslands: "Inseln", tabWaters: "Gewässer", allIslands: "Alle Inseln", islandCaribbean: "Karibik", islandPacific: "Pazifik", islandIndian: "Indischer Ozean", islandAtlMed: "Atlantik & Mit.", allWaters: "Alle Gewässer", waterOceans: "Ozeane", waterSeas: "Meere", waterRivers: "Flüsse", waterOcean: "Ozean", waterSea: "Meer", waterRiver: "Fluss", tip: "Tipp", showTip: "Tipp", hideTip: "Ausblenden" },
   zh: {
     worldMap: "Terra Nostra", tapContinent: "点击大洲进行探索", tapCountry: "点击国家查看名称", world: "世界", backToWorld: "返回世界地图",
     capital: "首都", flagOf: "{name}国旗", quiz: "问答", quizStats: "问答统计", exitQuiz: "退出问答", zoomIn: "放大", zoomOut: "缩小",
@@ -736,7 +933,7 @@ const UI: Record<Lang, UIStrings> = {
     visas: "签证", visaStamped: "签证 · 已集齐", worldSeal: "环球探索者金印", worldSealSub: "掌握全部 {n} 个主权国家", stampUnlocked: "获得护照印章！", openPassport: "打开护照",
     quizPrompt: "题目类型", promptName: "国名", promptFlag: "国旗", promptCapital: "首都", findFlag: "找出此国旗对应的国家", capitalPrompt: "首都：",
     dailyFlight: "每日航班", dailyFlightSub: "环球 5 国每日挑战", dailyReady: "可开始", dailyDone: "今日已完成", dailyStreak: "连续 {n} 天", dailyStop: "第 {i} / {n} 站",
-    dailyComplete: "每日航班完成", dailyScore: "{n} / 5 一次答对", finish: "完成 ›", backToGlobe: "返回地球", takeMeSomewhere: "带我去随机国家", haptics: "触感反馈", dailyFive: "每日5题", antarcticaAll: "南极洲没有可问答的国家 — 改为所有国家", noMissedAll: "还没有答错的国家 — 改为所有国家" },
+    dailyComplete: "每日航班完成", dailyScore: "{n} / 5 一次答对", finish: "完成 ›", backToGlobe: "返回地球", takeMeSomewhere: "带我去随机国家", haptics: "触感反馈", dailyFive: "每日5题", antarcticaAll: "南极洲没有可问答的国家 — 改为所有国家", noMissedAll: "还没有答错的国家 — 改为所有国家", tabContinents: "大洲", tabIslands: "岛屿", tabWaters: "水域", allIslands: "全部岛屿", islandCaribbean: "加勒比", islandPacific: "太平洋", islandIndian: "印度洋", islandAtlMed: "大西洋与地中海", allWaters: "全部水域", waterOceans: "大洋", waterSeas: "海洋", waterRivers: "河流", waterOcean: "大洋", waterSea: "海域", waterRiver: "河流", tip: "记忆提示", showTip: "提示", hideTip: "隐藏" },
 };
 const CONTINENT_I18N: Record<Lang, string[]> = {
   en: ["Africa", "Asia", "Europe", "North America", "South America", "Oceania", "Antarctica"],
@@ -779,7 +976,7 @@ const CAPITAL_I18N: Record<string, string[]> = {"Jakarta":["Yakarta","Jacarta","
 const GLOBE_Q = 50;
 const GLOBE_BATHY_Q = 10;
 const GLOBE_BATHY: string[] = ["-1144,270,-12,9,4,10,-11,21,-10,20,-33,11,11,0,-12,4,-16,22,-16,22,-7,16,-1,35,-1,34,-24,18,-23,17,9,6,-10,-2,-8,19,-5,-14,-17,13,-9,10,16,2,-19,4,-13,12,7,2,-10,2,-13,18,-19,0,-41,17,-37,-4,-37,-5,14,-2,-3,-7,-29,-14,-36,-8,-35,-8,-35,-8,-36,-9,-35,-8,20,11,21,12,-33,9,2,5,-24,3,-23,2,-14,20,-25,-1,-18,15,5,2,-6,7,-9,-1,0,-41,0,-42,0,-42,0,-41,0,-42,0,-41,0,-42,0,-42,0,-41,0,-42,0,-41,0,-42,45,2,44,2,39,11,39,12,39,12,39,11,39,12,39,11,39,12,39,11,39,12,39,11,36,8,35,9,36,8,35,8|1800,194,-42,3,-42,3,-41,3,-42,2,-42,3,-42,3,-41,3,-42,3,-42,3,-42,2,-41,3,-42,3,-42,3,-42,3,-9,-13,-8,7,-37,-13,-33,-24,-33,-24,1,-24,2,-24,-3,-25,-4,-24,12,-14,23,4,11,-10,29,26,16,25,17,26,18,-13,-19,-14,-19,-15,17,-38,-13,-6,-3,-14,11,-9,-1,-10,-11,-2,-1,-6,20,0,10,14,32,-4,12,9,-6,-15,-44,-4,35,0,34,0,7,23,7,4,-4,-12,7,1,2,-14,-10,-2,19,0,-2,5,42,-1,42,0,42,-1,42,0,42,0,42,-1,42,0,41,0,42,-1,42,0,42,-1,42,0,0,39,0,39,0,38,0,39|H:1213,187,9,-1,4,-16,-11,-16,30,-14,-4,-5,15,-14,5,-25,5,-24,-4,-9,-3,7,-4,-3,-1,-12,-12,6,-6,17,-19,-15,-19,-15,1,11,20,12,4,10,32,11,-7,9,-11,-6,0,6,-6,-11,-7,7,-3,33,0,-11,12,7,-10,9,-11,0,4,-17,-6,4,-13,41,9,23|1512,-84,-1,-15,9,-9,-7,-2,31,-7,-34,8,-35,8,-20,16,-15,-19,-1,-26,19,-18,14,-33,29,-14,30,-14,3,-14,-3,-8,-9,-2,17,-28,-1,-32,-12,-36,-23,-35,-1,-14,-17,-6,1,-38,-13,-18,9,-41,9,-40,9,-41,9,-40,9,-41,9,-40,35,-6,-3,6,20,0,-7,-8,31,-3,7,-7,23,3,-1,-7,17,4,32,-9,32,-10,-22,-15,-28,-3,-28,-14,21,-4,-25,1,5,-9,-8,-6,19,-9,27,5,42,-1,42,-2,42,-2,0,44,0,43,0,44,0,43,0,44,0,43,0,44,0,43,0,44,0,43,0,44,0,43,0,44,0,43,-8,1,-5,-12,-7,-3,-11,13,31,10,0,40,0,41,0,40,0,40,-44,0,-45,0,-44,0,-45,0,-44,0,-45,0,-44,0,-45,0,-44,0,-44,0,-45,0,-3,-6,32,-1,6,-14,8,-1,-2,-11,10,13,-17,7,23,-2,-17,10,43,-14,42,-14,22,-21,15,-5,6,-8,-9,-1,2,-5,10,-7|H:1577,-76,-26,7,-6,18,18,-16,41,-16,-4,-1,10,-15,-13,2,5,5|H:1503,-63,-26,6,23,7,9,-3,12,12,0,-14|H:1641,-198,18,-15,18,-16,-8,-1,-21,17,-16,19,4,6|H:1724,-340,36,-21,2,-10,10,-6,18,1,-8,-18,-23,-16,-22,-15,3,-13,-35,-26,-35,-26,-6,3,9,18,-9,8,5,9,19,13,20,13,17,37,16,9,-2,13,-20,25|1113,-84,-30,7,-29,6,-1,11,-7,-2,-22,16,-14,20,-14,20,-9,2,14,-21,14,-20,-31,33,-5,31,-1,-18,-8,17,-14,8,18,-1,-21,20,-3,14,21,-6,12,15,-7,28,-6,29,-7,12,-29,11,8,24,-15,23,-31,7,-3,9,-35,-16,-27,-22,-27,-23,3,-24,-7,-8,10,-22,10,-22,-7,-15,-12,-1,-7,31,-9,-3,-6,-12,-11,1,-14,28,-13,28,-14,29,-16,18,-16,19,-3,13,-11,5,-23,29,2,5,-44,-1,-44,8,-3,-10,30,-21,-14,-24,-14,-25,-17,-1,-29,-11,-2,-11,-29,-9,-30,-9,-29,-10,-2,-7,17,-13,29,8,30,8,8,-4,-18,-38,-18,-37,-33,-25,40,-16,40,-15,40,-15,40,-15,39,-16,40,-15,40,-15,40,-16,40,-15,39,-15,40,-15,40,-16,40,-15,40,-15,39,-16,40,-15,40,-15,15,23,16,24,-14,37,-15,38|-1321,229,-39,-11,-39,-12,-39,-11,-39,-12,-39,-11,-39,-12,-39,-11,-39,-12,-39,-12,-39,-11,-44,-2,-45,-2,0,-38,0,-38,0,-38,0,-38,0,-37,0,-38,7,-4,-7,3,0,-44,0,-44,0,-44,0,-44,0,-44,0,-44,0,-44,0,-44,0,-44,0,-44,0,-45,0,-44,0,-44,0,-44,0,-44,37,-2,37,-1,38,-2,37,-2,31,3,31,4,3,9,33,0,33,-1,3,10,22,0,-3,4,44,3,43,3,43,3,44,3,43,3,5,9,11,1,25,-7,42,0,41,-1,42,0,31,-11,6,8,-10,42,-11,43,-10,42,-11,42,-10,42,-11,43,-11,42,-10,42,-11,43,-10,42,-11,42,-10,42,-11,43,-10,42,-11,42,-11,42,-10,43,-11,42,-10,42,-11,43,-10,42,-11,42|-675,-567,-30,10,-29,11,-23,24,-4,14,3,25,3,25,6,7,-6,3,9,24,8,25,-3,17,11,23,12,23,4,35,4,35,4,35,3,34,-1,11,-20,17,-20,12,-19,12,-17,28,-16,28,-16,28,2,30,2,29,14,17,15,17,5,33,-19,12,-25,-5,-20,13,-19,12,-27,29,-22,11,-6,-4,-32,25,-44,4,-23,10,-24,11,-18,12,-12,33,-25,26,-25,25,-25,26,-2,-6,24,-34,24,-34,-25,9,-25,30,-35,-8,-35,-8,-36,-8,-35,-9,-36,-8,11,-42,11,-42,10,-42,11,-43,10,-42,11,-42,10,-43,11,-42,11,-42,10,-42,11,-43,10,-42,11,-42,10,-42,11,-43,10,-42,11,-42,11,-43,10,-42,11,-42,10,-42,11,-43,10,-42,30,-7,32,2,-21,22,35,9,43,0,17,-8,35,0,35,0,25,-6,25,-7,18,9,15,-3,-8,9,37,-4,37,-4,-33,14,19,6,-28,-1,22,6,-18,9,35,-1,-7,4,31,6,12,-12,17,16,-5,10,-17,-5,17,15,10,-8,1,8,-8,0,8,7,17,7,4,-7,1,13,-15,38|-605,-687,-4,-12,16,-6,-10,-15,13,-5,-26,-23,36,-7,37,-7,36,-6,37,-7,37,-7,35,0,36,0,32,12,32,5,31,5,-9,4,22,4,-3,11,23,1,23,1,18,12,37,8,37,7,37,7,41,5,41,4,38,-5,39,3,40,3,40,3,34,-3,34,-4,34,-3,26,8,27,7,-6,43,-7,43,-6,43,-6,43,-6,43,-6,43,-6,42,-7,43,-36,-7,-17,-16,-7,3,-25,29,-12,32,-20,15,5,10,-3,16,-11,32,-12,32,-11,32,11,28,12,28,-11,30,-10,30,-16,19,-15,19,12,32,-5,16,-34,2,-18,24,-36,-6,-21,-13,-22,8,-37,-10,-18,7,-35,-17,-36,-17,-36,-17,-36,-17,-35,-17,-36,-17,-36,-17,-6,-24,-18,-19,-18,-20,1,-24,7,-2,-7,-7,13,-12,-7,-15,-18,-7,-2,-20,-11,-13,-34,-11,-21,-19,-8,-22,-18,-25,-17,-25,-29,-33,-29,-33,-29,-33,-8,-27,-9,-28,22,-10,22,-9,-20,-21,-33,13,2,5,-23,-11,-3,-6,12,-18,-26,-4,-15,-16,15,-39,15,-38,29,6,-6,-8,31,14,38,4,-7,-3,3,-6,-16,0,8,-8,-20,3,-32,-11,21,-9,2,-10,-11,-7|H:-577,-549,-38,3,2,8,25,-3,25,-3|0,900,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,0,-40,0,-40,30,1,2,6,38,-4,18,10,37,2,37,2,36,2,-18,-4,38,-1,39,-1,38,-1,39,-1,-42,-9,-41,-10,-42,-10,-41,-10,-22,-9,-21,-9,19,-9,-24,-2,6,-5,-35,2,-36,1,-35,2,40,-3,40,-3,8,-9,-36,-1,-36,-1,-36,-1,1,-12,24,3,25,3,-16,-12,36,11,25,-1,24,0,24,-8,-10,-2,28,-2,9,-8,43,-4,28,-11,5,-9,-19,-3,29,-8,29,-9,3,-13,-14,-11,-41,10,6,-9,22,-6,11,-17,-14,-6,-34,10,32,-14,-12,-5,-36,10,-7,-7,17,-7,29,-3,29,-2,22,-20,-16,1,19,-7,12,-13,-20,7,18,-17,15,4,12,-6,-17,0,24,-12,6,8,14,-13,-19,3,12,-18,-9,-1,6,-3,-2,-14,-10,-5,26,1,3,-13,-7,-4,34,5,26,-14,-1,-10,42,-3,42,-4,43,-4,42,-3,42,-4,43,-3,42,-4,42,-3,43,-4,22,11,25,-3,24,-3,4,12,-31,23,-30,10,-30,11,3,14,-12,25,26,25,3,26,30,12,31,11,30,12,0,41,0,40,0,41,0,40,0,41,0,40|H:-702,792,42,13,41,13,40,3,40,4,41,3,40,3,40,4,41,3,40,3,45,-3,45,-3,45,-3,45,-3,29,-8,29,-7,29,-7,-13,-7,-28,0,-29,0,-13,-12,29,-2,-44,0,-9,-5,13,-7,-13,-4,-1,-10,38,8,39,9,-27,-14,-28,-15,-6,12,-18,-4,10,-6,-18,0,12,-7,-30,-9,-15,-15,9,-12,-8,-4,-31,9,-1,-7,31,-3,1,-6,-25,-7,-25,-6,-29,-3,-29,-3,3,-4,-8,-8,-36,-14,-13,5,-21,-8,0,-11,-25,-34,5,-3,-34,-5,-38,14,-18,15,-19,15,6,6,-14,-2,-22,18,-9,18,29,5,29,6,-4,6,-28,-9,-29,11,16,8,31,2,-42,7,-3,6,13,3,-30,3,20,0,-4,17,-18,12,-41,1,-42,1,-31,8,-31,8,6,11|H:-242,649,-25,3,23,17,36,2,-4,-7,36,-3,9,9,11,-4,2,7,28,-13,-12,-1,19,-4,-3,-10,-24,-6,-24,-6,-38,1,-38,1,8,8,-11,1|H:-68,627,21,-8,-11,1,-3,-13,-8,1,-17,15|1527,-683,-9,40,-9,41,-9,40,-9,41,-9,40,-9,41,-23,11,-12,19,-12,20,-30,14,-29,14,-5,-3,-15,15,-21,10,-22,9,-43,-2,-26,-14,-33,1,-18,-8,-32,4,-7,14,7,15,-14,29,-14,30,1,19,-40,15,-40,15,-39,16,-40,15,-40,15,-40,16,-40,15,-39,15,-40,15,-40,16,-40,15,-40,15,-39,16,-40,15,-40,15,-40,15,-40,16,-21,-23,-22,-22,-13,-25,8,-23,-4,-14,12,-21,0,-43,-23,-23,-23,-24,-5,-26,-6,-26,-19,-3,-10,-35,-30,-26,-30,-27,7,-43,6,-42,6,-43,6,-43,6,-43,6,-43,7,-43,6,-43,16,2,29,-6,29,-6,10,3,-9,5,39,8,39,9,19,-4,-1,6,20,-1,1,10,12,4,32,-2,-6,5,27,-9,27,-10,-5,7,37,-10,4,6,35,-2,35,-3,2,-12,23,1,21,-10,32,9,31,9,2,13,7,2,6,-9,34,9,41,-1,41,-1,14,3,0,17,6,0,33,-13,4,5,30,-4,-29,14,27,-4,27,-3,-14,-9,26,-4,27,-5,30,10,-3,3,31,-7,31,-7,39,4,39,4,33,-8,23,8,23,7,21,-7,-5,6,11,-1,-2,-7,43,-4,42,-5,17,4,-8,-7,19,1,-2,-6,8,-3|H:688,-476,16,-7,8,9,-2,-23,-31,-2,4,7,-11,5,13,0|H:463,-256,-14,-6,-13,18,-5,20,8,35,-7,21,14,12,18,3,29,34,13,-35,-10,-32,-11,-31,-10,-32|H:606,-113,-10,17,27,-4,-3,-19|H:560,-38,12,-15,-11,-11,2,8,-23,9,6,8|1298,416,0,-7,-17,-16,15,-20,1,-15,25,-2,8,11,8,-9,19,0,11,22,6,-1,-3,-11,8,3,16,17,3,39,14,13,-4,10,10,23,-1,22,-32,-31,-32,-30,-28,-9|-476,462,-15,-13,-3,-15,-11,-5,-20,11,-20,11,-16,-2,-13,18,12,7,-17,-5,-14,6,-4,11,21,21,-24,-13,-22,5,14,-11,-26,6,-27,6,-22,-13,35,5,40,-13,18,-17,18,-17,-42,-12,-42,-12,-19,10,-7,-10,25,-3,-11,-10,-25,-5,-24,-4,-28,-25,-3,-19,-26,-24,-26,-23,0,-27,0,-27,-11,-10,-25,1,-8,10,-3,23,-23,20,-31,-16,-28,-3,-27,-2,-17,-40,5,-29,10,-15,18,-6,18,12,-2,20,38,21,13,-4,9,-21,-9,-28,-10,-27,41,1,22,7,8,-5,2,-10,-6,0,-10,-21,-9,-20,8,-15,18,-7,23,6,13,-8,19,22,23,9,23,9,30,-23,43,11,30,-2,18,-27,29,-16,19,3,13,-6,30,-27,29,-26,10,43,10,44,10,44,10,44,10,44,9,44,10,43,10,44,10,44,10,44,-36,3,-36,3|H:-779,259,5,-22,8,-2,-10,15,7,6,8,-5,0,-5,-7,1,20,-17,-10,-2,6,-8,-21,2,-17,13,-3,22|H:-741,203,-36,-5,-28,22,-26,-5,-19,5,14,9,32,4,32,-15|H:-709,200,28,-14,-29,-4,-6,-8,-4,7,-27,3,19,1,-6,13,4,3|-95,430,-39,3,-39,4,-39,3,-39,3,-39,3,-39,4,-39,3,-10,-44,-10,-44,-10,-44,-10,-43,-9,-44,-10,-44,-10,-44,-10,-44,-10,-44,-10,-43,19,-17,19,-17,30,-2,30,-24,17,-2,7,-24,36,17,36,17,35,17,36,17,36,17,36,17,35,17,-28,23,-14,3,-18,17,-18,18,-3,38,11,33,-12,30,9,22,9,22,18,18,19,18,21,10,-1,15,8,15,24,13,6,13,23,-1,23,-2,29,13,33,4,33,5,33,4,-4,-6,9,-12,20,-10,-6,-18,31,-13,31,-13,4,13,24,10,33,-9,34,-10,20,9,35,-4,15,24,3,20,-14,5,-19,-5,-19,8,-3,-6,-23,3,-20,12,9,2,-11,2,6,8,-17,6,5,9,-10,2,-12,-11,29,-23,-8,-6,-10,2,0,8,-14,-2,1,-12,-11,5,-20,29,-19,29,-12,-5,21,-20,-19,4,3,-15,-20,-14,1,-19,-5,-1,-5,13,-27,6,4,6,38,3,-1,16,-26,13,-27,14,-2,-5,-6,20,-7,2,-23,-13,-28,-3,-4,-10,-21,-8,-13,-16,5,-7,-26,-20,-43,-6,-7,9,-19,-1,-1,15,-9,6,8,25|H:80,403,7,8,-2,13,11,7,1,-39,-12,-6|1156,-196,23,9,23,10,8,20,31,27,-12,7,7,1,-3,6,13,5,0,-8,19,12,19,12,21,-5,17,7,2,-6,7,11,-5,3,5,16,16,24,-3,5,-15,-1,-4,8,-31,11,12,11,-10,-1,3,12,-19,0,6,-12,-15,4,0,8,-34,0,-35,0,2,-9,6,3,-2,-6,8,11,8,0,9,-10,32,-7,-37,-4,1,12,-11,-11,14,-16,-6,-1,7,-2,0,-13,-16,-1,-12,21,3,-17,-10,-9,-8,5,5,12,-8,14,9,28,-18,0,-5,-17,10,-16,-9,-7,-13,-32,-15,-4,11,-11,-44,3,14,-37,15,-38|H:1171,-92,-13,4,16,7,39,-1,38,-2,-40,-4|1800,194,0,42,0,41,0,42,0,41,0,42,0,41,0,42,0,41,0,42,0,41,-32,9,-32,-11,-33,-11,-21,5,-31,-9,-18,-17,3,-13,-17,-9,4,-6,-18,-7,2,-12,-19,0,-24,-30,-14,1,13,14,-15,13,-6,36,28,28,-26,-6,-26,-6,-14,-8,5,-7,-22,-2,-34,5,-11,10,-5,-11,8,-5,-15,-2,15,-39,-3,-13,14,-22,-2,-6,-17,-3,1,-23,9,-11,20,7,0,-6,10,0,-34,-14,-7,-11,-22,7,-3,-8,12,-16,-14,-36,3,-9,-13,-7,-5,5,-4,-8,-2,6,-29,-16,-22,-2,-6,-8,-10,2,-12,-26,-11,21,-17,4,4,-6,-18,-39,-25,-23,-21,-4,-6,-20,42,-3,42,-3,42,-3,41,-3,42,-2,42,-3,42,-3,41,-3,42,-3,42,-3,42,-2,41,-3,42,-3|900,900,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,0,-41,0,-40,0,-41,0,-40,0,-41,0,-40,0,-41,25,-5,12,-25,25,-9,43,5,-7,7,-29,-10,-11,5,-11,20,-11,21,31,7,31,8,19,25,25,10,1,6,-40,-7,9,10,32,6,33,7,-9,3,6,5,27,1,-18,4,43,-2,44,-1,12,5,29,-6,-4,-8,16,7,29,-7,-17,11,27,5,20,-10,18,0,13,9,21,0,41,14,34,0,21,13,21,14,-27,-8,-28,-7,-24,5,33,4,27,11,26,12,28,-11,30,7,-3,6,33,4,21,-4,-23,0,-24,-1,-1,-7,37,1,37,2,0,-6,-38,-4,-38,-5,-29,-14,-28,-14,6,-9,30,-8,4,4,-13,8,26,13,26,13,36,4,37,4,23,17,25,4,24,4,-39,17,-6,8,13,11,25,1,24,1,34,-13,34,-14,18,4,-21,3,4,6,23,-1,-12,9,19,8,0,41|H:460,821,33,-1,-1,-7,31,-14,-19,-3,-29,5,-30,6,12,1,-24,13|H:560,811,18,8,36,-3,36,-2,9,-8,-29,-2,-28,-3,41,-5,-28,-11,-17,4,21,2,-36,-1,-36,0,0,5,27,-1,27,-2,-36,4|H:411,792,-22,-8,-23,-9,25,-6,-26,-2,-27,-2,-24,3,-25,3,-4,-12,-37,-12,-31,-4,-32,-5,-6,13,-23,1,-6,8,10,2,-33,8,-21,12,-22,12,27,9,44,3,45,4,44,4,23,-4,22,-4,-5,-10,-43,-7,33,1,33,1,33,2,-38,-5,-38,-5,23,-5,24,-5,33,6,34,7|H:310,796,-9,-1,1,20,45,-2,44,-2,9,-8,-45,-4|H:366,759,40,-9,-2,-9,-44,4,-45,3,25,6|-900,900,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,0,-40,1,-41,0,-40,0,-40,40,-6,18,7,36,-3,16,13,3,-11,32,0,33,-1,12,-13,10,6,39,-8,40,-9,34,-3,34,-4,35,-4,34,-4,39,8,39,9,25,-2,17,-14,13,6,40,-6,39,-6,-2,9,-20,9,-23,0,-23,0,-27,7,-4,8,19,17,36,3,31,-6,30,-5,31,-6,19,3,-17,5,39,1,39,2,1,5,-27,1,-30,-3,-30,-3,-37,7,-37,8,-37,7,34,9,35,9,35,9,37,-2,37,-1,3,8,35,-2,35,-2,35,-3,-28,7,-28,6,42,-1,1,14,25,-1,24,-1,18,8,0,40|900,819,39,-2,40,-2,28,-8,28,-7,-23,-5,44,0,1,-8,39,-3,-14,-8,36,0,37,0,-8,-4,13,-4,-2,8,40,-2,39,-2,-19,-9,30,-1,7,9,16,1,26,-8,1,7,42,2,29,-12,18,12,14,-3,0,17,-7,4,36,3,37,2,36,3,38,-3,38,-3,12,-3,-40,0,36,-5,37,-4,10,-11,20,6,-1,-8,16,-4,23,0,23,0,14,-12,36,-2,35,-3,0,39,0,38,0,38,0,38,-43,0,-43,0,-43,0,-42,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-42,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-42,0,-43,0,-43,0,-43,0,0,-40|-1053,784,-40,-1,5,-7,-39,-5,-3,-6,34,6,33,5,-9,2|-900,731,0,7,-20,-10,-2,-16,12,1|-810,654,-22,6,2,-7,-9,0,23,-9,23,-9,-28,-3,13,-6,26,-1,25,-1,3,8,43,-14,2,7,-27,13,-40,4,17,-10,-28,-2,-2,6,10,7|324,448,-39,-18,-1,-7,23,-11,42,11,26,-12,26,-1,16,8,-8,12,-39,18,-33,-7|368,225,5,-29,25,-27,25,-28,-9,23,-9,24,-16,23,-4,23,-14,10,-15,30,-16,3,10,-23,9,-24|512,401,-13,-5,-6,-9,3,-11,20,-9,14,3|506,433,-11,-1,-6,-15,26,-12","1800,284,-43,8,-43,8,-43,9,-43,8,-43,8,-43,9,-43,8,-42,8,-43,8,-16,-10,-2,-10,-11,0,1,9,-26,-12,-25,-12,-11,3,-20,-33,-6,1,4,-12,-30,-25,-6,6,13,24,6,-6,3,16,-10,-2,-15,-24,-20,-10,-20,-11,12,-6,26,15,9,-2,-31,-17,-21,2,-9,-34,-11,17,-16,-4,-12,-20,-27,-9,-28,-8,-15,-14,2,-10,10,2,1,13,17,-10,-5,-8,-10,2,-15,-19,2,-34,-8,-20,11,-1,2,-7,-11,-9,21,-8,21,-9,26,25,13,23,14,23,15,5,-9,38,18,33,10,-11,2,-17,-9,-18,19,-2,10,-13,-3,-7,13,-9,5,-23,5,-22,41,-9,41,-9,41,-9,41,-9,41,-9,41,-9,41,-8,41,-9,41,-9,41,-9,41,-9,41,-9,41,-9,0,41,0,40,0,40,0,40,0,41,0,40,0,40|-1748,-437,-13,-10,-39,3,0,-28,10,-9,-10,-9,0,-40,0,-39,0,-40,0,-40,0,-40,0,-39,25,14,17,-12,-16,-11,6,-12,28,-5,27,-5,40,-1,39,-2,40,-1,39,-2,40,6,39,5,40,6,40,5,39,6,40,5,0,43,0,43,0,43,0,43,0,43,0,43,0,43,0,43,0,43,0,44,0,43,0,43,0,43,0,43,0,43,0,43,0,43,-44,0,-44,0,-44,0,-44,0,-44,0,-44,0,-43,0,-44,0,-44,0,-44,0,-44,0,0,-38,0,-38,0,-38,9,-8,-6,-3,-3,7,0,-38,13,-8,7,-31,-7,-32,2,34,-15,23,0,-43,0,-42,0,-43,0,-42,0,-43,0,-42,30,-3,30,-2|H:-1763,-229,13,22,13,22,-13,-35,-12,-35,-10,1|0,362,0,14,-35,-16,-11,2,2,-6|-654,746,-45,3,-21,-7,0,-19,37,-11,37,-11,14,-17,40,-15,7,7,-13,6,7,14,-21,9,7,15,-25,13|324,446,-37,-17,4,-12,16,-4,32,11,24,-6,25,-6,25,3,-13,17,-24,13,-26,1|156,332,15,-13,20,-5,5,15,37,3,28,-10,27,-9,14,9,36,-2,17,21,0,12,-27,-9,-6,8,6,4,-20,10,-12,-6,-9,6,-27,-18,-25,5,-33,27,2,8,-33,15,4,-13,-22,-16,12,-25|346,273,20,-34,20,-35,20,-35,-21,33,-1,16,-16,20,-1,15|1219,102,-10,-5,6,7,-12,-1,-19,-15,4,-21,11,-7,32,29|1414,473,-28,-11,-19,-17,-18,-17,-24,-6,-24,-6,-17,-22,16,-21,0,-15,25,4,-3,10,9,5,8,-10,16,6,-11,-12,25,25,13,-11,-1,14,12,7,7,23,-7,3,7,8,-4,26|-179,216,17,41,24,15,4,14,31,14,-1,15,12,22,21,8,2,11,-24,11,1,16,-10,5,6,27,6,27,33,-2,33,-3,0,13,-34,22,-32,10,-31,10,9,13,-8,13,-7,2,-11,-11,-11,2,-2,13,9,14,23,4,23,14,1,29,25,11,-25,8,-18,-6,-26,5,43,13,-39,13,0,9,-33,-3,-32,-2,-33,-3,-29,-15,-30,-14,18,15,18,15,-24,12,-5,14,-38,-3,-38,-11,-39,-12,-19,-31,-18,-7,-25,5,-24,6,-34,20,-35,21,-5,-8,-23,4,-9,-14,-7,6,-12,-28,15,-24,30,-25,26,-4,21,-21,22,-20,-6,-6,6,-15,14,-8,19,1,-5,-20,-20,-15,-10,-20,36,-23,35,-24,36,-23,35,-24,36,-24,35,-23,36,-24,35,-23|H:-462,462,-6,-3,1,11,10,17,16,-3,9,-15|H:-151,556,-30,-7,9,21,14,0,0,13,10,8,-28,-4,1,-10,-20,-5,7,15,17,8,31,1,-2,-10,12,-6,1,-7|111,-174,11,31,11,32,-6,27,-15,17,-1,19,-23,21,-5,14,11,38,-4,9,-38,3,-11,23,-24,0,-37,-18,-20,8,-41,-9,-28,16,-28,16,-16,17,-17,2,-7,6,-1,25,0,25,11,34,-14,25,2,9,-36,24,-35,23,-36,24,-35,23,-36,24,-35,24,-36,23,-35,24,-36,23,-16,2,-31,20,-32,-8,-32,-8,-32,-8,-25,-20,-44,-8,-34,-27,-3,-17,-25,-37,5,-19,-15,-15,15,-17,-8,-15,11,6,13,-16,-14,7,4,-7,15,-12,-11,-2,7,-7,-16,1,0,-6,28,-12,-3,-4,-40,-1,-22,17,-24,3,-23,2,13,10,33,5,-2,5,-27,-1,-22,39,-19,14,-26,-15,-34,-7,-20,4,-4,-6,-6,-22,-7,-21,21,-35,28,12,-3,17,25,13,24,13,14,-15,1,-16,-9,-27,-10,-26,41,6,40,6,4,-15,-12,-2,-3,-33,-14,-1,-9,-11,16,-17,22,4,29,-6,11,18,24,11,24,10,31,-23,28,5,15,11,-3,-6,14,0,13,25,-5,-24,10,-3,21,-29,21,-11,33,1,17,-17,16,-16,13,-3,11,-19,32,-21,14,-19,30,-3,29,-24,20,-3,6,-33,-21,-26,-22,-26,-3,-14,10,-14,44,-1,45,-2,44,-1,45,-1,44,-1,45,-1,44,-1,45,-2,44,-1,45,-1|H:-706,199,31,-14,35,4,-18,-12,-25,3,-25,2,-7,-10,-5,9,-30,4,17,2,-7,7,11,-3,-6,6,4,5|H:-635,187,20,-9,8,-14,-7,-12,-6,13,-22,11|947,138,-9,3,-4,-6,-6,-31,12,-42,-17,28,-4,24,11,29,11,30,-15,21,-34,8,-33,-8,-27,-23,-27,-24,2,-22,-6,-8,10,-25,10,-25,-8,-9,-12,0,2,-45,2,-45,2,-44,2,-45,2,-45,3,-44,2,-45,2,-44,2,-45,2,-45,2,-44,2,-45,2,-45,2,-44,2,-45,2,-45,30,0,30,-1,32,7,32,8,24,1,24,1,25,-8,41,-2,42,-2,5,43,6,43,5,43,6,43,6,43,5,43,6,43,-11,6,6,25,-4,18,-14,19,-13,18,-2,24,21,27,21,27,23,9,19,17,26,32,1,14,30,11,30,11,30,11,-21,2,3,6,8,-3,12,16,7,-10,20,28,-28,11,-29,12,3,5,-20,-2,-2,18,-23,0,-23,0,12,-5,3,-8,28,-4,-5,-9,-9,6,-30,-6,12,-10,-1,-14,15,-5,-4,-7,-10,9,-17,-4,-11,21,-1,-32,5,8,12,-15,-19,4,-2,10,-29,-18,-16,5,-2,-5,32,-2,33,-1,33,-2,-23,-5,-24,-4,8,-10,-14,-2,-11,7,4,9,-38,0,-38,-1,-26,7,-26,6,-24,19,-23,18,1,-9,9,-4,-3,-5,-18,19,-18,20,-17,35,-24,12,1,14,7,-11,-5,33,22,-6,0,12,-15,2,3,32,2,32|H:1231,-104,20,18,24,3,-22,-14,-22,-14,-9,1|H:1320,-62,-9,22,-14,6,-18,-4,-6,7,15,6,30,-8,16,-23,-8,-9|280,-693,19,3,27,16,38,-13,36,7,36,6,35,7,36,7,36,7,26,-7,25,-6,44,-2,43,-2,30,0,30,1,30,0,38,13,25,-1,-2,45,-2,45,-2,44,-2,45,-2,45,-2,44,-2,45,-2,45,-2,44,-2,45,-3,44,-2,45,-2,45,-2,44,-2,45,-2,45,-6,25,-10,1,-5,-11,-10,-1,-14,13,-1,18,-20,26,-9,21,-8,21,-21,19,-6,19,-10,3,-27,30,5,4,-44,3,-43,4,28,-28,-12,-25,-13,-24,-23,-6,-23,-6,-14,-18,-20,-1,-22,-11,-21,-11,4,-3,-11,-11,29,4,28,4,7,8,31,4,8,-6,-19,-10,-7,5,-19,-38,-19,-39,-24,-19,-25,-19,-17,-25,-17,-25,-4,-42,13,-21,0,-23,-1,-23,-23,-23,-22,-23,-2,-31,-11,-30,-20,-9,-12,-29,-22,-19,-23,-19,-22,-8,-22,-7,-20,-15,9,-41,9,-40,8,-41,9,-40,9,-41,9,-40,8,-41|H:729,72,10,-36,-10,-14,0,25|H:557,-36,15,-15,-11,-14,1,9,-23,9|H:722,-48,5,1,2,-14,-13,-19,-9,4,7,22|H:602,-82,4,-12,18,-6,-2,-18,-11,-8,-16,31,-2,8|H:609,-125,5,-36,-24,-18,2,19,9,4,-1,13|H:500,-175,-12,-38,-13,-37,-26,-14,-19,38,8,23,-7,36,22,14,22,13,4,21,15,2,14,-38|H:742,-533,-22,0,-9,12,4,8,-12,-3,-2,8,-23,12,-22,12,4,17,16,7,9,-7,20,-2,18,-8,-11,-10,13,-9,21,-4,31,-26,10,-1,-22,-3|0,624,0,39,0,40,0,39,0,40,0,39,0,40,0,39,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,-45,0,0,-35,0,-35,36,3,36,2,37,3,36,2,36,3,45,0,45,0,45,1,45,0,45,0,45,1,45,0,45,0,45,1,44,0,45,0,45,1,-35,-4,-35,-4,40,-7,40,-6,40,-7,40,-7,40,-6,-7,-14,13,-8,-9,-12,-33,-10,-34,-11,-33,-11,-20,-15,-21,-16,4,-13,-39,-5,-29,-17,5,-4,41,15,29,-3,30,-4,24,-10,25,-10,19,3,3,-5,-17,-8,25,-16,26,-3,26,-3,-36,-24,29,11|H:-528,855,-27,-3,-28,-3,-40,1,-41,0,-41,0,-41,0,44,4,45,3,44,4,44,4,45,3|0,624,25,5,26,4,2,11,-11,4,9,17,39,12,40,13,40,12,-2,7,-25,15,17,20,-24,13,1,8,-22,7,-23,7,-35,19,-35,18,40,5,40,5,11,-20,44,2,44,2,44,3,44,2,44,2,45,2,44,2,44,2,44,3,44,2,44,2,43,-1,44,-2,43,-1,43,-1,43,-1,43,-1,43,-2,0,45,-43,1,-43,2,-43,1,-42,2,-43,2,-43,1,-43,2,-43,2,-43,1,-43,2,-42,2,-43,1,-43,2,-43,2,-43,1,-43,2,-43,1,-42,2,-43,2,-43,1,-43,2,0,-39,0,-40,0,-39,0,-40,0,-39,0,-40|-1794,602,-6,5,2,-42,3,-43,25,-2,35,8,35,7,35,8,-14,0,2,6,-14,11,-24,5,-25,5,-7,15,-35,3|-900,830,0,35,0,35,-43,-2,-43,-3,-43,-2,-42,-3,-43,-2,-43,-2,-43,-3,-43,-2,-43,-2,-43,-3,-42,-2,-43,-3,-43,-2,-43,-2,-43,-3,-43,-2,-43,-2,-42,-3,-43,-2,-43,-3,-43,-2,0,-31,0,-31,0,-31,45,-1,45,-1,36,12,-21,13,37,3,36,3,-22,-31,16,-12,26,2,27,2,-37,-9,37,-8,37,-8,36,-8,44,-3,43,-3,43,-2,38,11,37,11,3,27,26,13,26,12,37,8,38,7,37,7,37,8,38,7,37,7,39,2,40,2|1800,284,0,38,0,39,0,38,0,39,0,38,0,39,-43,0,-21,9,-21,8,38,-4,38,-5,9,10,-9,11,9,-2,-1,31,-1,31,-25,13,-31,-8,-31,-7,-1,-26,-11,5,1,17,-33,-2,-26,-12,-7,-14,4,-6,-34,-29,5,-8,-18,1,-5,-16,-20,-17,-19,-17,-13,11,17,20,-22,-5,-14,12,-31,7,30,5,-18,11,-24,5,-23,5,-6,-9,11,-25,13,-10,4,-17,-16,-14,-16,0,9,-31,30,13,31,12,4,-10,-37,-21,-36,-22,-18,5,2,-23,1,-23,-11,-16,43,-8,42,-8,43,-8,43,-9,43,-8,43,-8,43,-9,43,-8|900,821,42,-2,42,-3,38,-7,38,-8,38,-8,38,-7,38,-8,40,-2,39,-3,42,5,43,5,43,5,25,6,26,7,33,0,33,0,34,0,36,-3,36,-4,37,-4,36,-3,37,-4,43,-11,43,-11,0,34,0,35,0,35,0,35,-43,-1,-43,-2,-43,-1,-42,-2,-43,-1,-43,-1,-43,-2,-43,-1,-43,-2,-43,-1,-42,-1,-43,-2,-43,-1,-43,-2,-43,-1,-43,-1,-43,-2,-42,-1,-43,-2,-43,-1,-43,-2,0,-24|H:1532,855,-21,-7,-32,6,-32,5,-32,6,31,0,31,-1,31,0|0,362,42,6,41,5,27,15,29,-6,17,8,-25,16,-24,16,-10,-31,-12,-7,-7,6,-1,16,15,23,-3,12,-25,-9,-26,-8,-3,-10,-19,-6,-8,-12,37,5,-23,-12,-22,-13|-641,-549,-17,-4,-22,-17,-30,12,-29,12,-18,19,-8,24,6,1,5,40,6,40,5,40,13,27,12,27,3,35,4,36,3,35,3,36,-25,15,-25,16,-21,29,-21,29,-9,23,-9,23,4,25,3,26,-30,0,-31,0,-30,0,13,-11,-16,-6,-12,6,-2,11,-45,0,-45,0,-44,0,-45,0,-44,0,-45,0,-44,0,-45,0,-44,0,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-44,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,24,4,24,4,30,-1,30,-1,27,6,27,6,43,1,43,1,43,1,43,2,43,1,43,1,40,6,40,6,40,6,38,16,38,16,38,16,37,16,-7,38|-904,0,32,0,32,0,32,0,15,20,15,19,-2,33,-38,-2,-33,27,-33,27,-34,16,-34,16,-17,0,-29,11,-30,11,-28,17,-12,34,-16,9,-25,37,-14,5,14,-18,15,-18,0,-16,-23,5,-20,23,-19,23,1,11,-17,32,-30,5,-2,10,-13,10,-4,20,-10,5,-16,32,-3,37,-4,36,-26,19,-26,18,-27,19,-16,20,-15,21,-31,10,-30,11,-31,0,-30,-14,-29,-13,-29,-13,-44,-9,-43,-9,-44,-9,-43,-9,-41,-2,-41,-2,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-42,0,-43,0,-43,0,-43,0,-43,45,0,45,0,44,0,45,0,45,0,45,0,45,0,44,0,45,0,45,0,45,0,45,0,44,0,45,0,45,0,45,0,45,0,44,0,45,0|-378,-161,-8,-7,14,-10,-7,-16,4,-4,-16,1,-10,-13,3,-11,-16,-18,-32,-11,-22,-26,-8,-29,-21,-11,-2,-16,-20,-19,-20,-20,-5,-18,-25,-23,-25,-24,-2,-33,8,-15,29,-4,8,-14,-22,-28,-29,-4,26,-6,25,-6,-45,-1,-45,-2,8,-38,7,-38,33,7,32,7,32,8,18,-10,-26,-8,20,-10,-23,-11,-1,-14,-17,-17,-6,-33,27,-12,30,-2,30,-2,34,-7,34,-7,34,-7,35,-1,35,-1,35,0,35,8,36,9,35,8,36,9,35,8,43,2,42,3,43,2,42,2,43,2,32,-2,32,-3,33,-3,31,4,32,3,-9,40,-8,41,-9,40,-9,41,-9,40,-8,41,-9,40,-9,41,-35,26,-15,20,-15,20,-10,43,-11,43,-11,17,-2,26,-44,1,-45,1,-44,1,-45,2,-44,1,-45,1,-44,1,-45,1,-44,1,-45,2|H:-373,-535,32,-14,-16,-7,-36,11,-5,7|H:-416,-612,-10,-10,-37,0,-10,7,0,14,29,-6|1267,77,-13,-24,-13,8,-1,11,-11,-1,-21,-17,-22,-17,-3,-11,8,-8,0,-14,-11,1,-5,-25,9,-14,-10,-11,2,-6,8,1,7,13,-4,10,11,33,10,9,32,-4,7,8,8,-2,-9,-14,-26,0,24,-2,25,-1,6,21,12,8,1,-19,7,2,20,-14,-3,-4,15,4,20,-6,3,8,30,-10,30,-11,30,-10,30,-27,27,10,27,9,-28,17,10,1,23,-15,1,-15,-5,7,-3,-11,-20,-9,-23,4,2,-9,-9,1,17,-14,23,1,28,-11,-28,-1,1,-9,33,-15,-35,8,-35,7,-17,15,-15,-21,-4,-21,17,-15,18,-36,25,-4,25,-3,16,-29,5,-15,-12,-12,7,-37,-7,-38,-15,-23,-15,-23,-2,-18,-16,-5,1,-37,-9,-16,-16,-1,-19,25,-18,25,-40,19,-39,19,-25,4,0,7,-16,7,-35,-4,-36,-4,-36,-4,-15,-8,-30,3,-6,-43,-5,-43,-6,-43,-6,-43,-5,-43,-6,-43,-5,-43,43,-1,43,-1,44,0,31,3,31,3,31,3,41,-4,41,-3,41,-3,41,-3,35,-15,9,9,22,-4,19,-17,38,-7,38,-7,38,-6,23,-13,41,-5,5,-5,31,1,0,39,0,40,0,40,0,40,0,39,0,40,-10,-8,-15,2,3,14,-12,6,34,4,0,28,-22,3,-35,-10,-24,0,-19,-24,5,-10,25,1,26,1,5,-13,-19,-9,8,-10,-13,-19,-44,-5,3,-5,-25,-2,4,20,-20,10,7,23,8,23,-16,3,17,16,16,15,10,19,-19,10,-6,37,25,-10,25,-9,15,11,-2,15,-26,29,28,-11,27,-11,0,-12,11,-6,19,-2,-24,-32,-31,-22,30,2,31,3,0,42,0,43,0,42,0,43,0,42,0,43,-10,-2,5,-5,-15,-9,-12,14,32,12,0,40,0,41,0,40,-41,9,-41,9,-41,9,-41,9,-41,9,-41,9,-41,8,-41,9,-41,9,-41,9,-41,9,-41,9|H:1544,-51,30,-19,28,-9,7,-24,-11,4,-9,10,10,-1,-13,12,-9,0,8,-14,-20,8,-17,18|H:1670,-145,6,-16,6,13,5,-40,7,4,3,-12,-14,8,-3,19,-15,16|H:1670,-218,14,-15,-12,-7,-30,31,-15,23,5,7,9,-17|H:1496,-182,-22,10,2,10,9,0,5,8,30,-9,4,-11","-1800,444,0,-42,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,0,-43,24,-2,-9,-5,11,0,1,-6,-11,0,-7,12,-5,-1,7,-7,-8,-3,-3,5,0,-12,35,-9,-3,5,14,-10,7,3,1,-8,-10,-7,-16,6,-10,-3,17,-15,-5,1,-15,13,-2,18,-13,1,0,-18,24,-14,-8,-1,6,-34,-3,-24,-2,-24,-9,-27,-8,-27,0,-30,10,20,-4,12,9,7,-3,10,14,26,-8,18,4,9,8,-3,11,35,11,36,3,-10,-3,18,12,10,7,-5,-2,-27,-13,-27,-14,-27,-10,-31,-11,-30,-10,-31,-11,-14,0,-19,35,26,35,26,34,27,42,-12,42,-12,42,-12,41,-12,42,-12,42,-12,42,-12,41,-12,44,-2,44,-2,44,-2,44,-1,44,-2,44,-2,44,-1,44,-2,44,-2,44,-1,44,-2,44,-2,44,-2,43,-1,3,26,13,25,13,25,4,35,4,35,4,35,-3,25,-12,17,-21,15,-22,16,-23,36,-23,36,-40,14,-40,13,-40,14,-40,13,-40,14,-40,13,-40,13,-40,14,-40,13,-40,14,-40,13,-40,14,-40,13,-40,14,-40,13,-27,34,-27,33,-26,34,-27,34,-26,34,-27,33,-26,34,-41,16,-41,17,-41,16,-40,16|H:-1562,198,-27,20,26,-4,17,-18,-13,-7|H:-1427,-171,3,-7,-24,7,-23,7,-4,9,-14,6,9,7,20,-13,8,5|1253,-85,-43,-7,15,-11|-690,729,-2,-9,34,-8,35,-8,1,17,-35,21,-21,5|1382,449,-32,-22,-38,-5,-11,-8,-7,-19,16,4,-7,-18,10,7,8,-6,-20,-11,1,-5,11,-1,18,13,2,22,34,1,-24,-13,-2,-14,16,0,18,14,18,14,-3,16,9,14|351,442,-25,2,-2,-11,-18,-1,-12,-8,3,-5,29,4,29,4,31,-12,9,6,-22,12,25,-7,-4,9,-24,7,-7,-9|90,433,-4,6,-30,-10,-26,-16,-2,-6,17,-5,1,-10,-28,-9,-29,-9,-5,-12,33,4,33,4,33,4,8,9,-15,6,0,16|178,395,-3,-15,-20,-4,5,-20,10,-9,-3,-6,6,-4,-5,-4,7,-6,31,2,31,3,23,-9,22,-8,24,13,23,13,15,-5,2,8,-23,2,3,12,-7,6,-33,0,-5,-15,-42,-3,-19,16,-19,16,3,8|-856,276,-20,12,-13,-15,-41,-12,-20,2,-16,-30,7,-32,9,-8,7,13,18,-3,-1,17,21,14,20,13,15,0,9,-6,-1,-8,8,4,-3,-20,23,17,-11,21|-872,182,-7,-18,32,7,32,7,31,7,25,1,24,2,-10,3,10,9,-40,-4,-41,-5,30,13,-16,13,-36,2,-18,-5|-707,181,-8,-9,-5,8,-20,-1,-17,-18,-18,4,-20,-9,-6,-7,4,-14,-32,-22,11,-18,29,8,13,-2,6,-9,12,21,22,10,21,10,28,-5,27,-6,9,-7,13,9,-2,27,-2,26,-33,2|-630,157,4,-18,-9,-18,13,-1,11,23,-6,13|1221,101,-26,-18,-3,7,-6,-3,9,-25,35,27|1174,98,-10,-3,4,-3,-19,-18,-19,-18,17,8|1285,-19,-23,-2,-2,-6,-3,6,-34,-5,8,-5,1,-13,22,-16,-23,5,-1,-13,-8,-2,2,11,-13,9,4,-20,11,-3,-15,-3,-8,8,-23,-11,38,-1,37,-1,24,7,-2,-6,15,1,21,10,6,17,-9,11,-13,6,-34,-3,-3,7,20,3|1512,-43,-6,14,-29,4,26,-23|109,407,-9,-20,27,1,27,1,-30,20|958,132,-21,-22,1,-31,3,4,8,-18,13,41|1238,71,-25,-16,-26,-16,-3,-13,9,-11,-1,-12,-9,1,2,-31,6,27,11,13,8,5,30,-6,14,18,-2,26,-11,5|992,-636,11,6,20,-1,-2,-7,40,-11,40,-4,27,6,27,6,-1,-7,27,-3,26,-4,44,4,44,3,44,3,-7,44,-8,44,-8,44,-7,44,-8,44,-8,44,-7,44,-38,-7,-37,-6,-38,-7,-27,4,-9,8,9,34,-18,29,-19,30,0,10,20,19,-1,10,-17,9,22,26,42,0,22,19,1,10,14,6,14,29,-24,2,-23,19,-37,1,-38,1,-36,12,-36,12,-23,24,-24,25,-17,33,-23,13,-26,-25,-26,-26,-27,-25,-26,-26,-27,-25,-15,-37,-16,-37,-16,-36,-15,-37,-16,-37,-16,-36,-15,-37,-16,-37,36,-12,36,-12,35,-13,36,-12,36,-12,4,-41,4,-41,4,-40,4,-41,4,-40,35,7,35,7|H:960,-319,-24,5,-23,6,37,7,13,-17,20,1,-3,12,9,-15,14,-3|H:787,-368,9,-13,-29,-17,8,7,-1,13|919,191,-28,-8,-13,11,-20,-6,-26,-19,-25,-18,-3,-34,9,-25,8,-25,-8,-10,-13,0,-11,21,-24,-15,-11,6,-1,31,-21,26,-5,-6,12,-11,-13,-17,-15,23,1,29,14,2,-19,31,-19,31,-12,9,-7,-4,-17,17,-23,-9,25,18,1,7,-37,0,-38,0,21,-20,-10,-26,-11,-26,-25,0,-27,-15,-12,-21,-13,6,-30,-18,8,4,0,-13,20,3,12,9,38,-3,-3,-8,-24,-4,-17,-36,-17,-37,-27,-20,-28,-20,-20,-25,-8,-34,-7,-34,13,-17,-3,-21,6,-12,-6,1,-5,-31,-12,-3,-14,-22,-13,-21,-2,-24,-1,-23,5,0,2,-11,-4,-7,-15,2,-8,-9,-9,4,-4,-17,-22,-5,-17,-17,-17,-17,-33,-14,-32,-14,19,-37,19,-36,19,-36,19,-37,0,-44,1,-43,0,-44,1,-44,24,7,18,18,1,11,12,-2,3,-21,32,-5,41,8,42,7,19,5,2,7,11,-6,29,11,39,-4,40,-5,39,-4,39,-4,14,7,39,-3,38,-3,23,6,23,7,36,-2,36,-1,-4,40,-4,41,-4,40,-4,41,-4,41,-36,12,-36,12,-35,13,-36,12,-36,12,16,37,15,37,16,36,16,37,15,37,16,36,16,37,15,37,27,25,26,26,27,25,26,26,26,25,-15,24,-2,22,-13,25,5,33,9,22,10,22|H:738,55,-3,-40,-11,22,-3,38,15,12|H:549,-34,11,-1,23,-25,23,-25,23,-24,-18,-19,4,-35,-17,-16,-14,6,15,17,7,41,-19,36,-21,20,-5,-7,0,11,-23,7|H:725,-43,5,-27,-5,-11,-12,-4,-7,14,8,19|H:427,-195,-3,27,30,13,20,17,6,20,16,6,12,-38,-4,-22,-11,-34,-12,-34,-20,-24,18,-8,-20,-9,0,5,-10,1,-6,-8,5,16,-11,22,-11,22|H:459,-312,5,-30,-24,-5,-8,27|H:457,-440,19,-17,-14,-10,-23,13,-13,-14,-8,9,-9,-1,-1,7,11,7|H:498,-452,31,-13,-37,-2,-4,5|H:672,-459,28,-11,24,2,4,-10,27,4,-35,-8,21,-16,21,-17,29,-11,28,-11,-35,6,4,-10,-8,2,-6,-17,-39,4,4,12,-26,6,6,4,-10,6,1,7,-17,-3,4,9,-10,4,-8,-7,-10,14,-21,-6,-26,19,31,-7,-6,6,6,16|H:668,-563,32,-7,29,4,-20,-9,-41,4|H:781,-563,17,-3,25,-15,26,-15,-7,-13,-17,1,7,-7,-24,6,-8,5,6,8,-35,-1,-34,-1,-3,8,32,16,5,-6,7,3|-584,-535,32,-6,27,5,27,5,2,-6,-39,-8,-39,-7,-26,2,-27,1,11,-34,10,-35,37,7,37,8,26,-1,26,0,-27,-9,-26,-8,35,-11,-34,-10,-2,-11,8,-6,-18,-7,-5,-10,6,-10,-7,-17,6,-5,37,-6,37,-7,38,-7,37,-7,37,-6,45,-2,44,-2,43,12,44,12,43,12,43,12,39,1,40,0,39,0,39,0,39,1,12,10,-3,12,18,-18,44,-1,44,0,25,-8,24,5,23,4,-1,44,0,44,-1,43,0,44,-19,37,-19,36,-19,36,-19,37,-7,-2,-26,27,-26,28,-13,37,-35,-3,-34,-3,-32,11,-33,12,-32,12,-41,0,-41,0,-40,-1,-41,0,-41,0,-40,-1,-41,0,-41,0,-23,12,-24,12,-25,-17,-26,-18,-10,-20,-10,-21,-22,-15,2,-13,-15,-7,-25,-29,-17,-35,-19,-18,-19,-19,0,-34,29,-10,29,-9,5,-11,-17,-19|H:-355,-317,-19,15,30,7,20,-18|H:-421,-621,-25,-1,-25,0,-2,11,-7,3,4,7,33,-4,32,-5|H:-359,-558,-38,10,-38,9,-39,9,27,0,27,1,24,-7,27,4,31,-17,-4,-8|H:-420,-512,-4,-6,-40,9,2,6,28,3,29,4|-515,62,17,-15,23,-7,15,-28,17,-15,18,-15,29,-3,25,-15,25,-16,7,-33,-23,-27,-24,-27,9,-25,-7,-6,13,-8,-7,-16,4,-9,16,0,3,-5,-24,-2,-13,7,-10,-26,24,-12,23,-12,41,0,41,0,40,1,41,0,41,0,40,1,41,0,41,0,32,-12,33,-12,32,-11,34,3,35,3,-7,26,-6,27,-25,32,12,12,1,25,11,24,-2,45,-15,26,1,15,-23,21,-4,14,6,38,-24,2,-17,11,-10,21,-16,0,-22,-10,-23,-10,-16,9,-32,-9,-22,2,-27,23,-26,23,-19,2,-11,9,1,29,-42,-8,-43,-8,-42,-8,-42,-9,-42,-8,-42,-8,-42,-8|H:55,-256,-3,19,8,3,8,-14,-2,-16,-17,-4|-334,573,-10,-5,-1,11,8,-1,20,21,21,21,-7,3,8,8,-4,6,5,12,-28,1,-32,-11,-33,-10,-1,-8,-18,-7,0,-10,-22,-11,-22,-11,8,10,-24,6,-23,6,-20,14,-21,15,-43,-1,-30,-20,15,-33,25,-23,38,-6,12,-21,23,-18,2,-22,19,-5,26,6,11,-20,-41,-13,-20,-30,-22,0,-34,21,-33,-9,-33,-9,-33,-9,-20,-17,-23,-4,-23,-4,-18,-12,-20,-39,-20,-38,7,-6,-1,-33,-12,-17,13,6,16,-18,6,1,-16,-26,43,-13,43,-13,24,-1,25,-1,18,-22,1,-20,14,-6,10,-16,-6,-28,23,-15,14,1,7,12,17,-11,11,-19,42,8,42,8,42,8,42,8,42,9,42,8,43,8,42,8,-3,20,8,13,2,26,-15,18,10,36,17,16,17,17,-19,7,17,4,27,24,-5,-7,5,-3,11,9,-8,7,18,21,21,12,-10,18,-11,2,-1,17,-10,8,10,3,2,12,-4,28,9,9,30,-3,31,-3,-8,18,-22,15,-33,7,-33,7,-10,11,17,6,-10,9,-10,-6,-12,5,-3,17,13,14,23,3,18,16,-7,6,8,6,-10,10,-1,-10,-19,-2,-36,-16,-37,-17,1,15,-8,5,-31,0,30,14,13,17,44,12,8,15,-10,12,-29,-5,-28,-6,-26,-12,-27,0,-10,-13,-12,0,-25,-12,-24,-12,-2,-11,-11,-3,8,0,-8,-20,-5,4,-6,-5,1,15,-8,2,17,5,-9,-1,4,14|H:-317,400,32,5,1,-9,10,7,17,-15,-3,-4,18,-11,-7,-5,-21,13,-15,-2,-28,-12,-28,-12,-9,2,10,18,16,9,3,10,-6,2|-1798,603,-1,-30,-1,-29,8,-11,-4,-14,31,5,32,5,31,5,-8,2,7,13,18,-2,-10,12,-24,6,-23,5,-4,13,-34,1|-1751,757,29,3,29,2,-35,2,28,9,2,10,28,5,28,4,24,-1,24,-1,-8,-13,34,4,34,4,-7,-17,-37,-23,-29,-7,36,-7,36,-8,36,-8,36,-1,35,-2,35,-2,41,10,40,11,6,8,-2,19,40,17,40,17,39,7,40,7,39,6,39,7,40,7,37,3,37,3,-44,2,-45,3,-44,2,-45,2,-45,2,17,4,-40,0,-39,0,-40,0,-40,0,-39,0,-40,0,4,11,42,0,42,0,42,0,42,0,42,0,42,0,42,0,-40,1,-40,2,-39,1,-40,2,24,3,41,-1,41,-1,41,-1,41,-1,41,-1,42,-1,41,-1,41,-1,41,-1,-7,-11,38,4,38,3,39,4,38,3,38,4,38,3,-40,3,-41,3,-40,3,-40,2,-40,3,-41,3,-43,0,-44,0,-43,0,-44,0,-43,0,-43,0,-44,1,-43,0,-44,0,-43,0,-44,0,-43,0,-43,0,-44,0,-43,0,-44,1,-43,0,-44,0,-43,0,-44,0,-43,0,0,-38,0,-38,24,-10,23,-10,31,1,-6,-19,-30,-2,11,-7|H:-1727,841,-34,1,-33,1,29,2,28,3,-26,1,-27,2,37,0,36,1,36,0,37,1,36,0,-40,-4,-40,-4|-875,53,32,31,-21,19,-21,19,-33,16,-33,16,-34,5,-30,13,-31,13,-15,15,-10,27,-25,22,4,-21,-15,0,-20,14,-21,27,-22,26,-2,8,10,-8,-6,9,-19,6,-15,14,-11,22,-12,22,-16,18,-15,18,7,0,-4,43,-11,35,-33,24,-34,23,-22,24,-21,24,-36,9,-35,8,-26,-4,-7,-10,-33,-12,-32,-12,-33,-12,-40,-5,-40,-5,-31,-8,-31,-8,-41,-3,-41,-2,0,-34,0,-35,41,-16,40,-16,41,-16,41,-17,41,-16,26,-34,27,-33,26,-34,27,-34,26,-34,27,-33,27,-34,40,-13,40,-14,40,-13,40,-14,40,-13,40,-14,40,-13,40,-14,40,-13,40,-13,40,-14,40,-13,40,-14,40,-13,40,-14,-6,31,3,31,10,27,23,27,5,18,-7,14,-31,-5,-4,-14,-8,23,-26,-18,-12,-22,-14,-2,4,-4,-8,-6,-20,-2,7,11,8,0,-2,8,15,5|H:-882,-2,14,-11,-34,-5,-16,16,13,2,-7,12,5,10,10,1,-7,-13,20,-2,-16,0|H:-833,-3,20,6,-5,-21,-17,-4,0,5,-13,1,-1,7|-1362,-377,-41,12,-42,12,-42,12,-42,12,-41,12,-42,12,-42,12,-42,12,-34,-27,-35,-26,-35,-26,0,-33,0,-32,31,0,32,0,31,0,-30,-13,-30,-13,-34,1,0,-21,13,-3,-3,-15,-10,-5,0,-43,0,-43,0,-42,0,-43,0,-43,15,4,31,-12,8,-9,-20,-7,11,-17,39,-3,39,-3,39,-3,39,-3,39,-3,36,6,37,5,36,6,37,6,36,6,32,2,31,2,32,3,23,8,19,-4,42,6,42,6,35,1,34,0,35,0,34,1,38,4,39,4,40,-3,42,6,43,5,42,6,34,14,34,14,34,14,33,14,34,14,-10,35,-11,34,-32,-7,1,-5,-16,-9,-24,7,-25,7,-33,21,-13,36,8,33,7,32,7,33,-43,1,-44,2,-44,2,-44,2,-44,1,-44,2,-44,2,-44,1,-44,2,-44,2,-44,1,-44,2,-44,2|1795,-447,-23,-3,-18,-15,23,-3,23,-3|1705,531,-28,12,-29,13,24,-3,29,-17,35,-7,36,-6,18,2,8,5,-2,7,-18,11,-18,0,16,5,24,-9,0,29,0,30,-27,12,-22,-7,-21,-7,-17,2,-4,-5,8,-26,-13,-14,-8,18,2,21,-23,-3,-24,-4,-16,-20,5,-7,-17,-10,0,-13,-18,-5,4,-9,-19,-1,-2,-14,-23,-20,-23,-19,-5,9,-10,-14,-11,0,23,30,-32,-8,-33,-9,-33,-9,15,-28,26,11,25,11,16,-6,-36,-17,-35,-17,-16,-15,-9,-27,-9,-28,-19,-8,11,-17,-7,-12,6,-15,-7,-3,-19,9,7,3,-7,29,-41,-15,-16,-8,-21,-27,1,-8,-23,-22,-22,-22,-40,5,-10,-40,-15,16,-14,-5,0,-10,-14,-9,-27,-8,-26,-8,22,-4,-6,-7,4,-4,-13,-23,-20,-4,7,-26,-9,-21,33,11,-2,-14,13,28,8,-1,-2,-8,10,2,0,8,12,4,5,-6,10,12,17,3,-9,36,11,23,12,24,9,-23,-8,-37,24,-5,13,-34,12,-34,0,-27,-8,10,-3,-6,4,-18,-8,-31,-24,-7,20,-15,19,-3,5,5,-4,18,8,19,10,5,3,-18,19,-5,4,6,-1,-12,7,-3,26,-5,4,9,23,-10,23,-11,28,-7,28,-7,5,-8,13,6,-35,9,-1,14,13,4,12,-8,9,10,23,-6,23,-5,24,23,23,23,37,-23,37,-23,42,-5,41,-4,42,-4,41,-5,0,42,0,42,0,43,0,42,0,42,0,42,0,42,0,42,0,42,0,42,0,42,0,43,0,42,-44,2,-26,8|H:1495,66,4,-9,-13,19,-31,-3,20,8,-14,0,30,7,0,-11,6,2|H:1270,30,-9,-32,-7,9,13,29,-1,14,7,-2|1585,14,-25,15,-23,-23,-24,-23,12,-11,7,3,0,-28,-6,9,-17,-19,-27,0,-6,-8,13,-10,21,1,23,-10,17,12,-11,-19,-26,2,34,-22,-24,2,-24,2,-38,17,10,-11,-4,-6,-20,-2,-6,-14,25,-29,-3,23,30,-11,30,-10,12,-18,-13,-9,11,-5,6,-20,7,2,2,-30,-12,-7,3,-26,3,-26,-14,-37,-23,-31,0,-13,-8,-11,-10,1,5,-6,-1,-31,-11,-18,-22,0,-19,25,-19,24,-36,19,-37,18,-27,0,-34,18,7,-44,8,-44,8,-44,7,-44,8,-44,8,-44,7,-44,35,-4,36,-5,35,-4,34,0,34,0,38,-10,37,-10,38,-10,37,-10,37,-10,38,-10,26,1,3,8,22,-9,-14,-5,25,1,-10,16,10,-2,0,43,0,43,0,42,0,43,0,43,-37,-7,-24,-33,-27,-10,-27,-10,-40,7,10,37,9,37,-12,-2,0,6,28,29,-6,8,4,11,-11,9,-1,34,-16,-13,-14,14,3,14,-33,28,-3,-5,-3,15,-11,9,19,31,-9,28,-7,2,13,19,-10,0,-7,20,-23,-14,-9,22,5,3,-1,-9,12,1,-8,3,4,6,11,2,-3,-6,8,5,-3,8,8,17,9,-32,-3,-19,10,-6,-4,38,10,-1,22,-20,4,-6,-14,-2,9,-21,9,-21,-1,-31,-1,-31,30,-30,41,-9,0,12,-35,9,-8,13,-6,16,5,8,9,-6,2,5,-3,36,-4,37,-18,20,-19,21,-5,20,27,-24,27,-25,-29,34,34,-21,12,-28,-14,0,6,-15,-2,-5,-4,8,-6,-3,0,-19,11,-21,-7,-2,-2,-15,11,-30,6,6,-5,11,32,-7,32,-8,13,-26,28,-4,-13,-20,-12,-20,-31,-13,29,0,29,0,0,42,0,42,-11,-16,11,20,0,30,-7,-9,7,29,0,38,0,37,0,38,-23,-23,-9,19,3,13,29,9,0,40,0,41,0,40,-41,5,-42,4,-41,4,-42,5,-25,15|H:1567,-4,16,-5,3,-17,12,-8,1,-9,20,-2,3,-8,-11,-3,1,-10,16,-11,-2,-8,-21,16,-21,15,-20,-3,-12,11,2,29|H:1615,-88,10,-23,-30,12,-30,13,-28,32,7,2,-7,16,18,-22,27,-10,27,-10|H:1682,-148,4,-15,15,-20,5,-27,-16,6,-10,32,-13,11,-3,39,-12,13,6,14,13,-7,2,-27,14,-9,-6,-2|H:1463,-456,4,-7,20,-3,19,-18,2,-11,-37,15|H:1728,-290,5,10,2,-38,-8,-6,7,-9,-15,17|1405,800,-20,9,24,12,6,18,32,4,33,3,-40,10,-40,9,15,8,-42,2,-42,2,-15,10,37,-1,36,0,36,-1,37,-1,36,0,5,-10,33,-5,33,-5,33,-4,-26,-2,-26,-1,6,-10,-26,-11,-27,1,-27,0,-28,-11,11,-17,41,-3,42,-4,42,-3,42,-3,42,-3,41,-3,42,-3,13,4,-2,17,38,3,0,45,0,44,-3077,-8,43,0,43,-1,43,0,43,0,43,-1,43,0,43,0,43,-1,43,0,43,0,43,0,43,-1,43,0,43,0,43,-1,43,0,41,-7,41,-6,41,-7,-37,-15,-33,-3,-34,-3,41,0,40,0,41,0,40,1,41,0,19,8,38,0,38,0,38,-1,38,0,38,0,39,0,-40,-5,-39,-5,-40,-5,39,-3,39,-3,39,-10,40,-9,40,-9,6,-19,-12,-11,13,-6,-37,-7,-37,-8,-21,-11,-21,-10,0,-7,27,-11,36,1,36,2,36,2,-38,-6,17,-4,-34,-5,-10,-18,11,-4,-6,-13,9,-21,-27,0,40,-19,45,8,44,7,-22,31,16,8,42,-1,8,-5,40,10,40,10,-4,11,-24,8,-23,9,3,9,28,9,-23,12,-1,9,-33,11,2,8,-42,9,-29,14,-30,13,37,-3,36,4,35,3,36,3,36,4,-27,-10,-28,-10,44,0,44,3,44,3,45,2,44,3,44,3,40,1,40,0,41,1,40,0,40,1,40,0,41,1,40,1,40,0,44,-2,43,-1,44,-2,44,-2,43,-1,44,-7,44,-7,43,-7,44,-7,43,-6,44,-7,36,0,36,1,39,6,39,6|-1796,-187,-2,-45,-2,-44,6,8,-1,40"];
-const GLOBE_TINY: number[][] = "6,33.791,35.011,15,-5,0.272;37,-63.049,18.081,-22,-20,0.157;38,-63.07,18.041,-28,-8,0.106;57,6.078,49.734,-14,-10,0.893;94,9.559,47.111,14,12,0.231;111,12.441,43.934,16,-8,0.119;119,114.552,4.448,15,-5,1.515;120,7.398,43.74,12,14,0.069;128,1.539,42.548,0,16,0.344;151,-5.347,36.129,-14,10,0.034;164,114.098,22.449,16,6,0.557;165,12.453,41.903,-16,12,0.002;167,77.13,35.341,15,-5,0.992;168,32.979,34.601,15,-5,0.259;178,-68.921,12.145,-14,18,0.549;179,-69.973,12.517,-20,10,0.281;180,-77.147,26.402,15,-5,1.137;181,-71.753,21.817,16,-10,0.233;184,-56.332,47.04,15,-5,0.377;186,-128.318,-24.365,15,-5,0.105;187,-149.462,-17.628,15,-5,0.601;189,55.48,-4.677,15,-5,0.298;190,-157.385,1.82,15,-5,0.521;191,171.194,7.083,15,-5,0.37;192,-60.918,10.999,18,20,1.285;193,-61.68,12.113,20,14,0.3;194,-61.336,13.088,-22,12,0.291;195,-59.569,13.164,22,2,0.367;196,-60.98,13.892,24,6,0.44;197,-61.345,15.459,24,2,0.49;198,-62.188,16.737,26,-4,0.168;199,-61.791,17.352,24,-14,0.281;200,-62.758,17.337,-24,14,0.3;201,-64.779,17.747,-22,12,0.338;202,-62.833,17.902,-26,6,0.086;204,-63.026,18.243,-8,-26,0.214;205,-64.637,18.427,-18,-16,0.2;207,-81.241,19.32,-16,6,0.338;208,-64.764,32.297,15,-5,0.246;209,73.505,-53.103,15,-5,0.416;210,-5.713,-15.95,15,-5,0.176;211,57.566,-20.3,15,-5,0.709;212,43.318,-11.728,15,-5,0.636;213,7.021,0.971,15,-5,0.489;214,-23.639,15.075,15,-5,0.543;215,14.433,35.893,0,16,0.277;216,-2.09,49.221,-14,16,0.18;217,-2.562,49.464,-18,6,0.143;218,-4.53,54.221,-14,-8,0.458;219,19.87,60.156,15,-5,0.476;220,-7.058,62.186,16,-8,0.452;221,105.673,-10.491,15,-5,0.188;222,71.348,-6.191,15,-5,0.207;223,103.817,1.367,-16,10,0.407;224,167.955,-29.033,15,-5,0.111;225,-159.786,-21.216,15,-5,0.123;226,-175.163,-21.21,15,-5,0.358;227,-178.137,-14.286,15,-5,0.158;228,-172.438,-13.639,15,-5,0.682;229,159.17,-8.03,15,-5,1.403;230,179.21,-8.514,15,-5,0.086;231,73.508,4.174,-16,0,0.146;232,166.933,-0.52,15,-5,0.08;233,158.234,6.888,15,-5,0.285;236,166.909,-15.372,15,-5,1.247;237,-169.863,-19.046,15,-5,0.239;238,-170.747,-14.327,15,-5,0.283;239,134.58,7.518,15,-5,0.418;240,144.704,13.354,15,-5,0.522;241,145.734,15.188,15,-5,0.223;242,50.555,26.056,16,-8,0.486;243,-109.22,10.297,15,-5,0.038;244,113.556,22.13,-16,10,0.079;245,123.586,-12.433,15,-5,0.025".split(';').map((s) => s.split(',').map(Number));
+const GLOBE_TINY: number[][] = "6,33.791,35.011,15,-5,0.272;37,-63.049,18.081,-22,-20,0.157;38,-63.07,18.041,-28,-8,0.106;57,6.078,49.734,-14,-10,0.893;94,9.559,47.111,14,12,0.231;111,12.441,43.934,16,-8,0.119;119,114.552,4.448,15,-5,1.515;120,7.398,43.74,12,14,0.069;128,1.539,42.548,0,16,0.344;151,-5.347,36.129,-14,10,0.034;164,114.098,22.449,16,6,0.557;165,12.453,41.903,-16,12,0.002;167,77.13,35.341,15,-5,0.992;168,32.979,34.601,15,-5,0.259;178,-68.921,12.145,-14,18,0.549;179,-69.973,12.517,-20,10,0.281;180,-77.147,26.402,15,-5,1.137;181,-71.753,21.817,16,-10,0.233;184,-56.332,47.04,15,-5,0.377;186,-128.318,-24.365,15,-5,0.105;187,-149.462,-17.628,15,-5,0.601;189,55.48,-4.677,15,-5,0.298;190,-157.385,1.82,15,-5,0.521;191,171.194,7.083,15,-5,0.37;192,-60.918,10.999,18,20,1.285;193,-61.68,12.113,22,14,0.3;194,-61.336,13.088,-24,14,0.291;195,-59.569,13.164,24,-2,0.367;196,-60.98,13.892,-24,-8,0.44;197,-61.345,15.459,24,-2,0.49;198,-62.188,16.737,26,-6,0.168;199,-61.791,17.352,24,-16,0.281;200,-62.758,17.337,-24,14,0.3;201,-64.779,17.747,-22,12,0.338;202,-62.833,17.902,-26,6,0.086;204,-63.026,18.243,-8,-26,0.214;205,-64.637,18.427,-18,-16,0.2;207,-81.241,19.32,-16,6,0.338;208,-64.764,32.297,15,-5,0.246;209,73.505,-53.103,15,-5,0.416;210,-5.713,-15.95,15,-5,0.176;211,57.566,-20.3,15,-5,0.709;212,43.318,-11.728,15,-5,0.636;213,7.021,0.971,15,-5,0.489;214,-23.639,15.075,15,-5,0.543;215,14.433,35.893,0,16,0.277;216,-2.09,49.221,-14,16,0.18;217,-2.562,49.464,-18,6,0.143;218,-4.53,54.221,-14,-8,0.458;219,19.87,60.156,15,-5,0.476;220,-7.058,62.186,16,-8,0.452;221,105.673,-10.491,15,-5,0.188;222,71.348,-6.191,15,-5,0.207;223,103.817,1.367,-16,10,0.407;224,167.955,-29.033,15,-5,0.111;225,-159.786,-21.216,15,-5,0.123;226,-175.163,-21.21,15,-5,0.358;227,-178.137,-14.286,15,-5,0.158;228,-172.438,-13.639,15,-5,0.682;229,159.17,-8.03,15,-5,1.403;230,179.21,-8.514,15,-5,0.086;231,73.508,4.174,-16,0,0.146;232,166.933,-0.52,15,-5,0.08;233,158.234,6.888,15,-5,0.285;236,166.909,-15.372,15,-5,1.247;237,-169.863,-19.046,15,-5,0.239;238,-170.747,-14.327,15,-5,0.283;239,134.58,7.518,15,-5,0.418;240,144.704,13.354,15,-5,0.522;241,145.734,15.188,15,-5,0.223;242,50.555,26.056,16,-8,0.486;243,-109.22,10.297,15,-5,0.038;244,113.556,22.13,-16,10,0.079;245,123.586,-12.433,15,-5,0.025".split(';').map((s) => s.split(',').map(Number));
 const GLOBE_DATA = `
 101.89,-0.95,6.64,152.821;5878,208,-7,2,-3,3,-4,2,-3,3,-3,-1,-9,-1,-3,1,-6,0,-4,1,-2,-1,-5,0,-2,3,-3,-3,1,-1,-5,-1,-2,3,-2,1,-5,-1,-5,1,0,-2,-5,-3,-2,2,-5,2,-2,1,-1,-5,-3,-3,-1,1,-5,-4,-1,-6,-2,-5,-2,-2,2,-2,-1,-8,-1,-5,3,-8,-2,-1,-2,-3,-2,-8,2,-2,-2,-2,-1,-4,-7,-3,-4,3,-2,-4,-3,-2,-4,-5,2,-3,-2,-2,0,-6,5,0,2,-4,0,-1,-4,-1,-3,-3,-4,-3,-2,0,-1,-3,-7,-3,-1,-5,1,-5,3,-1,0,-6,-7,-2,-1,-2,0,-3,-1,-6,-5,-5,0,-4,-1,-1,-2,0,-5,3,-2,0,-9,-4,-2,2,-4,0,-8,-1,-2,-1,-3,-4,-8,-5,-2,0,-3,3,-2,1,-5,-1,-4,3,-8,1,-4,3,-6,-1,3,4,0,2,-2,1,-6,1,-3,-2,-2,1,-14,0,-4,-2,-5,-1,-6,-3,-1,-2,1,-2,-1,-3,-3,-7,-2,-1,-4,0,-3,-1,-5,-6,-3,0,-5,2,-6,-2,-2,-2,-1,3,-6,0,-8,3,-11,-3,-6,-1,-3,-3,-1,-2,-4,0,-3,-1,-1,1,-3,-2,-3,0,-4,2,-3,4,-5,1,0,2,-4,7,-4,1,-6,4,-2,5,-2,1,-3,0,-2,3,-6,6,-2,3,0,7,-3,0,-2,2,-1,4,5,6,1,3,-2,-3,-2,-1,-11,-3,0,-4,-3,-4,3,1,-4,-7,-8,-5,-2,-3,0,-6,-1,-3,-3,-5,4,0,4,2,2,4,3,3,1,0,-5,-7,-6,-3,-5,-1,-1,-2,3,-7,0,-2,-2,-4,-4,-2,1,-4,0,-2,2,-4,1,-3,-1,-2,1,-5,-1,-5,2,-2,4,-1,3,-2,3,-6,7,-5,-7,1,0,-3,1,-3,0,-5,2,-3,-5,2,-3,-1,-1,-1,5,-6,-2,0,1,-7,3,-3,2,0,2,-2,4,1,4,-2,-3,0,0,-2,3,0,2,-4,-4,2,-3,0,-3,2,-1,-2,2,-8,5,-2,1,-1,1,3,3,0,5,-2,1,-3,4,-1,2,2,1,3,1,0,-1,-4,5,-6,4,-1,1,-1,-1,-5,2,-2,3,-1,2,-3,0,-5,-1,-10,-2,-5,-4,-1,-1,-3,3,-3,6,-2,2,-5,0,-2,-1,-7,0,-3,2,-1,1,-8,3,-5,3,1,-1,-2,-3,0,-2,-3,2,-1,2,-7,0,-3,-2,-3,3,-5,2,0,5,4,5,2,4,0,2,-1,1,-6,0,-2,1,-1,2,1,5,6,4,1,3,2,1,-1,-8,-3,-2,-3,7,-3,4,0,4,1,12,6,3,1,4,0,4,-2,1,-3,2,1,6,3,-1,2,1,2,0,4,3,2,-1,-4,1,-4,3,-6,1,-2,-1,-7,1,-8,0,-4,-2,-4,1,-1,4,-2,4,3,7,7,4,3,5,0,5,-1,6,-5,5,1,20,13,-4,2,0,2,4,2,1,2,0,4,3,-6,4,-2,3,-5,3,-2,3,-3,-3,6,3,-5,4,1,1,3,7,0,1,0,1,-6,-1,-4,1,-4,4,-1,8,2,8,4,4,7,-1,-5,1,-2,3,-1,3,1,4,6,2,1,-3,-6,-2,-3,1,-1,7,-3,3,0,1,5,3,2,-2,-7,1,-4,3,-4,1,-2,-1,-9,2,-8,-2,-6,1,-2,5,0,8,5,9,5,13,5,13,5,9,4,4,3,6,2,1,1,1,6,6,11,3,1,-1,2,5,2,-3,4,-2,3,-2,0,0,3,2,6,1,-4,2,-2,1,-3,2,1,3,3,1,5,0,8,1,5,-4,-2,1,3,0,1,4,1,3,0,1,-3,3,2,3,15,0,2,-3,-1,0,2,-6,-2,-2,3,-5,-1,4,3,3,1,2,3,0,3,0,3,-2,3,1,2,-3,2,-4,-2,-4,1,5,4,10,3,2,2,-1,6,3,3,8,3,0,3,2,3,-3,1,1,2,-2,3,0,2,2,3,-1,-5,2,-2,2,-5,7,1,3,2,1,3,1,1,5,7,5,4,1,5,3,-3,0,-2,2,3,3,-2,1,3,1,1,3,-1,4,2,0,2,-7,2,3,0,2,4,-2,0,2,1,1,4,-2,1,4,3,-2,1,-8,-5,2,7,-2,6,2,8,3,3,-3,7,2,2,-2,1,2,4,0,2,3,6,2,1,0,4,3,3,2,5,0,3,5,5,5,1,4,-3,2,1,0,3,-3,3,0,3,-4,5,1,2,3,-2,2,-5,2,-3,6,-2,7,-1,3,-3,2,2,7,-2,6,2,6,-2,3,3,4,2,3,3,0,4,-3,2,-4,-1,-2,3,-3,2,1,1,-3,4,-2,1,-3,4,-5,1,-4,3,-2,1,1,1,-3,3,-4,1,-5,4,-3,1,-4,4,0,2,-6,2,-3,3,1,6,-7,2,6,0,2,0,-4,3,5,0,1,3,2,2,3,0,3,3,0,2,-2,3,-1,0,-3,5,-8,7,-1,3,-1,5,-1,1,-6,2,-1,1,6,3,-10,1,4,1,3,2,-1,1,-5,-1,4,4,-1,1,-7,1,-1,4,-5,0,-4,2,-1,2,4,-1,1,3,4,4,0,3,-3,0,-3,0,-1,2,-4,1,-1,3,0,3,-7,-1,2,2,6,0,4,0,7,0,3,-2,1,1,-3,9,2,-1,2,-6,6,-2,4,1,4,3,0,2,-4,1,2,2,-5,4,-3,1,3,1,-3,2,-5,4,-3,0,0,2,-3,1,0,1,-1,2,6,-2|5047,91,-2,2,-1,4,-1,3,-10,7,-2,-1,-3,2,-6,6,-3,4,-4,10,-1,2,-2,3,-2,2,-3,0,-1,-2,0,-6,-1,2,-1,5,-1,2,-4,-1,2,-1,0,-4,-1,3,-2,2,2,5,-1,7,-6,5,-4,4,-1,3,-9,2,-3,3,-2,3,-3,3,-3,0,-9,7,-4,2,-7,5,-3,0,-5,2,-4,4,-2,6,-6,2,0,2,-3,0,-1,2,-6,2,-3,0,-2,5,-4,-4,0,3,4,3,1,7,0,3,-4,4,-6,2,-1,1,-3,-1,0,5,-1,3,-1,4,-3,5,-4,3,-8,7,-7,8,-1,1,-12,-5,-4,0,-2,2,-8,4,-4,-1,-4,1,-8,-3,-7,0,-3,1,-2,-1,-3,0,-3,2,-9,1,-3,2,-6,5,-3,5,-6,3,-7,2,-5,-1,-4,2,-1,0,-7,-3,-3,0,-1,-2,2,-4,1,-3,-3,-5,2,-1,0,-2,3,-2,0,-4,2,-4,4,-11,2,-2,3,-4,3,-1,-1,-2,3,-1,2,-2,3,-2,2,-3,7,-7,6,-6,2,-1,3,-3,2,0,6,-6,8,-10,2,-2,4,-2,10,0,6,-3,2,-4,5,-4,8,-14,5,-1,1,-6,2,-3,4,-6,9,-3,2,-10,1,-7,0,-5,4,-7,7,-1,4,1,1,-2,9,-4,5,-4,0,-2,3,0,2,-2,4,0,5,-3,6,-9,3,-2,0,4,5,-6,0,-3,-3,-4,1,-6,3,-3,0,-2,4,-10,3,-10,0,-4,3,-3,0,-8,2,0,1,-5,1,-1,1,-4,-1,-4,1,0,0,-4,5,-2,4,1,2,-1,2,-3,5,0,6,-3,6,-6,1,-3,0,-4,2,-3,1,-4,5,-4,1,-1,3,-3,5,-5,3,-5,7,-8,2,-4,2,-7,2,0,-2,-6,2,-2,-1,-3,3,0,5,-4,1,-3,0,-2,3,-3,0,-5,4,-5,3,-6,4,-4,1,-7,0,-2,-2,-3,4,-10,9,-12,4,-3,4,-2,3,-3,4,-7,1,-2,7,-12,4,-5,21,-15,8,-4,2,-8,2,-2,-1,-5,2,-3,10,-8,9,-6,9,-7,2,-4,6,-2,7,-4,6,-6,1,-2,4,-2,1,-2,2,0,5,-2,4,-2,1,-2,2,1,2,-1,-1,-2,4,-1,5,-3,1,-2,-1,-4,3,0,2,-2,0,-3,6,-6,4,-4,3,-1,3,-3,-1,-2,4,-3,4,-4,4,-3,1,-4,8,0,-2,6,-7,12,0,2,4,1,4,-1,5,-4,2,-1,3,-3,9,-3,3,-2,4,1,-3,2,3,1,-2,6,3,0,1,3,0,3,3,0,3,-5,7,-6,1,1,2,-3,1,-4,6,-2,0,-3,3,4,2,8,0,6,1,4,0,4,1,6,0,11,2,5,-1,5,0,7,1,1,-1,4,1,3,0,4,-2,3,-2,5,0,3,3,12,3,5,1,3,-1,2,-4,3,-2,3,3,11,2,5,4,3,3,2,1,2,-1,2,0,7,-2,4,-2,0,-5,0,-4,3,0,2,0,7,-1,1,-5,2,-3,2,-1,5,2,4,-1,2,-3,0,-13,2,-2,1,-3,0,-4,-2,-4,1,-2,1,-3,0,-1,-2,-2,5,-6,-8,0,-3,-1,-5,-8,-4,-2,-4,0,2,1,3,4,3,3,1,1,9,-1,1,-5,-1,4,3,3,0,4,5,3,4,0,4,-3,4,-2,0,-4,-2,-2,0,0,3,-4,-2,3,5,-4,3,-1,0,-2,-4,-1,3,3,5,-1,5,-2,3,-1,4,-1,11,-1,2,-1,4,1,4,-2,4,-3,0,-5,-2,-5,2,-3,1,-5,2,-3,-1,-3,-2,-1,-2,-2,4,-6,3,-4,3,-1,0,-3,4,-3,-1,1,3,-3,1,-3,2,2,2,2,4,-2,3,0,4,2,-4,8,2,1,3,-6,2,-4,0,-3,1,5,1,3,4,-1,2,-7,-2,-3,0,1,1,6,1,2,2,2,3,4,1,1,4,1,-1,3,1,6,0,0,3,-2,10,-2,4,-4,1,-2,-1,-1,3,-5,5,-6,3,-7,-3,-3,-4,-4,-1,-4,-3,-5,-3,-7,-2,-3,1,-6,-4,3,4,4,1,18,9,1,1,-2,5,-5,6,-4,2,-11,2,-5,-1,-5,2,-7,7,-4,3,-2,4,0,6,-3,3,1,4,-2,3,-5,3,-12,10,-3,2,-6,-1,-9,2,-2,4,-3,7,0,4,-1,2,-6,5,-6,4,0,4,-8,0,-3,-1,-1,-2,-1,-4,4,-6,3,-8|7049,-130,-8,0,-3,0,-1,-2,-2,2,2,2,0,3,-7,3,-5,0,-6,2,0,-1,-2,-2,-6,3,-3,4,-3,0,-2,-2,-10,-1,-4,1,-5,3,-8,3,-3,2,-9,4,-9,5,-8,3,-4,0,-3,2,-3,4,-4,3,-7,1,-8,2,-7,4,-7,1,-8,7,-2,0,-4,0,-13,-6,-10,-6,-10,-3,-1,-1,-1,-4,5,-3,0,-3,1,-4,-3,-2,-7,0,-3,-1,-1,-2,-4,0,-5,-3,-4,-1,-7,2,-1,1,-6,-1,-3,-3,0,-4,-3,-5,-1,-5,-3,-3,-6,-3,-3,-1,0,-2,-3,-2,0,-2,-2,-3,1,-3,-1,-2,-4,-2,-5,-3,1,-1,-2,-2,-4,-2,-3,-3,-1,-2,-4,-4,-8,-1,-2,1,-8,0,-3,1,-4,1,-1,2,0,2,-2,-1,-2,1,-1,5,-2,0,0,4,2,3,0,5,-4,-4,-3,0,-1,1,-2,7,0,13,-2,3,-4,2,1,-2,-4,-2,0,-5,1,-5,2,-5,-4,-1,-3,6,-1,4,-2,7,-7,7,-2,3,0,7,-2,2,1,5,1,0,-1,5,-3,13,6,5,2,7,2,4,-4,7,-4,4,-4,9,2,3,5,2,-6,3,-4,4,-8,-1,-2,1,-2,-2,-4,1,-3,1,-2,-1,-8,1,-3,1,-3,4,-6,4,-5,1,-4,3,0,1,-4,-1,-10,5,-1,0,-12,1,-8,-2,-6,-3,-3,-1,-1,-3,-4,-2,-5,-4,-1,-2,-5,-2,-9,-2,-4,-1,1,2,-7,-1,-1,-1,-7,-2,0,-1,3,-4,-2,0,1,-4,-1,-4,-4,-7,-5,-1,-3,-2,-1,-5,-2,-1,0,-2,8,-1,2,-1,2,-2,6,3,1,1,-3,2,5,0,0,-3,2,-2,4,2,4,-1,3,-2,3,0,1,-3,5,3,-1,-4,3,2,1,-1,4,2,0,-1,-3,-2,-1,-3,2,-2,5,1,0,-2,-5,-4,1,-4,2,-2,0,-2,2,-3,5,1,-4,-3,2,-2,7,-3,3,-4,3,-2,6,3,5,2,3,-2,1,-3,3,-1,6,3,6,-2,11,3,7,1,1,-1,3,0,3,-1,4,1,2,-1,2,3,0,-3,2,0,4,3,6,2,1,2,4,0,-2,-4,2,1,-7,-5,2,-2,3,2,1,-1,1,4,0,-5,-2,-2,3,1,-3,-2,1,-1,4,0,-1,-1,-6,-1,2,-3,-2,3,-6,-1,1,-2,3,0,0,-3,0,-5,-4,6,-1,0,-2,-10,-1,8,-3,1,-4,-2,-2,3,-2,1,-1,-3,-1,-6,-1,1,1,6,-2,2,-2,0,0,3,-3,1,-4,0,-7,-3,-5,-5,-5,-8,-5,-4,-3,1,-5,4,-6,1,-1,-2,-1,2,-5,1,-6,0,-4,-1,0,-1,3,0,-8,-2,-3,-1,4,-1,-3,-2,2,-1,-2,-3,4,0,1,-2,1,1,6,0,5,0,2,-2,6,-3,4,-3,1,-4,2,-1,-1,-2,3,-4,3,-1,0,3,5,0,0,-4,1,-5,2,-1,3,-4,-2,-1,-1,-3,-6,1,-1,-3,2,-6,2,-7,-1,0,5,-5,0,-2,3,-2,6,3,7,-1,2,1,10,11,-3,2,0,4,5,5,3,1,2,3,-1,2,-4,3,1,0,0,3,2,-3,3,1,2,3,0,9,0,3,4,3,3,2,3,5,1,-2,-1,-3,3,-3,0,-2,-4,2,-3,-3,-1,-3,-2,1,-2,-3,1,-9,-3,-2,0,-2,3,-6,0,-3,2,1,4,-3,-1,4,2,2,0,-2,4,-4,2,-6,1,-1,2,3,4,-1,1,1,0,3,4,-5,-3,-2,3,-3,4,-2,2,-2,1,1,-2,3,3,1,-1,3,5,-2,2,-3,-1,-1,3,-2,3,1,2,2,3,3,8,-2,3,1,1,-3,-3,1,-8,1,-1,-1,0,-3,1,-2,-2,-2,0,-2,3,0,1,-3,4,-3,5,-1,2,-2,11,-6,2,-1,10,1,15,-3,4,1,6,-1,3,-1,3,-3,2,-1,5,-2,4,-2,5,0,19,-10,3,0,2,-3,5,3,1,-2,4,-1,3,3,0,-4,3,-1,3,-2,1,3,2,1,-1,-4,2,1,5,-5,3,0,4,-2,1,1,2,-2,-1,-1,4,-2,2,0,3,-3,2,1,-1,-3,2,-2,5,2,0,-3,3,-4,2,-1,0,2,3,1,-1,-5,2,-1,-2,-2,0,-2,1,-5,5,0,3,2,6,0,-5,-2,-5,-3,2,-2,9,-2,-5,-1,0,-3,4,-8,2,-4,0,-3,3,-8,12,-11,3,-3,-4,2,0,-3,7,-5,9,-3,3,-3,7,-3,-4,0,-5,4,-2,2,-2,1,-7,-1,-3,-2,-4,1,-4,-1,0,-2,3,-3,6,-6,5,-1,5,-1,4,-3,6,1,3,2,-3,-4,-8,0,-5,2,-11,0,-1,0,4,-2,5,-4,2,-2,4,-7,4,-1,3,-2,-5,-10,0,-5,-4,-2,0,-1,-1,-6,1,-2,-3,-1,-1,-2,4,-8,1,0,2,4,5,4,6,2,1,1,0,6,3,-1,-3,0,1,-2,0,-5,2,-3,4,-1,8,1,6,3,6,0,9,1,4,1,1,2,1,3,0,-5,-2,0,-2,-3,3,-5,11,-8,2,-3,3,-2,1,-1,6,-6,6,-8,12,-12,6,-3,0,110,-3,2,-2,4,0,1,-2,3,1,5,2,1,1,3,2,2,-2,2,2,0,1,5,0,68,0,86|5992,-44,-2,2,-3,10,-4,-3,1,-2,-7,-6,-3,-5,-1,-7,-3,-2,-4,-4,0,-3,0,-4,-1,-1,0,-6,2,-4,-2,-3,0,-3,2,-5,1,-1,0,-6,-1,-2,-3,1,-3,-2,-2,-6,-2,-4,-1,-3,1,-9,-5,-4,-2,-3,-4,-3,-2,-1,-3,2,-1,-1,-2,-6,1,-5,3,1,2,-1,0,-3,-1,-3,0,-4,-3,0,-2,-2,3,-3,2,-7,-1,-2,4,-11,5,3,4,0,3,1,3,0,4,3,2,-1,8,-3,1,-3,-2,-3,-1,-5,1,-2,4,-9,2,-4,0,2,2,0,-2,-6,1,-3,-1,-4,1,-4,-1,-12,-5,-10,1,-6,-3,-7,0,-3,-3,-2,-1,-5,-1,-7,0,-2,4,-6,0,-3,4,1,2,-5,2,2,2,0,0,-3,4,-1,4,0,3,4,3,3,3,0,6,-2,11,5,1,-1,4,-5,2,0,-4,14,-2,3,-4,7,1,1,1,6,0,6,1,2,3,1,2,7,1,3,-2,2,0,5,-2,5,1,3,0,8,-1,3,0,8,1,6,3,5,-1,3,0,4,-1,3,0,7,0,6,-1,3,-5,2,-1,5,-3,5,17,11,2,3,3,0,7,3,11,-2,4,-5,-3,-1,-2,-2,3,0,2,-2,0,-2,0,-4,-2,-4,2,-3,-1,-4,-4,-3,-1,-3,-4,-3,0,-3,1,-5,10,-10,3,-3,4,0,1,-2,-1,-3,3,1,3,-4,4,-2,6,-1,3,-3,0,-4,-2,-4,-2,0,-1,-10,-2,-7,0,-4,4,-4,5,-2,2,-3,2,1,4,0,3,-1,6,-1,5,1,1,2,-3,3,-1,2,0,4,3,5,3,0,4,3,3,0,7,2,3,-1,5,2,3,-2,1,-2,2,1,2,-1,0,3,-1,0,-3,5,1,0,7,-6,3,3,0,6,0,3,-1,5,-2,2,-3,1,3,-4,-8,0,-1,6,-5,1,5,3,0,2,-7,1,-4,6,-4,1,-3,2,-4,3,-1,3,3,2,2,3,-2,4,1,1,2,-1,3,-3,0,3,-4,2,0,1,3,5,4,-1,1,3,-1,3,-3,-1,-5,5,0,2,2,4,-2,2,-4,1,-1,3,-6,3,-2,2,0,4,-5,8,-2,2,-3,7,-6,5,-6,1,-2,5,-5,4,-2,4,-3,-5,-1,4,1,3,-2,1,1,3,6,-2,1,-2,2,-1,2,-2,4,0,4,1,3,3,2,6,3,2,5,1,4,2,5,1,2,-1,6,5,3,1,6,6,5,6,3,3,0,2,4,3,5,9,12,2,2,2,3,-2,-1,-3,5,-4,4,-2,3,3,1,5,2,2,1,5,-3,6,-8,3,-8,1,-3,-2,-10,-1,-2,-1,-2,0,2,-2,5,-1,4,-2,-2,-1,-7,-1,-3,-1,-5,2,-3,0,-4,1,-14,-1,-2,-2,-1,-4,-2,-2,-5,0,-4,-2,-6,1,-4,0,-3,3,0,3,-4,0,0,-1,-4,-1,-3,-4,-3,-4,-3,-2,-3,-4,-3,-3,-2,-6,-1,-3,-3,-2,-5,2,-5,-1,-3,1,0,2,-4,-1,-3,-2,-3,6,-3,3,1,6,-4,6,-3,1,-1,3,-5,-2,-4,3,-8,11,-2,9,1,2,-2,4,-1,8,1,2,0,4,3,4,1,6,1,3,8,10,5,5,6,2,9,1,4,-3,1,0,6,-3,4,1,3,-1,4,0,2,2,6,1,2,-1,9,1,1,3,6,-1,3,0,2,-1,3,-4,9,1,3,2,6,-1,8,2,12,0,5,-1,-1,2,3,-2,7,1,7,-1,5,2,4,-6,4,-4,8,-1,3,1,6,-1,3,-2,1,1,4,2,16,2,2,1,3,-1,8,2,6,3,1,-1,3,3,-1,2,2,2,2,1,-1,2,4,4,1,4,9,7,3,2,1,2,3,4,3,4,3,8,2,4,5,3,0,2,-4,3,1,4,-2,1,-5,0,0,3,-3,-1,0,-2,-2,-1,-5,-4,-1,-2,2,-3,-8,-4,-4,1,-4,-3,0,-2,1,-2,3,-1,-1,-3,-3,1,-1,-1,-7,-1,-2,-2,-1,-3,-1,-3,-5,-2,-2,-2,-8,-2,-3,-2,-1,-1,-4,0,-7,1,-4,1,-3,-1,-9,3,-5,0,-1,2,-4,1,1,-3,-5,0,-7,2,-2,-5,-4,-2,-5,4,-3,1,-3,2,-5,1,-3,2,-4,-1,-3,1,-4,-1,-8,3,-3,-2,-3,1,-2,3,-14,-2,-5,1,-3,2,-2,6,1,0,0,3,-4,-2,-3,0,-3,-2,-4,3,-1,1,-4,2,-6,0,-3,-1,0,2,-4,-3,0,-4,-1,-4,0,-4,-3,-4,-2,1,-4,-5,0,-3,-3,-3,-2,1,-3,0,-6,3,0,6,-3,1,-1,-2,-1,-6,-3,-3,-6,-2,-2,-4,1,-6,0,-1,-6,-2,-3,-7,0,-3,-4,-2,1,-2,4,-6,-1,-6,-2,-2,-2,0,-5,6,-2,-1,0,-4,2,-2,3,-1,3,1,0,-4,-1,-3,-1,-11,2,-7,3,-6,0,-3|5495,-392,7,-2,12,-7,2,0,3,-3,5,-2,11,-3,1,-1,6,0,8,-3,3,0,2,3,4,-4,5,2,8,-2,0,-2,4,0,6,0,2,-2,2,3,2,-1,2,3,4,-1,2,-1,2,1,3,-1,9,-1,3,-1,4,0,5,-3,4,0,8,-2,1,1,7,2,3,-1,4,4,5,1,6,1,4,-1,3,-1,4,-4,2,1,3,-2,3,0,3,-2,4,-3,5,1,1,-2,4,-2,3,1,0,-3,3,1,3,-2,4,1,1,-1,3,1,2,0,4,-2,-1,-4,4,0,6,-2,2,0,1,3,-2,3,-6,2,-2,3,0,5,-2,-3,-1,6,2,12,2,7,0,4,1,5,-1,2,-3,2,-3,0,-3,3,-3,-1,-3,1,-3,3,-3,1,-4,-3,-4,0,-3,-2,-5,1,-2,-1,-7,1,-5,-2,-6,-2,-3,2,-5,1,-5,3,-3,1,-7,2,-4,3,0,5,2,2,1,5,-1,4,-3,1,-2,-3,-5,3,3,0,1,1,-3,5,2,1,-3,1,-1,3,1,3,-1,2,-1,-1,-3,-1,-2,2,-5,0,-8,-1,-5,-1,-2,1,-4,6,-5,-1,-7,1,-2,1,-4,5,-6,2,-4,-4,-4,-1,-9,1,-2,3,-3,9,-2,2,-3,0,-2,1,-4,-1,-5,-2,-3,-2,-2,-9,-3,-8,-5,-5,-6,-2,-3,2,-5,2,-2,2,-1,-2,-8,-1,-4,0,-9,3,-9,1,-2,2,-3,-3,-4,-1,-11,1,-4,3,-3,1,-1,-3,-3,0,-4,3,-5,-2,-4,3,-3,0,-1,5,-2,9,-4,2,-4,5,-1,5,-6,0,-2,1,0,-3,-3,-2,-2,0,-8,3,-4,3,-2,1,-5,-3,-2,0,-3,3,-3,0,-4,2,-6,8,-4,1,-4,-1,-3,0,-1,2,-4,1,-2,-4,0,-4,-10,-1,-3,1,-1,2,-3,2,-6,0,-2,-2,-7,2,-3,3,-2,0,-4,-4,-3,2,-1,3,-2,2,-3,-2,-1,-3,-5,-5,-2,-7,-1,-11,-2,-4,-3,-1,-2,3,-2,0,-1,-3,0,-4,-5,-5,-1,-4,-2,0,-3,5,-2,2,-5,-5,-2,0,2,-4,3,1,7,-1,1,-1,11,1,4,-1,9,2,5,-1,3,-3,4,-1,4,-3,3,-1,3,0,3,2,4,-1,0,-4,-4,-4,-4,-5,0,-4,1,-3,2,1,4,-3,14,-1,15,-1,6,-1,7,-1,3,0,3,-2,6,-2,3,-2,1,-2,6,-1,3,-3,5,0,9,-2,9,-2,7,0,2,1,0,4,2,1,4,1,3,-2,2,3,2,-2,3,3,3,1,0,-3,5,-1,2,-2,4,3,13,-2,3,-3,3,1,9,-1,11,-3|6383,-10,2,-4,8,-4,5,-10,3,-6,1,-2,8,-2,3,-4,-2,0,3,-2,5,0,3,-1,-11,10,-4,7,-2,2,-3,5,-1,5,-2,3,0,3,-4,8,-1,5,2,4,0,6,-2,2,2,7,2,2,10,-1,3,-3,2,0,5,0,6,-1,3,-3,8,-1,8,-3,1,1,-3,3,-6,1,-1,10,-3,2,-2,0,-5,1,-2,2,-3,0,-3,1,-5,5,0,3,4,0,0,3,1,1,6,2,5,2,5,4,3,1,0,5,1,6,1,1,0,4,-3,2,0,2,2,3,0,2,-4,0,-5,-1,-1,-1,-3,0,-5,-2,-1,-2,-7,-4,-3,-4,-2,-2,3,-1,2,-2,-2,-3,-5,-1,-3,-2,-3,-4,-1,-7,-2,-2,-4,-1,-3,1,-4,4,-2,3,1,2,6,4,4,3,3,1,4,7,2,1,-1,3,2,8,-2,4,1,5,-4,4,-4,1,0,5,3,2,2,5,1,0,4,4,-1,3,-2,-1,-2,1,-2,-1,-12,-13,-5,-8,-1,-3,0,-2,-2,-6,1,-3,-4,-8,-3,-5,0,-2,1,-3,-1,-4,4,1,2,-5,-1,-4,6,-1,0,-1,-2,-4,-1,-1,-2,-9,2,-2,1,-5,4,-4,2,0,1,-3,-2,-6,1,-6,-1,-2,0,-6|6544,-179,-3,5,1,1,-4,3,-5,0,-1,3,-1,6,-2,5,-5,2,-5,4,-2,1,-6,-1,-9,0,-8,3,-1,2,-2,-1,-2,2,-8,4,-5,1,-4,0,-3,-1,-1,-3,-7,-3,-2,-2,-3,0,-3,3,0,5,-6,-2,-4,-1,-13,0,-4,1,-7,-1,-10,0,-3,-4,-3,-2,3,0,-1,-2,0,-2,-5,-1,-5,-3,-3,-2,2,-1,0,-3,3,-3,0,-3,-2,-7,1,-2,2,6,1,3,2,1,2,3,0,5,3,5,3,1,1,-2,-1,-4,5,-1,6,-10,4,-2,3,1,7,0,1,5,5,4,3,1,1,2,4,-1,1,-2,-2,-4,1,-1,5,1,3,0,6,-3,6,-1,6,-2,4,1,-3,5,2,2,18,-2,3,-2,1,-4,7,-4,15,-5,3,-3,3,-1,3,-3,12,-4,-1,2,1,6,2,4|5960,-431,-2,3,-1,-3,-3,-2,-2,2,0,4,1,3,-2,3,-2,6,-4,1,-4,-1,-4,-2,-1,-6,-1,-3,-2,-1,2,8,-3,5,-10,1,-4,-4,-3,-1,-3,2,-3,4,-2,5,-1,1,-11,2,-9,-4,-1,-3,6,-7,9,-6,3,1,4,-1,3,-5,2,2,3,-3,-1,-2,-4,-1,-2,1,-5,-1,-5,-4,-4,2,-4,-1,-2,4,2,0,-3,4,-5,0,-1,5,-1,1,0,-4,-2,6,-6,0,0,-4,-4,2,-8,4,-4,-1,0,-1,-7,-5,-4,-1,-3,1,0,-4,-2,0,-3,-4,2,-1,-1,-3,3,-3,-4,-4,0,-2,-1,-2,2,-3,7,-2,2,0,3,-2,6,0,3,3,2,1,6,-2,2,0,9,3,8,4,3,-1,3,2,3,-2,5,3,1,1,3,1,4,-1,7,5,2,3,3,1,0,4,2,-5,-2,-4,1,-4,2,0,10,3,5,0,3,-3,6,1,-1,2,-5,1,-4,0,-2,2,3,1,5,0,2,2,5,-4,4,1,3,0,2,2,0,3|6151,-414,-2,4,0,3,-5,4,-4,-3,-3,-6,3,0,4,3,3,-1,0,-1,-3,-3,-3,-1,-3,-3,-4,-1,-4,-1,-3,-3,-3,-1,2,-2,-1,-3,-2,-1,-9,-2,-3,1,-4,4,-6,2,1,3,-2,1,-5,-4,-3,1,-8,-2,-4,2,0,-3,-5,-3,-2,2,-4,-1,-4,5,-4,2,-6,1,-3,1,-3,3,-4,0,-4,1,-4,0,-7,4,0,-2,-4,1,-3,-1,-1,2,-3,-2,-5,1,-3,-2,-4,-4,-2,-1,-4,1,-1,-3,-4,-1,-3,2,1,-4,-3,-2,-1,-3,0,-7,2,-3,3,0,1,-4,3,3,4,1,4,1,2,0,3,-2,4,-1,3,2,11,0,2,-2,6,-1,2,2,2,0,4,-5,7,-1,5,2,3,0,6,-1,2,2,-1,3,2,1,5,-1,4,0,2,-1,1,-3,3,2,4,-1,5,2,6,2,6,3,2,1,5,-1,7,0,6,1,2,3,6,1,6,1,2,3,-2,4,0,2,5,-1,0,5,5,1|6223,-459,-2,-6,-4,-4,-1,-5,-3,-1,0,2,-2,3,-3,1,-2,-2,-3,1,-1,3,-2,0,-5,-5,-2,-2,-4,-2,-1,-2,-4,-3,0,-2,0,-4,-2,-2,1,-2,0,-3,-3,-2,-1,-5,0,-2,5,2,3,-2,0,-2,-4,-2,-6,-2,-2,-3,-2,-6,6,1,2,-1,2,1,3,-2,5,1,6,3,5,1,4,5,2,0,6,1,7,0,4,2,2,4,7,5,3,2,1,2,4,6,7,4,1,6,3,3,-2,7,-2,2,-1,3,1,2,2,1,3,-2,4,2,0,6,-4,4,-1,-3,-6,-2,-2,2,1,4,-3,-2,-4,-1,-4,-2,-2,-3,-5,-3|5338,-128,-4,1,-6,1,-6,2,-4,1,-5,5,-3,9,-2,9,1,6,-3,3,-3,6,-1,1,0,4,-3,3,-2,0,-1,2,-2,1,-4,-2,-4,0,0,-2,2,-4,0,-3,3,-5,-3,2,-2,-1,-3,4,2,2,-4,2,-1,5,-3,-2,-4,0,-6,-4,0,-3,3,-2,0,-2,-1,-2,-4,-3,-7,-3,-2,-3,1,-4,4,0,4,-3,8,1,5,3,2,-3,7,-1,3,-2,0,-3,1,-4,0,-4,5,-3,1,-2,-2,-6,1,-5,3,-5,6,-1,10,-4,3,-2,4,-1,3,-3,1,-3,3,1,6,-1,3,1,-1,4,-6,3,0,3,3,9,3,4,5,3|6947,-377,-2,2,-5,6,-4,1,-5,0,-11,-2,-8,-3,-8,-5,-3,-3,-3,-6,-3,-4,-4,-7,-1,-4,-2,-2,-2,-3,-4,-12,0,-2,10,2,17,0,6,-2,4,1,3,1,3,3,5,3,3,5,4,0,4,3,4,1,-1,7,2,3,3,3,0,4,3,6,2,2|6040,-498,-7,4,-4,7,-4,2,-1,3,-6,0,-1,-2,-3,2,-1,1,-1,6,-3,2,-2,-1,-3,2,-7,8,-6,-5,-7,0,-3,2,-5,-2,-3,1,-4,-1,-4,1,-7,-1,-7,-3,-4,-4,0,-3,3,-2,2,-3,3,-2,4,-1,5,0,6,-3,4,3,7,-2,3,-1,1,-3,5,-3,3,0,6,-4,2,-3,1,-3,6,-5,3,-1,9,-1,2,-3,3,3,3,2,4,-1,4,2,5,5,1,4|6362,-174,1,5,-5,2,-2,-1,-3,1,-1,3,4,0,-1,4,-5,3,-5,1,-3,2,-6,1,-15,-1,-6,-1,-6,-4,-2,1,-2,2,-4,-3,-1,-3,0,-6,3,-5,4,-3,2,-4,5,-3,5,-2,3,-3,7,-3,8,-2,4,2,6,3,2,2,7,3,4,0,2,3|5781,-414,-3,3,-3,2,-8,4,-8,2,-2,-1,-6,-5,-8,-1,-8,3,-4,1,-4,0,-2,1,-2,0,0,-6,4,-6,5,-3,8,0,6,-3,8,-6,4,-4,1,-3,-1,-3,-3,-2,2,-2,2,0,3,2,-1,5,2,0,3,5,2,1,7,3,2,2,3,0,5,4,1,2|5832,-414,-3,1,-10,3,-6,-2,-8,-8,-4,-2,3,-7,-1,-7,2,0,-10,-2,-3,2,-1,-4,5,-3,2,1,2,-3,2,0,1,2,1,-2,4,1,2,-2,7,1,3,-3,0,5,4,1,-2,-4,2,0,4,1,1,2,-2,1,-2,-1,0,3,3,3,3,6,3,3,0,4,3,4,-2,4|5702,-346,-2,2,-4,1,-6,-1,-6,0,-8,-1,-4,1,-15,-1,-4,1,-7,-1,-4,0,-2,-4,-5,-3,1,-6,5,0,15,-4,1,1,-2,2,1,2,2,-4,16,0,2,-1,1,0,2,4,4,2,9,-1,3,1,-1,1,2,3,7,1,3,2,-1,2|5415,-142,-2,4,-3,4,-7,4,-1,-2,-3,3,-5,1,-2,2,-3,-2,-5,0,-2,-6,0,-3,-2,-2,0,-5,-3,-1,4,-1,-2,-5,1,-3,2,-2,-2,-4,2,-2,2,2,4,0,4,3,-1,4,3,0,0,-1,4,-4,1,-3,1,-1,4,1,1,3,6,1,-2,2,1,5|6157,-261,-4,4,-2,0,-3,-3,-1,1,2,5,-1,4,3,4,0,5,2,4,2,-1,1,2,3,-3,1,-3,1,1,-1,10,-3,6,-4,4,1,2,-3,-1,-6,-4,-3,-8,1,-9,-2,-2,1,-1,-1,-4,-3,-3,2,-1,-2,-6,0,-2,2,1,0,-3,-3,-1,-6,-7,1,-2,-4,-3,4,-8,2,-1,3,3,0,-3,2,2,1,-3,1,1,5,8,-3,0,1,3,5,3,4,-1,4,2,4,4,-1,2|4896,50,-1,3,-3,0,-2,4,-5,2,-4,5,-1,2,-3,4,-3,4,-2,0,-1,2,-4,1,-1,-3,-4,-3,-5,1,-4,-1,3,-2,4,-4,3,-2,2,-4,4,-8,0,-3,5,-1,0,-1,7,-5,2,-5,0,-2,2,-5,4,0,2,-1,3,4,1,9,0,4|6738,-308,-3,-1,3,2,1,3,-3,3,-2,2,-1,2,4,-1,-2,2,3,1,-1,3,-2,0,2,2,-1,4,2,2,-2,4,-4,1,3,2,-3,2,-1,3,-2,1,-4,-1,0,-5,-2,0,-3,-5,-2,-4,-5,2,-3,-2,3,-2,5,-1,0,-3,-4,-4,2,-2,-1,-3,3,0,-1,-2,-2,0,-1,-1,1,-4,2,-3,8,-4,3,-3,2,0,5,2,3,5|4964,-82,-1,3,-3,0,0,3,-3,4,1,-1,0,2,-2,3,-3,5,-4,8,-2,2,-2,3,2,0,0,2,-3,2,-6,-2,-5,0,-1,-7,-2,-5,3,-5,8,-11,0,-4,3,-4,11,-6,4,1,4,0,-2,7,0,1,2,-2,1,-4,1,3|6585,-361,2,1,-2,3,-2,-2,-1,4,-2,-1,-4,-3,1,-2,-2,0,-3,-4,1,-2,-3,0,-3,-5,-1,1,-3,-3,-3,-6,0,-4,2,-1,-2,-1,-3,2,-1,-3,2,0,0,-4,-3,0,-1,-3,2,-2,0,-4,5,0,3,3,2,-1,-1,-3,1,0,2,4,-1,0,2,5,5,3,1,3,3,1,4,5,3,9,-2,2,0,2,-1,4|6565,-12,1,2,-1,2,-4,1,-3,3,-6,1,1,1,-4,-1,-8,3,-4,-2,-6,-1,-2,1,-1,-2,-2,2,-5,-3,-2,1,-2,-2,0,2,-3,-1,1,-4,3,0,-1,2,4,-2,-1,-2,-2,1,-6,-1,3,-1,1,-1,6,-1,3,1,2,-3,1,-5,1,4,5,2,0,-2,3,-5,6,1,4,3,-3,3,-3,0,0,-1,-3,2,-2,3,-3,3,-2,1,2,3,2,0,4,-5,1,-3,4,-1,4,-4,3,-1,4,2,3,-1,4,-2,5,5|6139,-246,-1,4,-1,10,-1,1,-3,0,-8,-5,-5,-1,-2,-1,-2,-4,2,-2,2,-9,-3,-2,-1,-6,-2,-4,0,-3,4,-1,3,3,2,0,-3,-2,3,-2,3,6,1,-3,0,-4,3,0,1,3,2,2,-1,3,-2,2,2,1,-2,2,2,4,4,5,3,1|6266,-89,-2,0,0,2,-4,-2,-1,4,-3,1,-1,-4,-3,0,-1,2,-7,1,-12,3,-6,-1,-2,1,-5,-1,-1,-5,-1,-3,0,-3,3,-6,7,0,7,1,5,4,4,0,8,-2,2,3,3,-1,10,2|6342,-386,-1,3,-5,0,-4,3,-1,2,-6,-2,-5,-2,-4,-3,-3,1,-3,-2,-8,1,-2,2,-3,-1,-3,-4,-1,-3,-3,-2,0,-4,-1,-3,2,0,5,4,8,2,3,0,2,-2,5,0,7,-1,2,-1,2,4,3,3,4,2,4,2,5,-1|6819,-55,-3,1,-1,1,-5,0,-2,3,-2,2,-3,4,-5,4,-3,4,-3,1,-3,-2,-3,1,-1,0,-1,2,-4,-1,-11,3,1,-4,3,-4,2,0,-1,2,8,-6,1,0,4,3,2,-3,1,-5,2,-3,-1,-3,2,-3,2,-1,5,1,7,-3,8,2,3,2|6407,-80,-1,2,-4,1,-2,2,-5,4,-5,0,-2,3,-7,2,-5,-4,-2,-2,-2,1,-2,-4,-1,-7,3,-2,5,-3,5,1,3,1,8,0,4,1,6,-2,5,3|6724,-329,0,3,-2,4,-5,2,-3,3,1,2,-5,4,-4,2,-1,-2,1,-5,0,-5,1,-2,2,1,2,-3,-6,1,-1,-8,-1,-7,1,-2,4,-3,1,-2,7,3,6,9,-2,1,4,0,2,4|6842,-88,-7,1,-4,0,-8,1,-5,0,-4,2,-4,1,-8,0,-4,1,-3,0,-6,1,-10,0,-6,2,-2,-2,3,-3,12,-1,9,-3,9,-4,5,-1,3,-2,2,0,3,2,6,-2,4,0,0,2,5,-1,4,3,8,0,1,1|6434,124,-6,8,-2,-3,-3,1,-2,-3,-5,-4,-2,-5,-4,-5,2,-1,0,-7,2,-3,-1,-2,4,2,8,1,3,2,4,8,0,3,3,6|6175,-63,-2,1,-2,-1,-1,2,-2,0,-1,-3,-5,-6,-2,7,2,2,-2,3,-2,-1,-2,1,-5,-1,-2,-1,-3,1,-4,-5,-2,-6,1,-2,3,-7,1,0,5,4,5,8,3,1,1,-8,0,-2,-3,-2,0,-2,3,-1,2,1,2,-1,0,8,2,2,1,0,2,-5,5,1,3,3,2,8|6257,-411,-2,3,-5,0,-2,0,-3,0,-6,0,-6,0,-3,-2,-2,3,-4,0,-4,-4,1,-2,6,2,-1,-2,-5,-2,-4,-6,1,-2,3,0,3,1,3,0,6,2,5,0,9,1,9,1,1,2|5815,-186,0,7,-1,3,2,1,-3,5,1,8,-1,1,-7,-5,-3,-8,-1,-4,-1,-5,0,-3,3,-4,-1,-4,1,-2,-1,-5,2,-2,5,4,1,2,4,2,-1,4,3,4|6519,-94,3,1,-2,4,-2,2,0,3,-4,-1,-3,-2,-3,1,-7,-2,-7,-3,-8,-3,1,-2,9,-4,10,-2,0,-1,7,1,4,5,0,-3,2,-1,3,3,-5,2|6394,-38,-2,2,-3,2,-6,-1,0,2,-3,2,1,2,3,4,0,2,-2,2,-4,5,-2,1,-3,-5,-5,4,-2,-1,0,-4,-1,-2,0,-3,5,-5,4,-1,-2,-4,1,-5,4,1,4,2,2,-3,4,-3,4,1,3,2|4824,121,-2,4,-2,1,0,-3,-4,5,-4,2,-4,4,0,-2,-3,2,2,2,-2,2,-6,2,-3,3,-2,-1,2,3,-5,1,-1,1,-2,-5,-2,0,-1,-3,5,-4,0,-2,3,0,4,-3,1,1,5,-2,9,-7,4,-2,1,-2,4,-1,3,1|5420,194,-2,1,2,2,0,3,-7,7,0,4,-2,1,-2,-3,-6,-5,-1,0,-3,-3,4,-8,6,-2,3,0,2,-4,-3,3,-5,-3,-1,-2,4,-2,3,1,4,0,1,4,2,3|6553,-50,1,1,-2,3,-5,-1,-2,3,-5,-2,-6,-2,-2,-1,4,-4,-2,-2,2,-3,2,-4,5,-5,2,1,4,-1,3,6,2,7|5152,40,-1,2,-6,4,-7,5,-5,-1,-3,1,0,2,-2,3,-4,1,-1,-4,2,-4,-3,-3,-2,-2,6,-4,2,-1,6,1,4,0,5,0,4,-2,3,-3,2,1|5086,103,-4,3,-5,-3,-5,0,-2,-2,0,-4,3,-9,2,-1,4,-2,3,1,4,3,1,5,2,3,-1,4|6196,-411,-4,0,-2,2,-4,-3,-4,1,-1,-4,-2,0,1,-2,-2,-2,-2,2,2,5,-2,0,-3,-2,-2,1,-3,-3,6,0,-1,-2,-5,-3,-7,-5,3,-2,2,1,4,-2,3,1,2,2,2,-2,3,1,-1,2,4,5,1,-2,2,2,3,5,8,2|6170,-530,-2,0,2,5,-1,3,-2,-3,-6,-2,-3,-5,-3,-1,-3,-3,-6,-1,-5,-2,0,-6,1,-1,7,1,0,2,8,2,3,0,2,4,5,3,3,0,1,3|6316,-91,-10,1,-6,1,-9,-1,-3,0,-3,-1,-7,1,-3,0,-1,1,-3,-1,-1,1,-3,-2,0,-3,2,1,3,-1,0,-3,9,1,8,0,4,1,3,-2,3,2,15,2|5233,55,-4,2,0,4,-4,-2,-5,1,-3,-1,-1,-2,-4,-2,0,-4,4,-1,7,3,1,-1,-1,-3,-2,-1,3,-1,-2,-1,2,-3,4,-2,2,1,1,3,1,1,0,4,1,2|5124,62,-9,8,-4,0,-1,-5,2,-4,0,-6,1,-3,4,-4,3,-2,3,2,-1,7,2,5|5488,-55,0,3,-3,3,-2,-1,-4,1,-1,0,-4,0,-1,-1,-1,-8,-1,-5,3,-2,3,2,8,3,4,3|5125,68,0,6,-2,2,-6,2,-9,1,-4,2,-4,0,1,-4,4,-3,2,-1,7,-1,3,-1,5,-6,3,-1|5246,-12,-4,5,-1,-3,-3,1,-1,3,-6,6,-4,1,-1,-5,-1,-3,-3,-2,0,-2,3,0,2,-3,2,2,5,1,3,0,6,-4,4,-2,-1,3,5,0|5020,-159,0,3,3,-1,0,6,-10,11,-2,1,-2,-2,1,-5,-1,-2,4,-5,4,-3,0,-2,2,-6,4,-3,1,1|5156,46,-4,6,-8,5,-4,1,-4,0,-4,-6,0,-2,4,2,4,0,1,-2,4,-2,3,-2,6,-4,2,0,3,2|6344,217,-1,1,1,5,0,2,-3,2,-4,0,0,-3,-2,-3,1,-8,4,-2,-2,-2,-2,-4,-3,-3,1,-2,4,0,2,2,0,6,6,6|6103,-261,-1,4,-2,0,-2,4,-2,-1,0,1,-3,-2,1,-2,-2,-1,-2,-5,4,-7,2,0,2,-3,4,0,1,1,0,10|5227,-20,-4,3,-4,-3,-3,2,-2,-2,-1,-4,4,-3,1,-6,1,0,2,4,5,-2,1,5,3,2,0,2|6215,-411,-2,2,-4,-5,-4,-5,-2,4,-4,-2,-4,-6,6,2,2,-3,0,-3,1,-1,4,2,4,8,3,2|6945,-417,-3,3,0,5,-3,1,-5,-1,-1,-3,-5,-3,0,-3,7,-2,10,0|6417,-176,-5,0,-4,-3,-6,0,-4,-3,-2,-3,1,-3,2,-1,3,3,9,4,-3,-3,-2,-3,2,1,4,1,2,2,-1,3,4,0|6160,-200,-5,-1,-4,2,-3,-3,1,-4,3,-4,2,-2,4,1,5,7,-1,3|6027,-297,-3,9,-2,-4,0,-7,0,-8,0,-3,2,-4,-1,-5,1,-5,1,2,1,5,0,7,2,4|6492,-394,0,2,-6,2,-4,0,-3,-2,1,-4,5,-6,4,-1,2,4,2,2|5010,-135,-2,4,-2,1,-7,6,-1,-4,2,-4,-1,-6,2,-4,1,2,5,-1,1,2,3,2|6659,-266,-2,2,-2,-2,-4,-11,-1,-5,-2,0,-2,-3,0,-4,-1,-2,-3,-8,1,0,4,5,0,4,2,4,3,3,4,3,1,4|4991,-115,-5,7,-1,5,-3,2,-2,0,-3,-2,1,-4,-1,-1,2,-3,2,-1,-1,-1,4,-1,2,-2,7,-2|6303,-119,-4,10,0,2,1,4,-1,3,-2,2,-3,-3,-1,-3,2,-4,0,-4,2,-2,1,-6,4,-4,2,2|6167,-413,-5,1,-6,-1,-4,-4,-1,-3,1,-1,6,1,6,0,2,1|4925,-23,0,5,-2,5,-2,0,0,-2,-3,-2,0,-5,-1,-3,-3,-1,7,-3,1,3,2,-1|6362,-25,1,2,1,3,-1,3,1,2,-2,2,-3,0,-3,-1,0,-4,-1,-4,2,-2,-1,-2,3,0|6546,-39,-6,1,0,-2,-3,-1,-5,1,-3,-2,-7,1,0,-4,-2,-1,4,1,7,0,10,1,3,2,0,2|6640,-289,-3,6,-2,0,0,3,-2,-1,-2,1,2,-5,1,-1,-1,-9,2,-2,1,2,1,-3,2,3,2,4|6283,173,-1,3,-3,3,0,2,-3,4,-4,2,-1,-2,1,-3,4,-3,-1,-5,1,-1,5,-3,2,2|5186,-13,-5,1,-3,1,-2,-1,-3,-5,0,-1,8,-1,5,2,2,0,0,2|5120,-270,0,1,-5,2,-1,1,-5,2,-4,-3,7,-5,2,-3,1,1,5,0,-2,2|6405,-407,-4,0,-9,2,-3,0,1,-4,2,-1,4,-1,4,-2,2,0,4,4|5207,58,-3,1,0,-2,-2,2,-2,-2,-3,0,1,-3,-3,1,3,-4,4,-2,3,1,2,2|6097,-522,-4,0,-2,-3,-6,-3,2,-2,7,0,6,4,0,4|5779,-345,-6,3,-9,0,-3,-3,0,-2,3,0,-1,-2,2,-1,1,2,2,-1,2,0,-3,3,5,0,6,-1|6719,-313,-2,1,-2,3,-3,2,0,3,-1,3,-3,-1,-2,0,0,-4,1,-2,2,1,-1,-3,2,0,2,-2,4,-3,1,-2,3,3|6555,-407,-3,3,-3,-3,-3,0,0,-3,-3,-2,-5,-6,3,0,3,3,1,2,5,1,8,4,1,2|5978,-426,0,2,-5,0,0,3,-2,-1,0,-6,-2,-1,1,-5,-1,-2,4,-1,-1,3,3,6,3,-2,1,2|5883,-407,-5,0,-3,-2,-1,-4,2,-1,-2,-3,3,-2,1,1,4,7,3,2|6730,-321,-1,2,-6,5,-5,-3,0,-2,5,-2,3,-5,1,0,1,2|4924,-8,-2,5,-4,4,-3,-1,2,-2,3,-6,6,-8,1,-3,1,5|4927,8,-1,-1,1,-2,7,-1,4,0,4,0,0,3,-2,1,-9,1|6750,-51,-2,-3,-2,0,2,4,-1,2,-3,1,-2,-1,-2,-3,3,-4,2,-2,3,1,2,2|5174,39,-3,3,-1,2,-2,0,-1,-6,4,-5,2,0,3,4|5165,31,-2,3,-2,1,-3,-2,-1,-4,2,-3,5,1|6180,-80,-2,0,-1,5,-1,1,-2,-4,1,-2,-1,-2,0,-3,5,-1,1,2|6093,-20,-6,-1,-3,-2,-2,-4,3,0,1,3,8,-2,2,3|5876,174,-1,1,-3,1,-2,2,-5,1,-2,1,-2,-3,2,-2,6,0,6,-2|5885,208,7,-6,3,0,2,1,-2,5|6157,-421,-7,-1,-4,-4,-2,-3,1,-1,3,1,2,4,2,0,6,1|5881,172,-3,0,-1,-2,2,-4,4,-2,1,7|6365,-37,0,2,-4,4,-3,-6,0,-2,8,-1|5345,-146,-4,1,-4,-1,-1,-2,4,-3,5,0|6599,-359,-3,4,-8,-1,-1,-1,2,-1,5,0,4,-5|6173,-507,-3,-1,-4,-5,1,-4,1,2,3,-2,0,2,-1,4,2,-1,3,3|4866,107,0,2,-4,3,-2,-2,-1,2,-4,-1,5,-2,4,-4,2,-3,1,2|5290,150,-3,-1,0,3,-2,1,-1,-2,2,-2,-1,-5,1,-2,2,0,-2,2,5,1,1,4|5885,206,-2,1,-2,-2,-1,-2,3,-4,4,2,1,3|6433,-357,2,2,-4,2,-4,-3,0,-2,5,-3,2,2|5820,-170,-2,-1,-2,-6,3,-4,1,-1,2,12|6534,-22,-3,2,-3,-3,-3,1,-2,-4,4,1,3,2,-1,-3,3,0,2,2|5986,-431,-2,-2,-1,2,-2,0,2,-4,-3,-3,3,0,2,-2,1,2,-1,3,4,3|5635,-286,-3,-1,-3,-3,1,-2,5,0,2,3|6101,-17,-5,1,0,-1,-2,0,0,-3,3,-1,4,1,2,1|6038,-354,-4,2,-3,2,0,-3,-3,-2,3,0,3,-3,0,2,5,-1,0,4|6426,-177,-3,1,-2,-1,-1,-5,8,2|6477,-7,-4,3,-8,6,4,-4,0,-2,4,-2,3,-4,3,0|5448,-79,-3,2,-5,-1,2,-2,0,-3,5,1|5778,-433,-2,-1,-3,-3,6,-3,2,2,-2,4|6384,-61,-3,1,-4,1,-4,-3,3,-1,1,1,6,-2|6436,-176,-1,1,-1,-2,-4,2,-2,-1,3,-5,2,3,3,-3|6559,-370,-8,-1,-2,-2,1,-1,4,-1|6735,-329,-1,-1,-3,-5,0,-2,2,-2,4,7|5442,149,-3,-5,2,-2,3,2,1,5,-2,1|6374,-376,-5,1,0,-5,-1,-3,6,4|5234,4,-7,7,-2,1,2,-3,3,-4,4,-3|4767,295,-3,-2,-1,2,-2,0,3,-5,3,-1,2,3|6389,-158,-4,0,-3,-3,2,-2,5,1,1,1|5370,-143,-3,-1,4,-3,2,1,2,3,0,2,-5,-2|6177,-262,-1,-2,2,-4,3,-1,1,2,-1,4|5172,51,-2,2,-1,4,-2,-1,-1,-3,2,-3,4,0|6498,-58,-5,1,-5,-2,-1,-1,5,-1,1,-1|6451,-410,-2,1,-5,0,-2,-1,4,-3,1,1,3,-1|5211,44,-2,0,-3,4,-1,-4,3,-2,1,-2,4,3|5954,-407,-2,0,-1,-5,2,-1,3,2,1,3|6938,-339,-7,2,3,-4,0,-1,2,-1,3,2|6048,-364,-7,1,0,-2,7,-1,2,-1,3,1,-1,2|5718,-354,-1,1,-4,-1,2,-3,5,-2,0,2|6678,-212,-5,2,-6,5,0,-3,6,-4,4,0,3,-3|6398,-146,-5,-3,-1,-3,5,1,3,4|6764,-74,-9,0,0,-2,9,0,3,2|6381,-165,-3,2,-2,0,-2,-2,2,-2,5,-1|6362,-191,-3,1,-2,-2,2,-4,2,0,2,2|5263,-326,-4,-1,-3,-4,3,2,1,-2,-1,-3,4,3|5451,-388,-3,2,-7,2,-1,-2,10,-3|6387,-408,-3,0,-4,-2,4,-2,4,1|6272,140,-2,1,-2,-3,1,-6,2,0,-1,4,2,2|6412,-413,-1,3,-6,-1,0,-3,4,0|6742,-314,0,-3,-2,-3,0,-3,2,0,2,7|6369,31,3,2,0,4,-3,1,-1,-5|5314,159,-2,2,-2,0,1,-5,3,-2|6157,-88,-2,1,-1,-4,-1,-4,2,0,3,4|6719,-100,-2,-4,1,-4,2,1,1,5|6640,-280,1,2,-2,2,-1,-3,-1,-3,1,-2,3,0|6736,-325,-2,2,-3,-1,2,-4,3,1|6555,-381,-5,-2,-1,-2,3,-1,0,2,3,0,2,3|4928,84,-2,-1,-2,2,-2,0,0,-3,3,-1,5,1|5895,175,-4,4,-2,0,0,-2,6,-4|6203,-298,-1,2,-3,3,-1,-3,5,-5|6712,-87,-4,-4,1,-6,3,7|6337,193,1,-4,3,-2,2,1,-2,3|6193,-98,-4,4,0,-2,1,-4,3,1|6373,0,-1,6,-2,1,0,-6|6159,-179,-2,2,-4,-2,3,-2,3,1|6333,199,-2,3,0,-4,2,-1,1,-6,2,5|6369,39,-1,3,-2,1,-2,-2,2,-3|5225,4,-4,5,0,-4,3,-4|5190,43,-3,2,0,-3,4,-4,1,1|5197,50,-5,1,1,-3,3,-1,2,0|5670,-422,-6,0,0,-2,6,0|6265,78,-2,-6,-4,-1,0,-1,4,1,2,3|5214,35,0,4,-4,0,0,-3|6107,-19,-2,3,0,3,-2,-2,1,-5|6370,19,-3,-2,1,-3,2,0,1,4|6118,-13,-2,1,-4,3,1,-3,3,-1,3,-4|5795,-355,-1,-3,-4,1,-1,1,-2,-2,5,-2,3,2|6580,-334,-2,-1,-2,-4,2,-1,2,2,-1,2,2,1|5455,127,-5,1,-2,-1,3,-1,0,-2,3,1|6548,-377,1,1,-4,0,-2,2,-1,-3,5,-1|6361,-401,-2,0,-1,-4,3,0|6369,-68,-2,0,-3,-2,2,-2,3,2|5314,168,-2,-5,2,-1,-1,2,2,0,0,4|6410,118,-2,2,-2,-2,1,-3,2,0|6168,-84,-4,-4,1,-1,4,3|6729,-121,0,6,-3,-5,1,-2|6189,-276,-2,2,-2,0,6,-6,-1,4|4858,103,-2,3,-3,-2,2,-3|6089,-367,-1,-3,1,-1,3,2,-1,2|5875,167,-3,0,0,-3,4,1|6680,-123,-5,2,1,-3,3,-2|6572,-202,-1,4,-3,0,2,-4
 113.84,2.53,5.76,26.703;5757,245,3,-4,4,-9,-1,-4,1,-6,4,-6,-2,0,-5,2,-5,1,-1,1,-1,5,-2,6,-1,6,0,4,0,5,-2,-2,-2,-3,-3,0,-6,-4,-1,-1,2,-5,0,-8,3,-2,0,-3,-3,-4,2,-1,-3,-6,-4,-5,-3,-1,-7,6,-3,6,-7,0,1,3,-2,6,-1,2,-6,4,-6,2,-2,-1,2,-5,-2,-8,-1,-2,-10,-14,-12,-10,-3,-2,-2,-6,-5,-4,-1,-4,-4,-3,-2,-3,-5,-4,1,-1,-4,-5,-1,-1,-13,-4,-7,-1,-28,-8,-8,0,-10,-2,-7,-4,-4,-4,-1,-5,0,-2,5,-2,-2,-1,-4,0,2,-3,3,-4,-3,2,-4,-2,-6,5,-2,-3,-1,-6,3,-2,-2,0,-1,-4,5,1,3,-1,-1,-1,-3,0,-2,-2,-2,-6,-4,-9,2,-4,2,-2,2,0,-2,-2,-2,3,-5,0,-2,-4,1,-3,1,-3,6,-4,5,1,3,-1,0,-2,3,0,-2,-1,-5,3,-4,-2,-6,3,-4,4,-6,3,-4,0,1,-3,-3,-2,-2,0,3,2,-1,2,-6,3,-3,0,-1,1,-3,0,3,5,-1,1,-4,-2,-3,1,-1,4,-2,-1,0,-5,-2,1,-2,-1,-3,1,-6,0,-6,0,-3,4,-6,3,-4,5,0,2,-1,5,-1,-3,-5,-6,1,-4,2,-2,3,0,0,-7,2,-3,6,-6,2,-3,3,0,2,-1,2,-5,6,-4,4,-1,4,-7,0,-2,5,-1,3,-4,4,-2,3,0,3,2,1,-1,3,1,4,0,1,2,3,3,6,1,11,3,8,-3,6,0,1,-3,2,2,6,2,5,-2,3,0,5,6,3,1,4,0,2,1,3,7,1,3,-1,2,1,2,6,3,5,1,4,2,14,0,2,-1,3,2,6,-1,2,-1,0,-2,-3,-4,6,1,4,-3,8,-1,4,-3,5,1,2,-1,3,-3,2,0,8,5,3,4,2,1,8,1,4,0,2,-2,9,4,2,0,5,-3,2,0,1,1,0,4,5,5,1,6,0,3,1,2,7,2,0,6,-3,1,-1,5,1,5,7,3,1,3,2,0,4,3,3,3,4,1,0,1,-2,4,-5,0,0,6,2,2,-2,3,4,5,3,2,2,4,4,-3,7,3,1,4,2,2,-2,2,2,8,2,3,2,1,-3,8,1,5,1,8,-2,2,2,2,2,5,1,6,5,4,1,-1,3,3,1,5,2,-1,5,-2,2,-2,5,3,0,2,5,-1,5,1,2,-1,2,-3,5,1,-1,1,3,3,2,-3,5,0,2,1,4,-1,6,0,3,-1,9,1,3,1,3,-3,4,-2,3,-3,7,-2,3,1,-1,1,3,4,-3,5,4,2,2,-3,4,-1,5,-4,5,-1,7,3,10,2,10,1,3,2,0,1,2,1,-4,5,-3,-2,-2,2,1,2,-2,2,-1,-1,-2,2,-2,1,-6,5,-4,6,4,4,4,1,3,3,3,-1,4,-4,4,2,5,-2,5,2,10,3,9,3,5,5,1,8,-4,4,-2,0,-4,-2,-4,2,-3,-3,-1,4,-9,4,-3,4,-4,0,-1,-5,-1,1,2,7,-9,6,-4,0,-4,1,-5,-1,0,-2,-1,-4,-4,2,-5,-2,-3,5,2,2,6,-1,3,3,-2,4,0,2,-3,4,-2,-1,-5,-4,-5,-1,-1,-2,-10,0,-5,-2,2,2,6,2,3,2,-2,4,1,1,-3,6,3,3,3,0,1,6,-1,4,-1,0,-3,3,-4,1,-1,4,-3,-3,-2,0,-4,3,-3,0,-1,3,0,4,-3,4,2,5,-6,3,-3,0,-1,-3,-2,-2,2,-3,-4,-4,0,-3,-7,-5,-3,0,1,3,2,5,1,3,-2,2,2,2,-1,4,-3,2,-3,-2,-1,-4,-2,-1,-1,-9,-4,-6,-2,-1,-1,-3,-8,-6,-1,-3,-4,-2,3,0,0,-2,-2,0,-3,-1,-2,-4,-3,-1,2,-2,-4,-7,-1,-6,-6,-4,-1,-5,-3,-4,-4,-2,-4,0,-3,2,-2,-1,2,4,-2,0,-1,-4,-8,-6,-2,-5,2,-1,4,-4,6,0,-1,-3,-1,-5,-4,-2,-6,-6,-8,3|5104,313,0,-7,-1,-1,-5,-4,-2,-4,0,-4,-5,-4,-1,-2,-3,2,-3,-1,-1,1,-1,4,-3,2,-2,0,-15,-6,-1,-4,-4,-3,-2,0,-3,4,-2,1,-2,2,3,6,3,1,1,8,-2,3,1,2,0,3,-3,0,-2,2,-3,-2,-5,1,0,3,-1,5,-3,2,-1,2,-4,-3,-6,2,-3,2,-4,0,-3,3,-2,5,-6,1,0,-7,-2,-6,3,-7,3,-4,1,-2,4,-8,2,-10,-1,-6,-1,-2,1,-5,1,-3,0,-6,3,-4,0,-4,-2,-5,-2,-1,2,-5,3,-5,3,0,-1,-1,4,-1,0,-3,3,-2,-2,-1,0,-4,3,0,-3,-2,0,-2,2,-2,-2,-6,-1,0,-1,-5,2,-1,2,-7,2,0,5,-4,0,-3,4,1,1,-1,-4,-1,-4,0,-1,-4,1,-3,3,-1,3,1,-1,-4,2,-1,3,-3,6,-4,3,-7,5,-6,2,-1,3,-3,1,-8,2,-2,1,-4,-5,-4,0,-4,6,-1,5,-7,2,-1,7,-2,5,-2,1,-3,3,-2,0,-4,3,1,7,-4,3,-4,3,-2,15,-6,4,-3,0,-2,5,-3,3,-5,4,1,4,-3,3,-3,5,-1,8,-5,8,-4,3,-4,1,-5,4,-4,2,4,2,0,4,4,4,0,4,2,7,-3,1,1,0,5,-2,5,3,-2,2,-5,4,2,-4,-3,2,-3,0,-2,6,-2,3,1,1,4,-2,10,-3,8,-2,2,-1,0,-1,6,-8,13,1,2,-2,4,-5,6,0,3,-1,3,-3,2,-6,3,-6,5,-2,4,-2,5,1,12,-2,8,1,2,2,6,-4,4,-3,8,2,2,0,5,2,3,1,1,-2,7,3,3,2,8,-2,7,0,4,-1,10,0,2,-4,9,-5,8,-2,4,-5,8,-5,5,-3,3,-4,2,-9,7,-3,3,-7,6,-6,12,-3,3,-6,2,-2,-2|5859,367,-6,-3,0,-4,1,-5,1,2,3,2,4,0,2,3,0,3,-1,2|4995,318,1,2,-3,3,-4,-2,-7,1,1,-4,3,0,0,-5,4,3,2,-1,4,2|5571,120,-2,6,0,9,-1,4,-2,0,-1,-4,1,-8,-1,-4,3,-5|5015,273,-1,0,-3,-1,-1,1,0,-8,-1,-1,5,-1,3,8|5885,208,10,0,0,1,-4,1,-2,2,-4,1,-3,-2|5873,338,-2,0,1,-3,-4,-1,-1,-1,5,-1,3,2,1,1|5211,139,-2,5,-1,-1,0,-2,-1,-4,2,-2,2,2|5926,232,-2,3,-7,-2,5,-1,5,-2,3,2,-3,1|5850,368,-2,-3,-3,-1,-2,-4,1,1,5,2,2,2|5762,268,0,1,-3,-2,-1,-4,5,2|4989,312,-1,-1,2,-2,2,1,0,5
@@ -1075,6 +1272,11 @@ const SURFACE_FS = [
   "uniform mat3 uInv;",
   "uniform float uDark;",
   "uniform float uZoom;",
+  "float iHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+  "float iNoise(vec2 p) {",
+  "  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);",
+  "  return mix(mix(iHash(i), iHash(i + vec2(1.0, 0.0)), f.x), mix(iHash(i + vec2(0.0, 1.0)), iHash(i + vec2(1.0, 1.0)), f.x), f.y);",
+  "}",
   "void main(){",
   "  float sx = uOrigin.x + gl_FragCoord.x / uDpr;",
   "  float sy = uOrigin.y + (uGlH - gl_FragCoord.y) / uDpr;",
@@ -1180,6 +1382,26 @@ const SURFACE_FS = [
   "    float oga = abs(grain) * 2.0 * (uDark > 0.5 ? 0.014 : 0.012) * grainAmt;",
   "    vec3 ogc = grain > 0.0 ? vec3(0.85, 0.96, 1.0) : vec3(0.02, 0.06, 0.14);",
   "    oc = ogc * oga + oc * (1.0 - oga); oa = oga + oa * (1.0 - oga);",
+  // Arctic sea-ice pack around the North Pole (~79N-90N, strictly masked to ocean)
+  "    if (lat > 1.26) {",
+  "      vec2 ip = w.xz * 26.0;",
+  "      float latDeg = lat * 57.2957795;",
+  "      float eN = iNoise(ip * 0.42 + vec2(3.1, 7.4)) * 0.62 + iNoise(ip * 1.15 - vec2(5.2, 2.8)) * 0.38;",
+  "      float pack = smoothstep(76.8, 82.8, latDeg + (eN - 0.5) * 8.2);",
+  "      if (pack > 0.01) {",
+  "        float c1 = abs(iNoise(ip * 2.35 + vec2(11.3, 4.7)) - 0.5);",
+  "        float c2 = abs(iNoise(ip * 5.10 - vec2(2.9, 9.1)) - 0.5);",
+  "        float leads = smoothstep(0.022, 0.115, c1) * mix(0.66, 1.0, smoothstep(0.02, 0.10, c2));",
+  "        leads = mix(leads, 1.0, smoothstep(85.2, 89.2, latDeg) * 0.65);",
+  "        float floe = 0.86 + 0.14 * iNoise(ip * 3.8 + vec2(1.7, 6.3));",
+  "        float iceA = clamp(pack * mix(0.28, 1.0, leads) * floe * (uDark > 0.5 ? 0.80 : 0.76), 0.0, 0.86);",
+  "        float iceLit = clamp(ndl0 * 0.55 + 0.58, 0.32, 1.0);",
+  "        vec3 iceCore = uDark > 0.5 ? vec3(0.90, 0.97, 1.0) : vec3(0.96, 0.99, 1.0);",
+  "        vec3 iceMargin = uDark > 0.5 ? vec3(0.54, 0.82, 0.96) : vec3(0.75, 0.91, 0.98);",
+  "        vec3 iceC = mix(iceMargin, iceCore, smoothstep(78.5, 86.5, latDeg)) * (0.72 + 0.28 * iceLit);",
+  "        oc = iceC * iceA + oc * (1.0 - iceA); oa = iceA + oa * (1.0 - iceA);",
+  "      }",
+  "    }",
   "    col += oc * ocean; a += oa * ocean;",
   "  }",
   // Subtle coastline crease shadow right at the water/land step
@@ -1204,6 +1426,8 @@ const ATMO_FS = [
   "uniform float uZoom;",
   "uniform float uClouds;",
   "uniform float uCloudPhase;",
+  "uniform vec4 uCyclones[3];",
+  "uniform float uCycTime;",
   // Fast seamless 3D value noise on the unit sphere (zero pole pinching, zero seams)
   "float hash3(vec3 p) {",
   "  p = fract(p * vec3(0.1031, 0.1030, 0.0973));",
@@ -1260,8 +1484,41 @@ const ATMO_FS = [
   "    float zoomFade = mix(1.0, 0.28, smoothstep(1.6, 4.2, uZoom));",
   "    float lit = clamp(ndl0 * 0.65 + 0.48, 0.18, 1.0);",
   "    float ca = c * (uDark > 0.5 ? 0.23 : 0.26) * zoomFade * (0.45 + 0.55 * lit);",
+  // Animated tropical cyclones across the 7 real-world cyclone basins (NH=CCW, SH=CW)
+  "    float cycSum = 0.0;",
+  "    for (int k = 0; k < 3; k++) {",
+  "      vec4 cy = uCyclones[k];",
+  "      if (cy.w > 0.002) {",
+  "        float cl = cos(cy.y);",
+  "        vec3 C = vec3(cl * sin(cy.x), sin(cy.y), cl * cos(cy.x));",
+  "        if (dot(w, C) > 0.82) {",
+  "          vec3 E = normalize(vec3(cos(cy.x), 0.0, -sin(cy.x)));",
+  "          vec3 N = normalize(cross(C, E));",
+  "          vec3 d = w - C;",
+  "          float dx = dot(d, E); float dy = dot(d, N);",
+  "          float r = length(vec2(dx, dy)) / max(cy.z, 0.01);",
+  "          if (r < 1.32) {",
+  "            float th = atan(dy, dx);",
+  "            float sd = cy.y >= 0.0 ? 1.0 : -1.0;",
+  "            float lr = log(max(r, 0.04));",
+  "            float eyeM = smoothstep(0.055, 0.145, r);",
+  "            float wall = exp(-pow((r - 0.19) / 0.11, 2.0)) * 0.95;",
+  "            float a1 = 0.5 + 0.5 * sin(2.0 * th + sd * lr * 4.2 - sd * uCycTime * 0.95);",
+  "            float a2 = 0.5 + 0.5 * sin(3.0 * th + sd * lr * 3.3 - sd * uCycTime * 0.72 + 1.5);",
+  "            float arms = mix(pow(a1, 1.45), pow(a2, 1.75), 0.36);",
+  "            float env = smoothstep(1.22, 0.16, r) * eyeM;",
+  "            float cn = 0.62 * n + 0.38 * noise3(w * 12.0 + vec3(sd * uCycTime * 0.11, uCycTime * 0.06, -sd * uCycTime * 0.09));",
+  "            float storm = (wall + arms * env * 0.82) * smoothstep(0.22, 0.72, cn + 0.24 * wall) * env * cy.w;",
+  "            cycSum = max(cycSum, storm);",
+  "          }",
+  "        }",
+  "      }",
+  "    }",
+  "    float cycA = clamp(cycSum, 0.0, 1.0) * (uDark > 0.5 ? 0.58 : 0.62) * mix(1.0, 0.42, smoothstep(2.2, 5.2, uZoom)) * (0.48 + 0.52 * lit);",
   "    vec3 cc = uDark > 0.5 ? mix(vec3(0.52, 0.68, 0.88), vec3(0.98, 0.99, 1.0), lit) : mix(vec3(0.84, 0.92, 0.98), vec3(1.0, 1.0, 1.0), lit);",
-  "    col = cc * ca; a = ca;",
+  "    float totA = clamp(ca + cycA * (1.0 - ca * 0.5), 0.0, 0.82);",
+  "    vec3 totC = mix(cc, vec3(0.97, 0.99, 1.0), clamp(cycA * 1.4, 0.0, 0.75));",
+  "    col = totC * totA; a = totA;",
   "  }",
   // 2. Multi-layered Fresnel horizon haze (tight pale-blue/warm-white inner limb scatter)
   "  float fres = 1.0 - z;",
@@ -1319,7 +1576,7 @@ function reliefInit(): ReliefGL | null {
     const uS: Record<string, WebGLUniformLocation | null> = {};
     for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom"]) uS[k] = gl.getUniformLocation(progSurface, k);
     const uA: Record<string, WebGLUniformLocation | null> = {};
-    for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase"]) uA[k] = gl.getUniformLocation(progAtmo, k);
+    for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase", "uCyclones", "uCycTime"]) uA[k] = gl.getUniformLocation(progAtmo, k);
 
     const st: ReliefGL = { canvas, gl, progSurface, uS, progAtmo, uA, tex: null, ready: false, failed: false };
     RELIEF = st;
@@ -1390,6 +1647,68 @@ function drawSurfaceOnGlobe(
   ctx.drawImage(st.canvas, x0 / gdpr, y0 / gdpr, gw / gdpr, gh / gdpr);
 }
 
+// 7 real-world tropical cyclone basins (NH = counterclockwise, SH = clockwise)
+const CYCLONE_BASINS = [
+  { lon0: -86, lon1: -36, lat0: 11, lat1: 28, dLon: -0.32, dLat: 0.22 },   // 1. North Atlantic
+  { lon0: -136, lon1: -100, lat0: 11, lat1: 21, dLon: -0.36, dLat: 0.14 }, // 2. Eastern North Pacific
+  { lon0: 120, lon1: 160, lat0: 9, lat1: 26, dLon: -0.34, dLat: 0.22 },    // 3. Western North Pacific
+  { lon0: 60, lon1: 92, lat0: 9, lat1: 19, dLon: -0.20, dLat: 0.16 },      // 4. North Indian Ocean
+  { lon0: 44, lon1: 80, lat0: -22, lat1: -11, dLon: -0.30, dLat: -0.18 },  // 5. South-West Indian Ocean
+  { lon0: 110, lon1: 156, lat0: -21, lat1: -11, dLon: -0.28, dLat: -0.16 },// 6. Australian Region
+  { lon0: 162, lon1: 212, lat0: -22, lat1: -11, dLon: 0.20, dLat: -0.18 }, // 7. South Pacific
+];
+type CycloneSlot = { basin: number; lon: number; lat: number; rad: number; start: number; dur: number; pause: number };
+const CYCLONE_SLOTS: CycloneSlot[] = [];
+const CYCLONE_UNIFORM = new Float32Array(12);
+
+function spawnCyclone(nowSec: number, slotIdx: number, stagger = 0): CycloneSlot {
+  const used = new Set(CYCLONE_SLOTS.map((s, i) => (i === slotIdx ? -1 : s.basin)));
+  const avail: number[] = [];
+  for (let b = 0; b < CYCLONE_BASINS.length; b++) if (!used.has(b)) avail.push(b);
+  const basin = stagger > 0 && slotIdx === 0 ? 0 : avail[Math.floor(Math.random() * avail.length)];
+  const B = CYCLONE_BASINS[basin];
+  const lon = B.lon0 + Math.random() * (B.lon1 - B.lon0);
+  const lat = B.lat0 + Math.random() * (B.lat1 - B.lat0);
+  const rad = 0.088 + Math.random() * 0.036;
+  const dur = 24 + Math.random() * 11;
+  const pause = 2 + Math.random() * 3;
+  return { basin, lon, lat, rad, start: nowSec - stagger, dur, pause };
+}
+
+function updateCycloneUniforms(nowSec: number): Float32Array {
+  if (CYCLONE_SLOTS.length === 0) {
+    CYCLONE_SLOTS.push(
+      spawnCyclone(nowSec, 0, 8),
+      spawnCyclone(nowSec, 1, 15),
+      spawnCyclone(nowSec, 2, 2)
+    );
+  }
+  for (let i = 0; i < 3; i++) {
+    let s = CYCLONE_SLOTS[i];
+    if (nowSec > s.start + s.dur + s.pause) {
+      s = spawnCyclone(nowSec, i, 0);
+      CYCLONE_SLOTS[i] = s;
+    }
+    const elapsed = nowSec - s.start;
+    const u = elapsed / s.dur;
+    let inten = 0;
+    if (u > 0 && u < 1) {
+      const fadeIn = Math.min(1, u / 0.18);
+      const fadeOut = Math.min(1, (1 - u) / 0.22);
+      inten = fadeIn * fadeIn * (3 - 2 * fadeIn) * fadeOut * fadeOut * (3 - 2 * fadeOut);
+    }
+    const B = CYCLONE_BASINS[s.basin];
+    const recurve = Math.max(0, u - 0.55) * 4.5 * (B.dLon < 0 ? 1 : -1);
+    const lonDeg = s.lon + B.dLon * elapsed + recurve;
+    const latDeg = Math.max(-36, Math.min(38, s.lat + B.dLat * elapsed));
+    CYCLONE_UNIFORM[i * 4 + 0] = lonDeg * (Math.PI / 180);
+    CYCLONE_UNIFORM[i * 4 + 1] = latDeg * (Math.PI / 180);
+    CYCLONE_UNIFORM[i * 4 + 2] = s.rad * (0.82 + 0.25 * inten);
+    CYCLONE_UNIFORM[i * 4 + 3] = inten;
+  }
+  return CYCLONE_UNIFORM;
+}
+
 function drawAtmoOnGlobe(
   ctx: CanvasRenderingContext2D,
   dpr: number, W: number, H: number,
@@ -1424,6 +1743,9 @@ function drawAtmoOnGlobe(
   gl.uniform1f(st.uA.uZoom, zoom);
   gl.uniform1f(st.uA.uClouds, clouds ? 1 : 0);
   gl.uniform1f(st.uA.uCloudPhase, cloudPhase);
+  const nowSec = performance.now() * 0.001;
+  gl.uniform4fv(st.uA.uCyclones, clouds ? updateCycloneUniforms(nowSec) : new Float32Array(12));
+  gl.uniform1f(st.uA.uCycTime, nowSec);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -2313,8 +2635,8 @@ function compassPolar(r: number, deg: number): [number, number] {
   const a = ((deg - 90) * Math.PI) / 180;
   return [150 + r * Math.cos(a), 150 + r * Math.sin(a)];
 }
-function compassSectorPath(i: number, r0: number, r1: number): string {
-  const a0 = i * COMPASS_STEP - COMPASS_STEP / 2, a1 = i * COMPASS_STEP + COMPASS_STEP / 2;
+function compassSectorPath(i: number, r0: number, r1: number, step = COMPASS_STEP): string {
+  const a0 = i * step - step / 2, a1 = i * step + step / 2;
   const [x0, y0] = compassPolar(r1, a0), [x1, y1] = compassPolar(r1, a1);
   const [x2, y2] = compassPolar(r0, a1), [x3, y3] = compassPolar(r0, a0);
   const f = (n: number) => n.toFixed(2);
@@ -2335,11 +2657,11 @@ function compassSplitLabel(s: string): string[] {
   return best;
 }
 // Largest font (in viewBox units) at which a label fits inside its 45° sector.
-function compassLabelFont(lines: string[], lx: number, ly: number): number {
+function compassLabelFont(lines: string[], lx: number, ly: number, nSectors = COMPASS_N): number {
   const dx = lx - 150, dy = ly - 150;
   const R = Math.hypot(dx, dy);
   const ux = dx / R, uy = dy / R; // radial direction
-  const half = Math.PI / COMPASS_N;
+  const half = Math.min(Math.PI / 3.1, Math.PI / nSectors);
   let fs = lines.length === 1 ? 13 : 11.5;
   for (let it = 0; it < 40; it++) {
     const w = Math.max(...lines.map((t) => t.length)) * fs * 0.56 + 3;
@@ -2387,15 +2709,24 @@ function CompassDialIcon({ size, dark }: { size: number; dark: boolean }) {
   );
 }
 
+type CompassSectorItem = { key: string; label: string; color: string; onPick: () => void };
 type CompassProps = {
   open: boolean; setOpen: (o: boolean) => void;
-  continent: number | null; dark: boolean; land: boolean;
-  label: (c: number) => string; allLabel: string; title: string; fontFamily: string;
-  onSelect: (c: number | null) => void; haptic: () => void; compact?: boolean;
+  dial: DialSelection; dark: boolean; land: boolean;
+  triggerLabel: string;
+  tabLabels: { continents: string; islands: string; waters: string };
+  contLabel: (c: number) => string;
+  islandLabel: (r: IslandRegion) => string;
+  waterLabel: (g: WaterGroup) => string;
+  allWorldLabel: string;
+  title: string; fontFamily: string;
+  onSelectDial: (d: DialSelection) => void;
+  haptic: () => void; compact?: boolean;
 };
 
 function CompassSelector(p: CompassProps) {
-  const { open, setOpen, continent, dark, land } = p;
+  const { open, setOpen, dial, dark, land } = p;
+  const [viewTab, setViewTab] = useState<DialTab>(dial.tab);
   const [rot, setRot] = useState(0);
   const rotRef = useRef(0);
   const animRef = useRef<number | null>(null);
@@ -2409,7 +2740,39 @@ function CompassSelector(p: CompassProps) {
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  const size = land ? 280 : Math.max(236, Math.min(260, vw - 130));
+  const size = land ? 276 : Math.max(236, Math.min(258, vw - 128));
+
+  const sectors: CompassSectorItem[] = viewTab === "continents"
+    ? COMPASS_ORDER.map((c) => ({
+        key: "c" + c,
+        label: p.contLabel(c),
+        color: COMPASS_COLORS[c],
+        onPick: () => p.onSelectDial({ tab: "continents", sel: c }),
+      }))
+    : viewTab === "islands"
+      ? ISLAND_REGIONS.map((r) => ({
+          key: "i_" + r.id,
+          label: p.islandLabel(r.id),
+          color: r.color,
+          onPick: () => p.onSelectDial({ tab: "islands", sel: r.id }),
+        }))
+      : WATER_GROUPS.map((g) => ({
+          key: "w_" + g.id,
+          label: p.waterLabel(g.id),
+          color: g.color,
+          onPick: () => p.onSelectDial({ tab: "waters", sel: g.id }),
+        }));
+
+  const N = sectors.length;
+  const step = 360 / N;
+  const hubLabel = viewTab === "continents" ? p.allWorldLabel : viewTab === "islands" ? p.islandLabel("all") : p.waterLabel("all");
+  const activeSectorIdx = (() => {
+    if (dial.tab !== viewTab) return -1;
+    if (dial.tab === "continents") return dial.sel === null ? -1 : COMPASS_ORDER.indexOf(dial.sel);
+    if (dial.tab === "islands") return dial.sel === "all" ? -1 : ISLAND_REGIONS.findIndex((r) => r.id === dial.sel);
+    return dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel);
+  })();
+  const hubActive = dial.tab === viewTab && activeSectorIdx === -1;
 
   const setR = (v: number) => { rotRef.current = v; setRot(v); };
   const stopAnim = () => { if (animRef.current !== null) { cancelAnimationFrame(animRef.current); animRef.current = null; } };
@@ -2417,202 +2780,279 @@ function CompassSelector(p: CompassProps) {
     stopAnim();
     const from = rotRef.current, delta = target - from, t0 = performance.now();
     if (Math.abs(delta) < 0.01) { setR(target); done && done(); return; }
-    const step = (now: number) => {
+    const stepFn = (now: number) => {
       const t = Math.min(1, (now - t0) / ms);
       const e = 1 - Math.pow(1 - t, 3);
       setR(from + delta * e);
-      if (t < 1) animRef.current = requestAnimationFrame(step);
+      if (t < 1) animRef.current = requestAnimationFrame(stepFn);
       else { animRef.current = null; done && done(); }
     };
-    animRef.current = requestAnimationFrame(step);
+    animRef.current = requestAnimationFrame(stepFn);
   };
   useEffect(() => () => stopAnim(), []);
 
-  // When opening, turn the dial so the current continent sits under the index jewel.
   useEffect(() => {
     if (!open) return;
     stopAnim();
-    const want = continent !== null && COMPASS_ORDER.includes(continent) ? -COMPASS_ORDER.indexOf(continent) * COMPASS_STEP : rotRef.current;
-    setR(rotRef.current + compassNorm(want - rotRef.current));
+    setViewTab(dial.tab);
+    const idx = dial.tab === "continents"
+      ? (dial.sel === null ? -1 : COMPASS_ORDER.indexOf(dial.sel))
+      : dial.tab === "islands"
+        ? (dial.sel === "all" ? -1 : ISLAND_REGIONS.findIndex((r) => r.id === dial.sel))
+        : (dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel));
+    const stp = dial.tab === "continents" ? 45 : dial.tab === "islands" ? 90 : 120;
+    setR(idx >= 0 ? -idx * stp : 0);
     const t = window.setTimeout(() => wheelRef.current && wheelRef.current.focus({ preventScroll: true }), 30);
     return () => window.clearTimeout(t);
   }, [open]);
 
+  const switchTab = (next: DialTab) => {
+    if (next === viewTab) return;
+    p.haptic();
+    stopAnim();
+    setViewTab(next);
+    const idx = dial.tab === next
+      ? (next === "continents"
+          ? (dial.sel === null ? -1 : COMPASS_ORDER.indexOf(dial.sel as number))
+          : next === "islands"
+            ? (dial.sel === "all" ? -1 : ISLAND_REGIONS.findIndex((r) => r.id === dial.sel))
+            : (dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel)))
+      : -1;
+    const stp = next === "continents" ? 45 : next === "islands" ? 90 : 120;
+    setR(idx >= 0 ? -idx * stp : 0);
+  };
+
   const close = () => { stopAnim(); setOpen(false); window.setTimeout(() => triggerRef.current && triggerRef.current.focus({ preventScroll: true }), 20); };
 
-  const choose = (c: number | null) => {
+  const chooseHub = () => {
     p.haptic();
-    if (c === null) {
-      p.onSelect(null);
-      window.setTimeout(() => close(), 260);
-      return;
-    }
-    const target = rotRef.current + compassNorm(-COMPASS_ORDER.indexOf(c) * COMPASS_STEP - rotRef.current);
-    animateTo(target, 420);
-    p.onSelect(c);
-    window.setTimeout(() => close(), 520);
+    if (viewTab === "continents") p.onSelectDial({ tab: "continents", sel: null });
+    else if (viewTab === "islands") p.onSelectDial({ tab: "islands", sel: "all" });
+    else p.onSelectDial({ tab: "waters", sel: "all" });
+    window.setTimeout(() => close(), 240);
   };
 
-  const sectorAtIndex = (r: number) => COMPASS_ORDER[(((Math.round(-r / COMPASS_STEP) % COMPASS_N) + COMPASS_N) % COMPASS_N)];
+  const chooseIdx = (idx: number) => {
+    p.haptic();
+    const target = rotRef.current + compassNorm(-idx * step - rotRef.current);
+    animateTo(target, 400);
+    sectors[idx].onPick();
+    window.setTimeout(() => close(), 480);
+  };
+
+  const sectorIdxAtIndex = (r: number) => (((Math.round(-r / step) % N) + N) % N);
 
   const settle = (velocity: number) => {
-    // Momentum glide, then detent snap to the nearest sector.
-    let v = Math.max(-1.6, Math.min(1.6, velocity)); // deg per ms
+    let v = Math.max(-1.6, Math.min(1.6, velocity));
     let last = performance.now();
-    let lastDetent = Math.round(rotRef.current / COMPASS_STEP);
+    let lastDetent = Math.round(rotRef.current / step);
     const glide = (now: number) => {
-      const dt = Math.min(40, now - last); last = now;
+      const dt = Math.min(32, Math.max(1, now - last));
+      last = now;
+      v *= Math.pow(0.92, dt / 16);
       setR(rotRef.current + v * dt);
-      v *= Math.pow(0.94, dt / 16.7);
-      const d = Math.round(rotRef.current / COMPASS_STEP);
-      if (d !== lastDetent) { lastDetent = d; p.haptic(); }
+      const det = Math.round(rotRef.current / step);
+      if (det !== lastDetent) { lastDetent = det; p.haptic(); }
       if (Math.abs(v) > 0.04) { animRef.current = requestAnimationFrame(glide); return; }
-      animRef.current = null;
-      const snap = Math.round(rotRef.current / COMPASS_STEP) * COMPASS_STEP;
+      const snap = Math.round(rotRef.current / step) * step;
       animateTo(snap, 260, () => {
-        const s = sectorAtIndex(snap);
-        if (continent !== s) { p.haptic(); p.onSelect(s); }
+        const picked = sectorIdxAtIndex(snap);
+        sectors[picked].onPick();
+        window.setTimeout(() => close(), 240);
       });
     };
-    if (Math.abs(v) > 0.04) animRef.current = requestAnimationFrame(glide);
-    else glide(performance.now());
+    animRef.current = requestAnimationFrame(glide);
   };
 
-  const angleOf = (e: { clientX: number; clientY: number }) => {
-    const el = wheelRef.current; if (!el) return 0;
-    const b = el.getBoundingClientRect();
-    return (Math.atan2(e.clientX - (b.left + b.width / 2), -(e.clientY - (b.top + b.height / 2))) * 180) / Math.PI;
+  const angleOf = (clientX: number, clientY: number) => {
+    const r = wheelRef.current!.getBoundingClientRect();
+    return (Math.atan2(clientY - (r.top + r.height / 2), clientX - (r.left + r.width / 2)) * 180) / Math.PI;
   };
+
   const onDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     e.stopPropagation();
+    const t = e.target as Element | null;
+    if (t && t.closest("[data-compass-all]")) return;
     stopAnim();
-    suppressClick.current = false;
-    drag.current = { id: e.pointerId, last: angleOf(e), moved: false, sx: e.clientX, sy: e.clientY, vel: 0, t: performance.now(), target: e.target as Element };
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: e.pointerId, last: angleOf(e.clientX, e.clientY), moved: false, sx: e.clientX, sy: e.clientY, vel: 0, t: performance.now(), target: t };
   };
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    const d = drag.current; if (!d || d.id !== e.pointerId) return;
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
     e.stopPropagation();
-    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 7) d.moved = true;
-    if (!d.moved) return;
-    const a = angleOf(e);
-    const delta = compassNorm(a - d.last);
-    d.last = a;
-    const now = performance.now();
-    const dt = Math.max(1, now - d.t);
-    d.vel = d.vel * 0.6 + (delta / dt) * 0.4;
-    d.t = now;
-    setR(rotRef.current + delta);
+    const a = angleOf(e.clientX, e.clientY);
+    const da = compassNorm(a - d.last);
+    const now = performance.now(), dt = Math.max(1, now - d.t);
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8) d.moved = true;
+    if (d.moved) {
+      const prevDet = Math.round(rotRef.current / step);
+      setR(rotRef.current + da);
+      if (Math.round(rotRef.current / step) !== prevDet) p.haptic();
+      d.vel = d.vel * 0.4 + (da / dt) * 0.6;
+    }
+    d.last = a; d.t = now;
   };
   const onUp = (e: ReactPointerEvent<SVGSVGElement>) => {
-    const d = drag.current; if (!d || d.id !== e.pointerId) return;
-    e.stopPropagation();
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
     drag.current = null;
+    e.stopPropagation();
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     if (d.moved) {
       suppressClick.current = true;
-      const stale = performance.now() - d.t > 90;
-      settle(stale ? 0 : d.vel);
+      window.setTimeout(() => { suppressClick.current = false; }, 120);
+      settle(d.vel);
       return;
     }
-    const t = d.target;
-    const sec = t && (t.closest("[data-compass-sector]") as Element | null);
-    const hub = t && t.closest("[data-compass-hub]");
-    if (hub) choose(null);
-    else if (sec) choose(Number(sec.getAttribute("data-compass-sector")));
+    const sec = d.target && (d.target.closest("[data-compass-sector]") as Element | null);
+    if (sec) {
+      const idx = Number(sec.getAttribute("data-compass-idx"));
+      if (!Number.isNaN(idx) && idx >= 0 && idx < N) {
+        suppressClick.current = true;
+        window.setTimeout(() => { suppressClick.current = false; }, 120);
+        chooseIdx(idx);
+      }
+    }
   };
-  const onCancel = () => { if (drag.current && drag.current.moved) settle(0); drag.current = null; };
+  const onCancel = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (drag.current && drag.current.id === e.pointerId) drag.current = null;
+  };
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); close(); }
-      else if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
-        const cur = continent === null ? (dir > 0 ? -1 : 0) : COMPASS_ORDER.indexOf(continent);
-        const next = COMPASS_ORDER[((cur + dir) % COMPASS_N + COMPASS_N) % COMPASS_N];
-        p.haptic();
-        animateTo(rotRef.current + compassNorm(-next * COMPASS_STEP - rotRef.current), 320);
-        p.onSelect(next);
-      } else if (e.key === "Home" || e.key === "a" || e.key === "A") {
-        e.preventDefault(); choose(null);
-      }
-    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, continent]);
+  }, [open]);
 
-  const currentLabel = continent === null ? p.allLabel : p.label(continent);
-  const brassText = dark ? "#f6dfa0" : "#5a3d0c";
-  const faceText = dark ? "#f4ead2" : "#2b2114";
+  const brassBorder = dark ? "rgba(232,196,118,0.52)" : "rgba(138,96,24,0.48)";
+  const brassBg = dark
+    ? "linear-gradient(180deg, rgba(36,28,16,0.92), rgba(14,16,24,0.92))"
+    : "linear-gradient(180deg, rgba(255,248,228,0.95), rgba(242,226,184,0.94))";
+  const brassText = dark ? "#f7e3b0" : "#4a320a";
+  const faceFill = dark ? "#0a1628" : "#f7eed6";
+  const sectorLabelColor = dark ? "#f8ead0" : "#2f2008";
 
-  const ticks = [];
-  for (let k = 0; k < 72; k++) {
-    const a = k * 5, major = k % 6 === 0, mid = k % 3 === 0;
-    const [x0, y0] = compassPolar(major ? 128 : mid ? 131 : 134, a), [x1, y1] = compassPolar(139, a);
-    ticks.push(<line key={k} x1={x0.toFixed(2)} y1={y0.toFixed(2)} x2={x1.toFixed(2)} y2={y1.toFixed(2)} stroke={major ? "#4a3008" : "#5e3f0e"} strokeWidth={major ? 1.6 : 0.9} strokeLinecap="round" opacity={major ? 0.9 : 0.7} />);
-  }
-  const dots = [];
-  for (let k = 0; k < COMPASS_N; k++) {
-    const [x, y] = compassPolar(143.5, k * COMPASS_STEP + COMPASS_STEP / 2);
-    dots.push(<circle key={k} cx={x.toFixed(2)} cy={y.toFixed(2)} r="2.1" fill="#fff0bf" stroke="#5a3d0c" strokeWidth="0.7" />);
-  }
+  const ticks = useMemo(() => {
+    const els: ReactElement[] = [];
+    for (let k = 0; k < 72; k++) {
+      const a = k * 5, major = k % 6 === 0, mid = k % 3 === 0;
+      const [x0, y0] = compassPolar(major ? 127 : mid ? 131 : 134, a);
+      const [x1, y1] = compassPolar(138.5, a);
+      els.push(<line key={k} x1={x0} y1={y0} x2={x1} y2={y1} stroke={major ? "#4a3008" : "#6c4810"} strokeWidth={major ? 1.5 : 0.85} strokeLinecap="round" opacity={major ? 0.9 : 0.55} />);
+    }
+    return els;
+  }, []);
+
+  const stop = (e: ReactPointerEvent<HTMLElement>) => e.stopPropagation();
+  const activeColor = activeSectorIdx >= 0 ? sectors[activeSectorIdx].color : "#d9ad52";
+  const footerLabel = activeSectorIdx >= 0 ? sectors[activeSectorIdx].label : hubLabel;
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        data-compass-trigger
-        data-cont-bar
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={p.title + ": " + currentLabel}
-        className="wm-ctl"
-        onPointerDown={(e) => e.stopPropagation()}
-        onPointerUp={(e) => e.stopPropagation()}
-        onClick={() => { p.haptic(); setOpen(!open); }}
-        style={{
-          pointerEvents: "auto", alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 8,
-          height: 44, padding: "3px 14px 3px 4px", borderRadius: 999, cursor: "pointer", touchAction: "manipulation",
-          fontFamily: p.fontFamily, color: brassText, maxWidth: "100%",
-          border: "1.5px solid " + (dark ? "rgba(246,214,140,0.75)" : "rgba(122,84,20,0.7)"),
-          background: dark
-            ? "linear-gradient(180deg, rgba(58,44,18,0.92), rgba(20,18,14,0.92))"
-            : "linear-gradient(180deg, rgba(255,246,220,0.96), rgba(236,214,160,0.96))",
-          boxShadow: "0 3px 10px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,240,200,0.45), inset 0 -1px 0 rgba(90,60,10,0.35)",
-          backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
-        }}
-      >
-        <span style={{ display: "flex", borderRadius: "50%", boxShadow: "0 1px 3px rgba(0,0,0,0.45)", transform: continent !== null && COMPASS_ORDER.includes(continent) ? "rotate(" + (-COMPASS_ORDER.indexOf(continent) * COMPASS_STEP) + "deg)" : "none", transition: "transform 420ms cubic-bezier(.2,.8,.2,1)" }}>
-          <CompassDialIcon size={36} dark={dark} />
-        </span>
-        <span data-compass-current style={p.compact && currentLabel.length > 11
-          ? { fontSize: 11.5, fontWeight: 700, lineHeight: 1.1, letterSpacing: 0.1, whiteSpace: "normal", overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", textAlign: "left" } as CSSProperties
-          : { fontSize: 13.5, fontWeight: 700, letterSpacing: 0.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{currentLabel}</span>
-        <span aria-hidden="true" style={{ fontSize: 11, opacity: 0.7, marginLeft: -2 }}>▾</span>
-      </button>
+      <div style={{ display: "flex", alignItems: "center", pointerEvents: "none" }}>
+        <button
+          ref={triggerRef}
+          type="button"
+          data-compass-trigger
+          aria-label={p.title + ": " + p.triggerLabel}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          className="wm-ctl"
+          onPointerDown={stop}
+          onPointerUp={stop}
+          onClick={() => { p.haptic(); setOpen(!open); }}
+          style={{
+            pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: p.compact ? 6 : 8,
+            height: p.compact ? 42 : 36, maxWidth: p.compact ? "min(52vw, 220px)" : "min(62vw, 240px)",
+            padding: p.compact ? "0 11px 0 6px" : "0 12px 0 6px", borderRadius: 999, cursor: "pointer",
+            fontFamily: p.fontFamily, touchAction: "manipulation",
+            border: "1px solid " + brassBorder, background: brassBg, color: brassText,
+            boxShadow: "0 4px 14px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,244,200,0.24)",
+            backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+          }}
+        >
+          <CompassDialIcon size={25} dark={dark} />
+          <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: 0.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {p.triggerLabel}
+          </span>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+            style={{ opacity: 0.72, transform: open ? "rotate(180deg)" : "none", transition: "transform 180ms ease", flex: "0 0 auto" }}>
+            <path d="M5 9l7 7 7-7" />
+          </svg>
+        </button>
+      </div>
 
       {open && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={p.title}
           data-compass-backdrop
-          onPointerDown={(e) => e.stopPropagation()}
-          onPointerUp={(e) => e.stopPropagation()}
-          onClick={() => close()}
+          onPointerDown={stop}
+          onPointerUp={stop}
+          onClick={close}
           style={{
-            position: "fixed", inset: 0, zIndex: 6, pointerEvents: "auto", display: "flex", alignItems: "center", justifyContent: "center",
-            background: dark ? "rgba(2,6,14,0.46)" : "rgba(10,30,55,0.28)",
-            backdropFilter: "blur(2px)", WebkitBackdropFilter: "blur(2px)",
+            position: "fixed", inset: 0, zIndex: 42, pointerEvents: "auto", display: "flex", alignItems: "center", justifyContent: "center",
+            background: dark ? "rgba(3,8,18,0.68)" : "rgba(18,28,44,0.44)",
+            backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
             animation: "tnCompassFade 200ms ease both",
           }}
         >
-          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={p.title}
-            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, animation: "tnCompassIn 320ms cubic-bezier(.2,.9,.25,1.1) both" }}>
+          <div
+            data-compass-wheel
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 12,
+              padding: "0 12px", maxWidth: "100%", boxSizing: "border-box",
+              animation: "tnCompassIn 300ms cubic-bezier(.2,.85,.25,1) both",
+            }}
+          >
+            <div
+              role="tablist"
+              aria-label={p.title}
+              data-compass-tabs
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 3, padding: 3, borderRadius: 999,
+                border: "1.2px solid " + (dark ? "rgba(246,214,140,0.58)" : "rgba(122,84,20,0.52)"),
+                background: dark
+                  ? "linear-gradient(180deg, rgba(30,24,14,0.94), rgba(12,14,22,0.94))"
+                  : "linear-gradient(180deg, rgba(255,248,228,0.97), rgba(238,220,174,0.96))",
+                boxShadow: "0 6px 18px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,244,200,0.22)",
+              }}
+            >
+              {(["continents", "islands", "waters"] as DialTab[]).map((tabId) => {
+                const on = viewTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    data-compass-tab={tabId}
+                    onClick={() => switchTab(tabId)}
+                    style={{
+                      border: "none", borderRadius: 999, cursor: "pointer", touchAction: "manipulation",
+                      padding: "6px 13px", fontFamily: p.fontFamily, fontSize: 12.5,
+                      fontWeight: on ? 800 : 600, letterSpacing: 0.2, whiteSpace: "nowrap",
+                      background: on
+                        ? "linear-gradient(180deg, #f9e3a4 0%, #d4a444 65%, #a77822 100%)"
+                        : "transparent",
+                      color: on ? "#382405" : brassText,
+                      boxShadow: on ? "0 2px 6px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,250,225,0.65)" : "none",
+                      transition: "background 160ms ease, color 160ms ease",
+                    }}
+                  >
+                    {p.tabLabels[tabId]}
+                  </button>
+                );
+              })}
+            </div>
+
             <svg
               ref={wheelRef}
-              data-compass-wheel
-              tabIndex={0}
-              role="group"
-              aria-label={p.title}
+              tabIndex={-1}
               width={size}
               height={size}
               viewBox="0 0 300 300"
@@ -2620,107 +3060,112 @@ function CompassSelector(p: CompassProps) {
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onCancel}
-              style={{ display: "block", touchAction: "none", outline: "none", overflow: "visible", cursor: "grab", filter: "drop-shadow(0 18px 30px rgba(0,0,0,0.55))" }}
+              style={{ display: "block", touchAction: "none", userSelect: "none", WebkitUserSelect: "none", cursor: "grab", overflow: "visible", filter: "drop-shadow(0 18px 34px rgba(0,0,0,0.55))", outline: "none" }}
             >
               <defs>
-                <radialGradient id="tncBrass" cx="34%" cy="26%" r="85%">
-                  <stop offset="0%" stopColor="#fff1c4" /><stop offset="28%" stopColor="#e2b85c" /><stop offset="55%" stopColor="#b8862f" /><stop offset="80%" stopColor="#8a5f1c" /><stop offset="100%" stopColor="#5e3f0c" />
+                <radialGradient id="tncBrassRim" cx="34%" cy="26%" r="78%">
+                  <stop offset="0%" stopColor="#fdf0bf" /><stop offset="28%" stopColor="#dfB458" /><stop offset="62%" stopColor="#a7792b" /><stop offset="88%" stopColor="#6f4c14" /><stop offset="100%" stopColor="#462e08" />
                 </radialGradient>
-                <linearGradient id="tncBrushed" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#f8e3a0" /><stop offset="22%" stopColor="#b98a34" /><stop offset="45%" stopColor="#f1d68a" /><stop offset="68%" stopColor="#9c6d22" /><stop offset="100%" stopColor="#e6c476" />
-                </linearGradient>
-                <radialGradient id="tncFace" cx="50%" cy="42%" r="62%">
-                  {dark
-                    ? [<stop key="a" offset="0%" stopColor="#1a2c4a" />, <stop key="b" offset="70%" stopColor="#0c1830" />, <stop key="c" offset="100%" stopColor="#060d1c" />]
-                    : [<stop key="a" offset="0%" stopColor="#fbf3df" />, <stop key="b" offset="72%" stopColor="#f1e3c2" />, <stop key="c" offset="100%" stopColor="#dcc79a" />]}
+                <radialGradient id="tncBrassHub" cx="36%" cy="30%" r="76%">
+                  <stop offset="0%" stopColor="#fff6d4" /><stop offset="40%" stopColor="#e3b85d" /><stop offset="78%" stopColor="#a67728" /><stop offset="100%" stopColor="#6d4912" />
                 </radialGradient>
-                <radialGradient id="tncHub" cx="36%" cy="30%" r="78%">
-                  <stop offset="0%" stopColor="#fff3c8" /><stop offset="40%" stopColor="#dcb25a" /><stop offset="78%" stopColor="#9a6c22" /><stop offset="100%" stopColor="#5e3f0c" />
+                <radialGradient id="tncFace" cx="50%" cy="44%" r="60%">
+                  <stop offset="0%" stopColor={dark ? "#132645" : "#fbf4df"} /><stop offset="100%" stopColor={faceFill} />
                 </radialGradient>
-                <radialGradient id="tncShade" cx="50%" cy="50%" r="50%">
-                  <stop offset="78%" stopColor="rgba(0,0,0,0)" /><stop offset="100%" stopColor={dark ? "rgba(0,0,0,0.55)" : "rgba(80,50,10,0.28)"} />
-                </radialGradient>
-                <clipPath id="tncFaceClip"><circle cx="150" cy="150" r="124" /></clipPath>
               </defs>
 
-              {/* Outer bezel */}
-              <circle cx="150" cy="150" r="148" fill="url(#tncBrass)" stroke="#3e2806" strokeWidth="1.5" />
-              <circle cx="150" cy="150" r="143" fill="none" stroke="url(#tncBrushed)" strokeWidth="7" opacity="0.55" />
+              <circle cx="150" cy="150" r="147" fill="url(#tncBrassRim)" stroke="#3e2806" strokeWidth="2.2" />
+              <circle cx="150" cy="150" r="141.5" fill="none" stroke="#fff0be" strokeWidth="1" opacity="0.58" />
+              <circle cx="150" cy="150" r="125" fill="none" stroke="#53370a" strokeWidth="1.6" />
               {ticks}
-              {dots}
-              <circle cx="150" cy="150" r="126.5" fill="url(#tncBrushed)" stroke="#4a3008" strokeWidth="1" />
-              <circle cx="150" cy="150" r="124" fill="url(#tncFace)" />
+              <circle cx="150" cy="150" r="124" fill="url(#tncFace)" stroke="#53370a" strokeWidth="1.6" />
 
-              {/* Rotating dial */}
-              <g transform={"rotate(" + rot.toFixed(3) + " 150 150)"}>
-                <g clipPath="url(#tncFaceClip)">
-                  {COMPASS_ORDER.map((c, i) => {
-                    const on = continent === c;
-                    return (
-                      <path key={c} d={compassSectorPath(i, 47, 124)} fill={COMPASS_COLORS[c]}
-                        opacity={on ? (dark ? 0.78 : 0.72) : (dark ? 0.2 : 0.24)}
-                        style={{ transition: "opacity 260ms ease" }} />
-                    );
-                  })}
-                  {/* engraved concentric rings */}
-                  <circle cx="150" cy="150" r="112" fill="none" stroke={dark ? "rgba(232,200,120,0.22)" : "rgba(110,76,20,0.22)"} strokeWidth="0.7" />
-                  <circle cx="150" cy="150" r="70" fill="none" stroke={dark ? "rgba(232,200,120,0.16)" : "rgba(110,76,20,0.16)"} strokeWidth="0.6" />
-                </g>
-                {COMPASS_ORDER.map((c, i) => {
-                  const a = i * COMPASS_STEP - COMPASS_STEP / 2;
-                  const [x0, y0] = compassPolar(47, a), [x1, y1] = compassPolar(124, a);
-                  return <line key={c} x1={x0} y1={y0} x2={x1} y2={y1} stroke={dark ? "rgba(236,204,126,0.55)" : "rgba(110,76,20,0.5)"} strokeWidth="1" />;
-                })}
-                {COMPASS_ORDER.map((c, i) => {
-                  const on = continent === c;
-                  if (!on) return null;
-                  return <path key={c} d={compassSectorPath(i, 49, 121)} fill="none" stroke={dark ? "#ffe6a0" : "#8a5f14"} strokeWidth="2.2" strokeLinejoin="round" opacity="0.95" />;
-                })}
-                {COMPASS_ORDER.map((c, i) => {
-                  const on = continent === c;
-                  const [lx, ly] = compassPolar(86, i * COMPASS_STEP);
-                  const lines = compassSplitLabel(p.label(c));
-                  const fs = compassLabelFont(lines, lx, ly);
-                  const fill = on ? (dark ? "#fffaf0" : "#1c1408") : faceText;
+              <g data-compass-rotor transform={"rotate(" + rot.toFixed(2) + " 150 150)"}>
+                {sectors.map((sec, i) => {
+                  const a = i * step;
+                  const active = i === activeSectorIdx;
+                  const rLabel = N <= 4 ? 86 : 87.5;
+                  const [lx, ly] = compassPolar(rLabel, a);
+                  const [s0x, s0y] = compassPolar(46, a - step / 2);
+                  const [s1x, s1y] = compassPolar(124, a - step / 2);
+                  const lines = compassSplitLabel(sec.label);
+                  const fs = compassLabelFont(lines, lx, ly, N);
                   return (
-                    <g key={c} data-compass-sector={c} data-cont-btn={c} role="button" tabIndex={0} aria-label={p.label(c)} aria-pressed={on}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(c); } }}
-                      style={{ cursor: "pointer", outline: "none" }}>
-                      {/* generous invisible hit area for the sector */}
-                      <path d={compassSectorPath(i, 47, 124)} fill="transparent" />
-                      <g transform={"rotate(" + (-rot).toFixed(3) + " " + lx.toFixed(2) + " " + ly.toFixed(2) + ")"}>
-                        <text data-compass-label={c} x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily}
-                          fontSize={fs} fontWeight={on ? 800 : 650} fill={fill} style={{ pointerEvents: "none", paintOrder: "stroke", stroke: dark ? "rgba(4,8,18,0.55)" : "rgba(255,250,236,0.6)", strokeWidth: 2.2 }}>
-                          {lines.map((s, k) => (
-                            <tspan key={k} x={lx} dy={k === 0 ? (lines.length > 1 ? -fs * 0.55 : 0) : fs * 1.12}>{s}</tspan>
-                          ))}
-                        </text>
+                    <g
+                      key={sec.key}
+                      data-compass-sector={sec.key}
+                      data-compass-idx={i}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={sec.label}
+                      aria-pressed={active}
+                      onClick={(e) => { e.stopPropagation(); if (suppressClick.current) return; chooseIdx(i); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chooseIdx(i); } }}
+                      style={{ cursor: "pointer" }}
+                    >
+                      <path
+                        d={compassSectorPath(i, 46, 124, step)}
+                        fill={sec.color}
+                        fillOpacity={active ? (dark ? 0.50 : 0.44) : (dark ? 0.16 : 0.17)}
+                        stroke={active ? "#f9e3a4" : "none"}
+                        strokeWidth={active ? 1.8 : 0}
+                      />
+                      <line x1={s0x} y1={s0y} x2={s1x} y2={s1y} stroke={dark ? "rgba(232,196,118,0.45)" : "rgba(130,90,22,0.42)"} strokeWidth="1.1" />
+                      <g transform={"rotate(" + (-rot).toFixed(2) + " " + lx.toFixed(2) + " " + ly.toFixed(2) + ")"}>
+                        {lines.length === 1 ? (
+                          <text data-compass-label x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily} fontSize={fs} fontWeight={active ? 800 : 700}
+                            fill={sectorLabelColor} style={{ pointerEvents: "none" }}>{lines[0]}</text>
+                        ) : (
+                          <text data-compass-label x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily} fontSize={fs} fontWeight={active ? 800 : 700}
+                            fill={sectorLabelColor} style={{ pointerEvents: "none" }}>
+                            <tspan x={lx} dy={-fs * 0.58}>{lines[0]}</tspan>
+                            <tspan x={lx} dy={fs * 1.18}>{lines[1]}</tspan>
+                          </text>
+                        )}
                       </g>
                     </g>
                   );
                 })}
-                <circle cx="150" cy="150" r="124" fill="url(#tncShade)" pointerEvents="none" />
+                <circle cx="150" cy="150" r="122" fill="none" stroke={dark ? "rgba(232,196,118,0.34)" : "rgba(138,96,24,0.32)"} strokeWidth="0.9" strokeDasharray="3 3" pointerEvents="none" />
               </g>
 
-              {/* Centre hub: All */}
-              <g data-compass-hub data-cont-btn="all" role="button" tabIndex={0} aria-label={p.allLabel} aria-pressed={continent === null}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(null); } }} style={{ cursor: "pointer", outline: "none" }}>
-                <circle cx="150" cy="150" r="47" fill="url(#tncBrushed)" stroke="#4a3008" strokeWidth="1.2" />
-                <circle cx="150" cy="150" r="42.5" fill="url(#tncHub)" stroke={continent === null ? "#fff1c2" : "#6a4712"} strokeWidth={continent === null ? 2.4 : 1} />
-                <circle cx="150" cy="150" r="38" fill="none" stroke="rgba(70,46,8,0.45)" strokeWidth="0.8" strokeDasharray="1.2 2.2" />
+              <g
+                data-compass-all
+                role="button"
+                tabIndex={0}
+                aria-label={hubLabel}
+                aria-pressed={hubActive}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); chooseHub(); }}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chooseHub(); } }}
+                style={{ cursor: "pointer" }}
+              >
+                <circle cx="150" cy="150" r="46" fill="url(#tncBrassHub)" stroke="#4a3008" strokeWidth="2.2" />
+                <circle cx="150" cy="150" r="40.5" fill="none" stroke={hubActive ? "#fff8d6" : "rgba(82,54,10,0.45)"} strokeWidth={hubActive ? 2.2 : 1} />
                 <g fill="none" stroke="#4e340a" strokeWidth="1.1" opacity="0.55" pointerEvents="none">
-                  <circle cx="150" cy="137" r="9.5" />
-                  <ellipse cx="150" cy="137" rx="4" ry="9.5" />
-                  <path d="M140.5 137h19M142.2 132.5h15.6M142.2 141.5h15.6" />
+                  <circle cx="150" cy="135" r="9" />
+                  <ellipse cx="150" cy="135" rx="3.8" ry="9" />
+                  <path d="M141 135h18M142.6 130.8h14.8M142.6 139.2h14.8" />
                 </g>
-                <text data-compass-all-label x="150" y="160" textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily} fontSize={p.allLabel.length > 4 ? 11 : 13.5} fontWeight={800}
-                  fill="#3a2606" style={{ pointerEvents: "none" }}>{p.allLabel}</text>
+                {(() => {
+                  const hLines = hubLabel.length > 8 ? compassSplitLabel(hubLabel) : [hubLabel];
+                  const hFs = hLines.length > 1 ? Math.min(10.5, 66 / Math.max(hLines[0].length, hLines[1].length)) : (hubLabel.length > 5 ? 10.5 : 13);
+                  return hLines.length === 1 ? (
+                    <text data-compass-all-label x="150" y="159" textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily} fontSize={hFs} fontWeight={800}
+                      fill="#3a2606" style={{ pointerEvents: "none" }}>{hLines[0]}</text>
+                  ) : (
+                    <text data-compass-all-label x="150" y="157" textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily} fontSize={hFs} fontWeight={800}
+                      fill="#3a2606" style={{ pointerEvents: "none" }}>
+                      <tspan x="150" dy={-hFs * 0.45}>{hLines[0]}</tspan>
+                      <tspan x="150" dy={hFs * 1.12}>{hLines[1]}</tspan>
+                    </text>
+                  );
+                })()}
               </g>
 
-              {/* Fixed index jewel (marks the chosen sector; not a north indicator) */}
               <g pointerEvents="none" data-compass-index>
                 <path d="M150 1 L159 13 L150 25 L141 13 Z" fill="#fff4cc" stroke="#5a3d0c" strokeWidth="1.4" strokeLinejoin="round" />
-                <path d="M150 5 L155.5 13 L150 21 L144.5 13 Z" fill={continent === null ? "#d9ad52" : COMPASS_COLORS[continent] || "#d9ad52"} stroke="#7a5414" strokeWidth="0.6" />
+                <path d="M150 5 L155.5 13 L150 21 L144.5 13 Z" fill={activeColor} stroke="#7a5414" strokeWidth="0.6" />
                 <path d="M146 30 L154 30 L150 37 Z" fill="#ffe9a8" stroke="#5a3d0c" strokeWidth="0.8" strokeLinejoin="round" />
               </g>
             </svg>
@@ -2728,7 +3173,7 @@ function CompassSelector(p: CompassProps) {
               padding: "5px 14px", borderRadius: 999, fontFamily: p.fontFamily, fontSize: 13, fontWeight: 700, letterSpacing: 0.3,
               color: brassText, border: "1px solid " + (dark ? "rgba(246,214,140,0.6)" : "rgba(122,84,20,0.55)"),
               background: dark ? "rgba(16,14,10,0.85)" : "rgba(255,248,228,0.92)", boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-            }}>{currentLabel}</div>
+            }}>{footerLabel}</div>
           </div>
         </div>
       )}
@@ -2766,13 +3211,18 @@ export default function WorldMap() {
   const [size, setSize] = useState({ w: 390, h: 780 });
   const [continent, setContinent] = useState<number | null>(null);
   // Compass wheel selection: null = All, 0..6 = continent, COMPASS_MISSED = Most missed.
-  const [wheelSel, setWheelSelState] = useState<number | null>(null);
-  const wheelSelRef = useRef<number | null>(null);
-  const setWheelSel = (w: number | null) => { wheelSelRef.current = w; setWheelSelState(w); };
+  const [dial, setDialState] = useState<DialSelection>({ tab: "continents", sel: null });
+  const dialRef = useRef<DialSelection>({ tab: "continents", sel: null });
+  const setDial = (d: DialSelection) => { dialRef.current = d; setDialState(d); };
   const [quizNote, setQuizNote] = useState<string | null>(null);
   const quizNoteTimer = useRef<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [selectedWater, setSelectedWater] = useState<number | null>(null);
+  const [hoverWater, setHoverWater] = useState<number | null>(null);
+  const [quizTipOpen, setQuizTipOpen] = useState(false);
+  const waterName = (w: WaterFeature) => (lang === "en" ? w.name : w.i18n[li] || w.name);
+  const waterKindLabel = (k: WaterKind) => (k === "ocean" ? T.waterOcean : k === "sea" ? T.waterSea : T.waterRiver);
   const continentRef = useRef<number | null>(null);
   continentRef.current = continent;
 
@@ -2916,14 +3366,16 @@ export default function WorldMap() {
     animateGlobeTo(quatFromLonLat(gc.cLon, gc.cLat), z, 880);
   };
 
-  const triggerFlightArc = (fromIdx: number, toIdx: number) => {
-    if (fromIdx === toIdx) return;
-    const a = GLOBE_COUNTRIES[fromIdx];
-    const b = GLOBE_COUNTRIES[toIdx];
-    if (!a || !b) return;
+  const focusWater = (i: number) => {
+    const w = WATER_FEATURES[i];
+    if (!w) return;
+    animateGlobeTo(quatFromLonLat(w.lon, w.lat), w.zoom, 880);
+  };
+
+  const triggerFlightArcLL = (lon0: number, lat0: number, lon1: number, lat1: number) => {
     if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
-    const lam0 = a.cLon * DEG, phi0 = a.cLat * DEG;
-    const lam1 = b.cLon * DEG, phi1 = b.cLat * DEG;
+    const lam0 = lon0 * DEG, phi0 = lat0 * DEG;
+    const lam1 = lon1 * DEG, phi1 = lat1 * DEG;
     const u0: [number, number, number] = [Math.cos(phi0) * Math.sin(lam0), Math.sin(phi0), Math.cos(phi0) * Math.cos(lam0)];
     const u1: [number, number, number] = [Math.cos(phi1) * Math.sin(lam1), Math.sin(phi1), Math.cos(phi1) * Math.cos(lam1)];
     const dot = Math.max(-1, Math.min(1, u0[0] * u1[0] + u0[1] * u1[1] + u0[2] * u1[2]));
@@ -2932,6 +3384,18 @@ export default function WorldMap() {
     const lift = Math.min(0.28, 0.05 + 0.18 * (omega / Math.PI));
     flightArcRef.current = { u0, u1, omega, lift, startMs: performance.now(), durMs: 720, fadeOutMs: null };
     scheduleGlobeDraw();
+  };
+
+  const triggerFlightArc = (fromIdx: number, toIdx: number, isWater = false) => {
+    if (fromIdx === toIdx) return;
+    if (isWater) {
+      const a = WATER_FEATURES[fromIdx], b = WATER_FEATURES[toIdx];
+      if (a && b) triggerFlightArcLL(a.lon, a.lat, b.lon, b.lat);
+      return;
+    }
+    const a = GLOBE_COUNTRIES[fromIdx], b = GLOBE_COUNTRIES[toIdx];
+    if (!a || !b) return;
+    triggerFlightArcLL(a.cLon, a.cLat, b.cLon, b.cLat);
   };
 
   const fadeOutFlightArc = () => {
@@ -2964,8 +3428,9 @@ export default function WorldMap() {
   const startQuestion = (mode: QuizMode, prev: QuizState | null, fresh = false) => {
     clearQuizTimers();
     setWrongFlash(null);
+    setQuizTipOpen(false);
     if (prev && flightArcRef.current) fadeOutFlightArc();
-    const prompt = prev && !fresh ? prev.prompt : promptModeRef.current;
+    const prompt: QuizPromptMode = mode.kind === "waters" ? "name" : (prev && !fresh ? prev.prompt : promptModeRef.current);
 
     let target: number;
     let used: number[];
@@ -3013,10 +3478,22 @@ export default function WorldMap() {
       dailyList, dailyIdx,
     };
     setQuiz(q);
-    setSelected(null); setHover(null);
+    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
     const revealed = !!prev && prev.phase === "revealed" && !fresh;
     if (mode.kind === "cont") {
       if (!prev || revealed || continentRef.current !== mode.c) goToContinent(mode.c);
+    } else if (mode.kind === "islands") {
+      if (!prev || revealed) {
+        const reg = ISLAND_REGIONS.find((r) => r.id === mode.region);
+        if (reg) animateGlobeTo(quatFromLonLat(reg.view.lon, reg.view.lat), reg.view.zoom, 820);
+        else goWorld();
+      }
+    } else if (mode.kind === "waters") {
+      if (!prev || revealed) {
+        const wg = WATER_GROUPS.find((g) => g.id === mode.group);
+        if (wg) animateGlobeTo(quatFromLonLat(wg.view.lon, wg.view.lat), wg.view.zoom, 820);
+        else goWorld();
+      }
     } else if (!prev || revealed) {
       if (continentRef.current !== null || revealed) goWorld();
     }
@@ -3037,8 +3514,10 @@ export default function WorldMap() {
     quizNoteTimer.current = window.setTimeout(() => { quizNoteTimer.current = null; setQuizNote(null); }, 3200);
   };
 
-  // Resolve the compass wheel selection into a quiz mode, with graceful fallbacks to All countries.
-  const modeForWheel = (w: number | null): { mode: QuizMode; note: string | null } => {
+  const modeForDial = (d: DialSelection): { mode: QuizMode; note: string | null } => {
+    if (d.tab === "islands") return { mode: { kind: "islands", region: d.sel }, note: null };
+    if (d.tab === "waters") return { mode: { kind: "waters", group: d.sel }, note: null };
+    const w = d.sel;
     if (w === null) return { mode: { kind: "all" }, note: null };
     if (w === COMPASS_MISSED) {
       if (missedCountries(statsRef.current).length === 0) return { mode: { kind: "all" }, note: UI[lang].noMissedAll };
@@ -3047,10 +3526,9 @@ export default function WorldMap() {
     if (w === 6 || !QUIZ_CONTINENTS.includes(w)) return { mode: { kind: "all" }, note: UI[lang].antarcticaAll };
     return { mode: { kind: "cont", c: w }, note: null };
   };
-  const wheelForMode = (m: QuizMode): number | null => (m.kind === "cont" ? m.c : m.kind === "missed" ? COMPASS_MISSED : null);
 
   const startWheelQuiz = () => {
-    const { mode, note } = modeForWheel(wheelSelRef.current);
+    const { mode, note } = modeForDial(dialRef.current);
     fireHaptic("tap", hapticsRef.current);
     startQuiz(mode);
     if (note) showQuizNote(note); else setQuizNote(null);
@@ -3061,13 +3539,26 @@ export default function WorldMap() {
     startQuiz({ kind: "daily" });
   };
 
-  // Compass wheel picked a region (explore or mid-quiz).
-  const onWheelSelect = (w: number | null) => {
-    setWheelSel(w);
+  const onDialSelect = (d: DialSelection) => {
+    setDial(d);
+    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
     const q = quizRef.current;
-    if (w === null || w === COMPASS_MISSED) { if (!q) goWorld(); } else goToContinent(w);
+    if (d.tab === "continents") {
+      if (d.sel === null || d.sel === COMPASS_MISSED) { if (!q) goWorld(); }
+      else goToContinent(d.sel);
+    } else if (d.tab === "islands") {
+      setContinent(null); continentRef.current = null;
+      const reg = ISLAND_REGIONS.find((r) => r.id === d.sel);
+      if (reg) animateGlobeTo(quatFromLonLat(reg.view.lon, reg.view.lat), reg.view.zoom, 840);
+      else goWorld();
+    } else {
+      setContinent(null); continentRef.current = null;
+      const wg = WATER_GROUPS.find((g) => g.id === d.sel);
+      if (wg) animateGlobeTo(quatFromLonLat(wg.view.lon, wg.view.lat), wg.view.zoom, 840);
+      else goWorld();
+    }
     if (!q) return;
-    const { mode, note } = modeForWheel(w);
+    const { mode, note } = modeForDial(d);
     lastQuizStopRef.current = null;
     startQuestion(mode, null);
     if (note) showQuizNote(note); else setQuizNote(null);
@@ -3131,14 +3622,15 @@ export default function WorldMap() {
     const q = quizRef.current;
     if (!q || q.phase !== "ask") return;
     const firstTry = q.tries === 0;
+    const isWater = q.mode.kind === "waters";
     fireHaptic("good", hapticsRef.current);
-    const s = recordResult(q.target, firstTry, q.tries, q.mode);
+    const nextStreak = isWater ? (firstTry ? q.streak + 1 : 0) : recordResult(q.target, firstTry, q.tries, q.mode).streak;
     if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
-      triggerFlightArc(lastQuizStopRef.current, q.target);
+      triggerFlightArc(lastQuizStopRef.current, q.target, isWater);
     }
     lastQuizStopRef.current = q.target;
-    setQuiz({ ...q, phase: "correct", asked: q.asked + 1, correct: q.correct + (firstTry ? 1 : 0), streak: s.streak });
-    setSelected(q.target);
+    setQuiz({ ...q, phase: "correct", asked: q.asked + 1, correct: q.correct + (firstTry ? 1 : 0), streak: nextStreak });
+    if (isWater) setSelectedWater(q.target); else setSelected(q.target);
     setWrongFlash(null);
     if (nextTimer.current !== null) window.clearTimeout(nextTimer.current);
     nextTimer.current = window.setTimeout(() => { nextTimer.current = null; nextQuestion(); }, 2800);
@@ -3147,22 +3639,23 @@ export default function WorldMap() {
   const revealAnswer = () => {
     const q = quizRef.current;
     if (!q || q.phase !== "ask") return;
+    const isWater = q.mode.kind === "waters";
     const extra = q.tries === 0 ? 1 : 0;
-    const s = recordResult(q.target, false, q.tries + extra, q.mode);
+    const nextStreak = isWater ? 0 : recordResult(q.target, false, q.tries + extra, q.mode).streak;
     if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
-      triggerFlightArc(lastQuizStopRef.current, q.target);
+      triggerFlightArc(lastQuizStopRef.current, q.target, isWater);
     }
     lastQuizStopRef.current = q.target;
-    setQuiz({ ...q, phase: "revealed", asked: q.asked + 1, streak: s.streak });
-    setSelected(q.target);
+    setQuiz({ ...q, phase: "revealed", asked: q.asked + 1, streak: nextStreak });
+    if (isWater) { setSelectedWater(q.target); focusWater(q.target); }
+    else { setSelected(q.target); focusCountry(q.target); }
     setWrongFlash(null);
-    focusCountry(q.target);
   };
 
   const quizTap = (hit: number | null) => {
     const q = quizRef.current;
     if (!q || q.phase !== "ask" || hit === null) return;
-    if (hit === FG_SEL) hit = FRANCE_IDX;
+    if (q.mode.kind !== "waters" && hit === FG_SEL) hit = FRANCE_IDX;
     if (hit === q.target) { finishCorrect(); return; }
     fireHaptic("tap", hapticsRef.current);
     const tries = q.tries + 1;
@@ -3179,9 +3672,11 @@ export default function WorldMap() {
     if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
     flightArcRef.current = null;
     lastQuizStopRef.current = null;
-    setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null); setQuizNote(null); setCompassOpen(false);
-    if (continentRef.current !== null) goWorld();
-    setWheelSel(null);
+    setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null); setQuizNote(null); setQuizTipOpen(false); setCompassOpen(false);
+    if (dialRef.current.tab === "continents") {
+      if (continentRef.current !== null) goWorld();
+      setDial({ tab: "continents", sel: null });
+    }
   };
 
   const takeMeSomewhere = () => {
@@ -3228,21 +3723,34 @@ export default function WorldMap() {
     const R = baseR * g.zoom;
     const M = quatToMat(g.q);
 
-    // 1. Check visible tiny-island offset dots first
+    const segDist = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
+      const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+      if (l2 < 1e-6) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+
+    // 1. Check visible tiny-island offset dots AND pointer lines first
     const pxPerDeg = R * DEG;
-    if (g.zoom >= 1.3) {
-      let bestTiny = -1, bestTinyDist = 14;
+    const dCur = dialRef.current;
+    const activeIslandSet = dCur.tab === "islands" ? ISLAND_POOL_SETS[dCur.sel] : null;
+    if (g.zoom >= 1.25 || activeIslandSet) {
+      let bestTiny = -1, bestScore = 14;
       const f = Math.max(0.75, Math.min(1.15, Math.sqrt(g.zoom * 0.7)));
       for (let k = 0; k < GLOBE_TINY_LIST.length; k++) {
         const t = GLOBE_TINY_LIST[k];
+        if (g.zoom < 1.25 && (!activeIslandSet || !activeIslandSet.has(t.i))) continue;
         const rz = M.m20 * t.vx + M.m21 * t.vy + M.m22 * t.vz;
         if (rz <= 0.16) continue;
         if (t.span * pxPerDeg >= 17) continue;
         const rx = M.m00 * t.vx + M.m01 * t.vy + M.m02 * t.vz;
         const ry = M.m10 * t.vx + M.m11 * t.vy + M.m12 * t.vz;
-        const dotX = cx + rx * R + t.dx * f, dotY = cy - ry * R + t.dy * f;
-        const d = Math.hypot(lp.x - dotX, lp.y - dotY);
-        if (d < bestTinyDist) { bestTinyDist = d; bestTiny = t.i; }
+        const ax = cx + rx * R, ay = cy - ry * R;
+        const dotX = ax + t.dx * f, dotY = ay + t.dy * f;
+        const dDot = Math.hypot(lp.x - dotX, lp.y - dotY);
+        const dLine = segDist(lp.x, lp.y, ax, ay, dotX, dotY);
+        const score = dDot < 14 ? dDot : (dLine < 6.5 ? dLine + 4.5 : 999);
+        if (score < bestScore) { bestScore = score; bestTiny = t.i; }
       }
       if (bestTiny >= 0) return bestTiny;
     }
@@ -3282,6 +3790,63 @@ export default function WorldMap() {
       if (d < nearDist) { nearDist = d; nearTiny = t.i; }
     }
     return nearTiny >= 0 ? nearTiny : null;
+  };
+
+  const activeWaterGroup = (): WaterGroup | null => {
+    const q = quizRef.current;
+    if (q) return q.mode.kind === "waters" ? q.mode.group : null;
+    return dialRef.current.tab === "waters" ? dialRef.current.sel : null;
+  };
+
+  const hitWater = (clientX: number, clientY: number): number | null => {
+    const wg = activeWaterGroup();
+    if (!wg) return null;
+    const lp = localPoint(clientX, clientY);
+    const { baseR, cx, cy } = globeGeom();
+    const g = globeRef.current;
+    const R = baseR * g.zoom;
+    const M = quatToMat(g.q);
+    const segDist = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
+      const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+      if (l2 < 1e-6) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+    const pool = WATER_POOLS[wg];
+    let best = -1, bestDist = 999;
+    for (let k = 0; k < pool.length; k++) {
+      const idx = pool[k];
+      const w = WATER_FEATURES[idx];
+      if (w.kind === "river" && w.xyz) {
+        const arr = w.xyz;
+        const n = arr.length / 3;
+        let px0 = 0, py0 = 0, vis0 = false;
+        let minD = 999;
+        for (let j = 0; j < n; j++) {
+          const i3 = j * 3;
+          const vx = arr[i3], vy = arr[i3 + 1], vz = arr[i3 + 2];
+          const rz = M.m20 * vx + M.m21 * vy + M.m22 * vz;
+          const vis = rz > 0.04;
+          const sx = cx + (M.m00 * vx + M.m01 * vy + M.m02 * vz) * R;
+          const sy = cy - (M.m10 * vx + M.m11 * vy + M.m12 * vz) * R;
+          if (vis && vis0) {
+            const d = segDist(lp.x, lp.y, px0, py0, sx, sy);
+            if (d < minD) minD = d;
+          }
+          px0 = sx; py0 = sy; vis0 = vis;
+        }
+        if (minD < 15 && minD < bestDist) { bestDist = minD; best = idx; }
+      } else {
+        const rz = M.m20 * w.vx + M.m21 * w.vy + M.m22 * w.vz;
+        if (rz <= 0.10) continue;
+        const sx = cx + (M.m00 * w.vx + M.m01 * w.vy + M.m02 * w.vz) * R;
+        const sy = cy - (M.m10 * w.vx + M.m11 * w.vy + M.m12 * w.vz) * R;
+        const thresh = w.kind === "ocean" ? 26 : 19;
+        const d = Math.hypot(lp.x - sx, lp.y - sy);
+        if (d < thresh && d < bestDist) { bestDist = d; best = idx; }
+      }
+    }
+    return best >= 0 ? best : null;
   };
 
   const drawGlobeNow = (pulseVal = 0) => {
@@ -3635,22 +4200,125 @@ export default function WorldMap() {
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
+    // 12b. Major Bodies of Water (Oceans, Seas & 3D Glowing Rivers) when Waters tab/quiz is active
+    const wgActive = activeWaterGroup();
+    if (wgActive) {
+      const wPool = WATER_POOLS[wgActive];
+      const isWaterQuiz = !!qz && qz.mode.kind === "waters";
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R - 0.5, 0, TAU);
+      ctx.clip();
+      for (let k = 0; k < wPool.length; k++) {
+        const idx = wPool[k];
+        const w = WATER_FEATURES[idx];
+        const isSelW = selectedWater === idx;
+        const isHovW = hoverWater === idx && !isSelW;
+        const isWrongW = isWaterQuiz && !!wf && wf.i === idx && !isSelW;
+        if (w.kind === "river" && w.xyz) {
+          const arr = w.xyz;
+          const n = arr.length / 3;
+          ctx.beginPath();
+          let penDown = false;
+          for (let j = 0; j < n; j++) {
+            const i3 = j * 3;
+            const vx = arr[i3], vy = arr[i3 + 1], vz = arr[i3 + 2];
+            const rz = M.m20 * vx + M.m21 * vy + M.m22 * vz;
+            if (rz > 0.035) {
+              const sx = cx + (M.m00 * vx + M.m01 * vy + M.m02 * vz) * R;
+              const sy = cy - (M.m10 * vx + M.m11 * vy + M.m12 * vz) * R;
+              if (!penDown) { ctx.moveTo(sx, sy); penDown = true; }
+              else ctx.lineTo(sx, sy);
+            } else {
+              penDown = false;
+            }
+          }
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          const rw = Math.max(1.8, Math.min(4.0, 2.0 * Math.pow(g.zoom, 0.25)));
+          ctx.strokeStyle = isWrongW
+            ? "rgba(255,77,109,0.55)"
+            : isSelW
+              ? (isWaterQuiz && qz!.phase === "correct" ? "rgba(125,255,171,0.62)" : "rgba(255,232,140,0.65)")
+              : isHovW
+                ? "rgba(140,242,255,0.55)"
+                : (dark ? "rgba(56,224,255,0.34)" : "rgba(12,135,198,0.30)");
+          ctx.lineWidth = rw * (isSelW || isWrongW ? 3.2 : 2.3);
+          ctx.stroke();
+          ctx.strokeStyle = isWrongW
+            ? "#ff5577"
+            : isSelW
+              ? (isWaterQuiz && qz!.phase === "correct" ? "#7dffab" : "#fff2b2")
+              : isHovW
+                ? "#bff8ff"
+                : (dark ? "#54eaff" : "#0b7cb8");
+          ctx.lineWidth = rw * (isSelW || isWrongW ? 1.35 : 0.95);
+          ctx.stroke();
+        } else {
+          const rz = M.m20 * w.vx + M.m21 * w.vy + M.m22 * w.vz;
+          if (rz <= 0.08) continue;
+          const lAlpha = Math.min(1, (rz - 0.08) / 0.16);
+          const sx = cx + (M.m00 * w.vx + M.m01 * w.vy + M.m02 * w.vz) * R;
+          const sy = cy - (M.m10 * w.vx + M.m11 * w.vy + M.m12 * w.vz) * R;
+          const isOcean = w.kind === "ocean";
+          const mr = isOcean ? Math.max(10, Math.min(16, 11.5 * Math.pow(g.zoom, 0.18))) : Math.max(5.5, Math.min(9.5, 6.2 * Math.pow(g.zoom, 0.2)));
+          const ringCol = isWrongW
+            ? "#ff4d6d"
+            : isSelW
+              ? (isWaterQuiz && qz!.phase === "correct" ? "#7dffab" : "#ffe999")
+              : isHovW
+                ? "#b8f7ff"
+                : (dark ? (isOcean ? "#6be7ff" : "#44f0d8") : (isOcean ? "#096fa8" : "#0b8c82"));
+          ctx.save();
+          ctx.globalAlpha = lAlpha;
+          ctx.beginPath();
+          ctx.arc(sx, sy, mr * (isSelW ? 1.65 + pulseVal * 0.3 : 1.35), 0, TAU);
+          ctx.fillStyle = ringCol;
+          ctx.globalAlpha = lAlpha * (isSelW || isWrongW ? 0.32 : isHovW ? 0.26 : 0.16);
+          ctx.fill();
+          ctx.globalAlpha = lAlpha * (isSelW || isWrongW ? 0.96 : 0.82);
+          ctx.beginPath();
+          ctx.arc(sx, sy, mr, 0, TAU);
+          ctx.strokeStyle = ringCol;
+          ctx.lineWidth = isSelW || isWrongW ? 2.2 : (isOcean ? 1.5 : 1.35);
+          ctx.stroke();
+          if (isOcean) {
+            ctx.globalAlpha = lAlpha * 0.45;
+            ctx.beginPath();
+            ctx.arc(sx, sy, mr * 0.56, 0, TAU);
+            ctx.strokeStyle = ringCol;
+            ctx.lineWidth = 1.0;
+            ctx.stroke();
+          }
+          ctx.globalAlpha = lAlpha;
+          ctx.beginPath();
+          ctx.arc(sx, sy, isOcean ? 3.1 : 2.6, 0, TAU);
+          ctx.fillStyle = isSelW ? "#ffffff" : ringCol;
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
+
     // 13. Non-crossing tiny-island tap dots on front hemisphere
     const pxPerDeg = R * DEG;
     const f = Math.max(0.75, Math.min(1.15, Math.sqrt(g.zoom * 0.7)));
     const dotR = Math.max(2.6, Math.min(4.2, 3.0 * Math.pow(g.zoom, 0.14)));
-    const globalTinyAlpha = g.zoom <= 1.25 ? 0 : g.zoom >= 1.65 ? 1 : (g.zoom - 1.25) / 0.4;
+    const globalTinyAlpha = wgActive ? 0 : (g.zoom <= 1.25 ? 0 : g.zoom >= 1.65 ? 1 : (g.zoom - 1.25) / 0.4);
+    const activeIslSet = !wgActive && dialRef.current.tab === "islands" ? ISLAND_POOL_SETS[dialRef.current.sel] : null;
     for (let k = 0; k < GLOBE_TINY_LIST.length; k++) {
       const t = GLOBE_TINY_LIST[k];
       const isSel = selected === t.i;
-      const isWrong = !!qz && !!wf && wf.i === t.i && !isSel;
+      const isWrong = !!qz && qz.mode.kind !== "waters" && !!wf && wf.i === t.i && !isSel;
+      const isEmphIsland = !!activeIslSet && activeIslSet.has(t.i);
       const rz = M.m20 * t.vx + M.m21 * t.vy + M.m22 * t.vz;
       if (rz <= 0.16 && !isSel && !isWrong) continue;
       if (rz <= 0.03) continue;
       const limbAlpha = isSel || isWrong ? Math.min(1, (rz - 0.03) / 0.12) : Math.min(1, (rz - 0.16) / 0.16);
       const shapePx = t.span * pxPerDeg;
       const zoomAlpha = shapePx <= 12 ? 1 : shapePx >= 17 ? 0 : (17 - shapePx) / 5;
-      const alpha = limbAlpha * zoomAlpha * (isSel || isWrong ? 1 : globalTinyAlpha);
+      const alpha = limbAlpha * zoomAlpha * (isSel || isWrong || isEmphIsland ? 1 : globalTinyAlpha);
       if (alpha <= 0.02) continue;
       const rx = M.m00 * t.vx + M.m01 * t.vy + M.m02 * t.vz;
       const ry = M.m10 * t.vx + M.m11 * t.vy + M.m12 * t.vz;
@@ -3783,7 +4451,7 @@ export default function WorldMap() {
   useEffect(() => {
     scheduleGlobeDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dark, size.w, size.h, selected, hover, wrongFlash, quiz, clouds]);
+  }, [dark, size.w, size.h, selected, hover, selectedWater, hoverWater, dial, wrongFlash, quiz, clouds]);
 
   useEffect(() => {
     if (!clouds) return;
@@ -3906,7 +4574,8 @@ export default function WorldMap() {
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && pointers.current.size === 0) {
-      setHover(hitGlobe(e.clientX, e.clientY));
+      if (activeWaterGroup()) { setHover(null); setHoverWater(hitWater(e.clientX, e.clientY)); }
+      else { setHoverWater(null); setHover(hitGlobe(e.clientX, e.clientY)); }
       return;
     }
     const prev = pointers.current.get(e.pointerId);
@@ -3956,11 +4625,22 @@ export default function WorldMap() {
       return;
     }
     g.lastTap = now; g.lastX = p.x; g.lastY = p.y;
-    const hit = hitGlobe(e.clientX, e.clientY);
     const q = quizRef.current;
+    if (activeWaterGroup()) {
+      const wHit = hitWater(e.clientX, e.clientY);
+      if (q) quizTap(wHit);
+      else {
+        if (wHit !== null) fireHaptic("tap", hapticsRef.current);
+        setSelected(null);
+        setSelectedWater((cur) => (cur === wHit ? null : wHit));
+      }
+      return;
+    }
+    const hit = hitGlobe(e.clientX, e.clientY);
     if (q) quizTap(hit);
     else {
       if (hit !== null) fireHaptic("tap", hapticsRef.current);
+      setSelectedWater(null);
       setSelected((cur) => (cur === hit ? null : hit));
     }
   };
@@ -3990,7 +4670,13 @@ export default function WorldMap() {
   });
   const pillBtn: CSSProperties = { ...btnStyle, width: "auto", padding: "0 14px", display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 600, pointerEvents: "auto" };
   const missedList = missedCountries(stats);
-  const quizBtnLabel = wheelSel === null ? T.quiz : T.quiz + " · " + (wheelSel === COMPASS_MISSED ? T.mostMissed : contName(wheelSel));
+  const dialTriggerLabel = dial.tab === "continents"
+    ? (dial.sel === null ? T.allWorld : dial.sel === COMPASS_MISSED ? T.mostMissed : contName(dial.sel))
+    : dial.tab === "islands"
+      ? islandRegionLabel(dial.sel, lang)
+      : waterGroupLabel(dial.sel, lang);
+  const quizBtnLabel = (dial.tab === "continents" && dial.sel === null) ? T.quiz : T.quiz + " · " + dialTriggerLabel;
+  const selWater = selectedWater !== null ? WATER_FEATURES[selectedWater] : null;
   const missedReady = missedList.length >= MISSED_MIN_COUNTRIES;
   const stop = (e: ReactPointerEvent<HTMLElement>) => e.stopPropagation();
 
@@ -4007,7 +4693,7 @@ export default function WorldMap() {
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ opacity: 0.7, transform: langOpen ? "rotate(180deg)" : "none", transition: "transform 160ms ease" }}><path d="M5 9l7 7 7-7" /></svg>
       </button>
       {langOpen && (
-        <div role="listbox" aria-label={T.language} data-lang-menu style={{ position: "absolute", top: "calc(100% + 8px)", right: 0, minWidth: 176, padding: 6, borderRadius: 16, zIndex: 20,
+        <div role="listbox" aria-label={T.language} data-lang-menu style={{ position: "absolute", bottom: "calc(100% + 6px)", right: 0, minWidth: 176, padding: 6, borderRadius: 16, zIndex: 35,
           background: dark ? "linear-gradient(180deg, rgba(12,32,56,0.97), rgba(5,16,31,0.97))" : "rgba(255,255,255,0.98)", border: "1px solid " + (dark ? "rgba(140,210,255,0.28)" : P.pillEdge),
           boxShadow: "0 18px 44px rgba(0,0,0,0.45)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)", animation: "wmFadeIn 180ms ease both", color: P.pillText }}>
           {LANGS.map((l) => {
@@ -4064,21 +4750,28 @@ export default function WorldMap() {
     <CompassSelector
       open={compassOpen}
       setOpen={setCompassOpen}
-      continent={wheelSel}
+      dial={dial}
       dark={dark}
       land={land}
-      label={(c) => (c === COMPASS_MISSED ? T.mostMissed : contName(c))}
-      allLabel={T.allWorld}
+      triggerLabel={dialTriggerLabel}
+      tabLabels={{ continents: T.tabContinents, islands: T.tabIslands, waters: T.tabWaters }}
+      contLabel={(c) => (c === COMPASS_MISSED ? T.mostMissed : contName(c))}
+      islandLabel={(r) => islandRegionLabel(r, lang)}
+      waterLabel={(g) => waterGroupLabel(g, lang)}
+      allWorldLabel={T.allWorld}
       title={T.chooseContinent}
       fontFamily={theme.font.family}
-      onSelect={onWheelSelect}
+      onSelectDial={onDialSelect}
       haptic={() => fireHaptic("tap", hapticsRef.current)}
       compact={quiz !== null && !land}
     />
   );
 
+  const isWaterQuiz = !!quiz && quiz.mode.kind === "waters";
+  const isIslandsQuiz = !!quiz && quiz.mode.kind === "islands";
+  const quizTargetTip = isIslandsQuiz && quiz ? ISLAND_TIPS[ROWS[quiz.target].a3] || null : null;
   const quizHeader = quiz && (
-    <div data-quiz-phase={quiz.phase} data-quiz-target={ROWS[quiz.target].a3} data-quiz-mode={quiz.mode.kind === "cont" ? "cont" + quiz.mode.c : quiz.mode.kind}
+    <div data-quiz-phase={quiz.phase} data-quiz-target={isWaterQuiz ? WATER_FEATURES[quiz.target].id : ROWS[quiz.target].a3} data-quiz-mode={quiz.mode.kind === "cont" ? "cont" + quiz.mode.c : quiz.mode.kind === "islands" ? "islands_" + quiz.mode.region : quiz.mode.kind === "waters" ? "waters_" + quiz.mode.group : quiz.mode.kind}
       style={{ position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none",
         padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) 0 calc(env(safe-area-inset-left, 0px) + 12px)",
         display: "grid", alignItems: "start", gap: 8, gridTemplateColumns: land ? "auto minmax(0, 1fr) auto" : "minmax(0, 1fr) auto" }}>
@@ -4096,18 +4789,18 @@ export default function WorldMap() {
               ? (T.dailyFlight + " · " + fmt(T.dailyStop, { i: (quiz.dailyIdx ?? 0) + 1, n: quiz.dailyList?.length || 5 }))
               : (modeLabel(quiz.mode, lang) + " · " + (quiz.prompt === "flag" ? T.promptFlag : quiz.prompt === "capital" ? T.promptCapital : T.quizSuffix))}
           </div>
-          {quiz.prompt === "flag" ? (
+          {!isWaterQuiz && quiz.prompt === "flag" ? (
             <div data-quiz-prompt="flag" style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 3, marginBottom: 2 }}>
               <span style={{ fontSize: land ? 17 : 15, fontWeight: 650 as unknown as number, color: P.pillText }}>{T.findFlag}</span>
               <FlagPicture code={ROWS[quiz.target].flag} name={T.findFlag} alt={T.findFlag} h={land ? 36 : 32} dark={dark} />
             </div>
-          ) : quiz.prompt === "capital" ? (
+          ) : !isWaterQuiz && quiz.prompt === "capital" ? (
             <div data-quiz-prompt="capital" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
               <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.capitalPrompt + " "}</span>{capName(ROWS[quiz.target].cap)}
             </div>
           ) : (
             <div data-quiz-prompt="name" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
-              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.find + " "}</span>{cname(ROWS[quiz.target])}
+              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.find + " "}</span>{isWaterQuiz ? waterName(WATER_FEATURES[quiz.target]) : cname(ROWS[quiz.target])}
             </div>
           )}
           <div data-quiz-score style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>
@@ -4115,6 +4808,7 @@ export default function WorldMap() {
             {quiz.phase === "ask" && quiz.tries > 0 && <span style={{ color: bad }}>{"  ·  " + (3 - quiz.tries) + " " + (3 - quiz.tries === 1 ? T.tryLeft : T.triesLeft)}</span>}
           </div>
         </div>
+        {!isWaterQuiz && (
         <div data-quiz-prompt-switch role="group" aria-label={T.quizPrompt} onPointerDown={stop} onPointerUp={stop} style={{
           pointerEvents: "auto", display: "inline-flex", gap: 2, padding: 3, borderRadius: 999,
           background: dark ? "rgba(8,20,38,0.82)" : "rgba(255,255,255,0.9)", border: "1px solid " + (dark ? "rgba(226,184,92,0.38)" : "rgba(138,95,20,0.32)"),
@@ -4134,6 +4828,19 @@ export default function WorldMap() {
             );
           })}
         </div>
+        )}
+        {quizTipOpen && quizTargetTip && quiz.phase === "ask" && (
+          <div data-quiz-tip-text style={{
+            pointerEvents: "none", maxWidth: "min(92vw, 390px)", padding: "6px 12px", borderRadius: 12,
+            fontSize: 12.5, fontWeight: 550 as unknown as number, lineHeight: 1.35, textAlign: "center",
+            background: dark ? "rgba(38,29,12,0.92)" : "rgba(255,248,224,0.96)",
+            color: dark ? "#f8df9c" : "#6c4808",
+            border: "1px solid " + (dark ? "rgba(245,201,107,0.48)" : "rgba(168,109,8,0.38)"),
+            boxShadow: "0 6px 18px rgba(0,0,0,0.3)", animation: "wmFadeIn 180ms ease both",
+          }}>
+            <span style={{ fontWeight: 800, marginRight: 5 }}>💡 {T.tip}:</span>{quizTargetTip}
+          </div>
+        )}
         {quizNote && (
           <div data-quiz-note role="status" style={{
             pointerEvents: "none", maxWidth: "92%", padding: "5px 12px", borderRadius: 12, fontSize: 12.5, fontWeight: 600, textAlign: "center",
@@ -4146,35 +4853,83 @@ export default function WorldMap() {
         <button aria-label={T.quizStats} className="wm-ctl" onClick={() => { setShowStats(true); setConfirmReset(false); }} style={{ ...btnStyle, pointerEvents: "auto", fontSize: 18 }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M5 20V11M12 20V4M19 20v-6" /></svg>
         </button>
-        <button aria-label={T.exitQuiz} className="wm-ctl" onClick={exitQuiz} style={{ ...btnStyle, pointerEvents: "auto", fontSize: 20 }}>✕</button>
-        {langSelector}
+        <button aria-label={T.exitQuiz} data-quiz-exit className="wm-ctl" onClick={exitQuiz} style={{ ...btnStyle, pointerEvents: "auto", fontSize: 20 }}>✕</button>
       </div>
     </div>
   );
 
   const wrongPill = quiz && wrongFlash && quiz.phase !== "correct" && (
-    <div key={"w" + wrongFlash.key} data-quiz-wrong={ROWS[wrongFlash.i].a3} style={{
+    <div key={"w" + wrongFlash.key} data-quiz-wrong={isWaterQuiz ? WATER_FEATURES[wrongFlash.i].id : ROWS[wrongFlash.i].a3} style={{
       position: "absolute", left: "50%", top: "calc(" + safeTop + " + " + (land ? 92 : 104) + "px)", transform: "translateX(-50%)",
       pointerEvents: "none", display: "flex", alignItems: "center", gap: 8, padding: "7px 14px", borderRadius: 14,
       background: dark ? "rgba(70,12,24,0.92)" : "rgba(255,236,239,0.96)", color: dark ? "#ffd9de" : "#8c1226", border: "1px solid " + bad,
       boxShadow: "0 8px 22px rgba(0,0,0,0.35)", animation: "wmFadeIn 220ms ease both", fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", maxWidth: "90%",
     }}>
       <span style={{ color: bad, fontWeight: 800 }}>✕</span>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{cname(ROWS[wrongFlash.i])}</span>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{isWaterQuiz ? waterName(WATER_FEATURES[wrongFlash.i]) : cname(ROWS[wrongFlash.i])}</span>
       <span style={{ fontWeight: 500, opacity: 0.85, fontSize: 13 }}>{quiz.tries >= 3 ? T.revealing : T.notIt}</span>
     </div>
   );
 
   const skipBtn = quiz && quiz.phase === "ask" && (
-    <button aria-label={T.skipReveal} className="wm-ctl" onClick={revealAnswer} style={{
-      ...pillBtn, position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", height: 42,
-    }}>{T.skip}</button>
+    <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", alignItems: "center", gap: 8 }}>
+      <button aria-label={T.skipReveal} className="wm-ctl" onClick={revealAnswer} style={{ ...pillBtn, height: 42 }}>{T.skip}</button>
+      {isIslandsQuiz && quizTargetTip && (
+        <button
+          data-quiz-tip-btn
+          aria-pressed={quizTipOpen}
+          className="wm-ctl"
+          onPointerDown={stop}
+          onPointerUp={stop}
+          onClick={() => { fireHaptic("tap", hapticsRef.current); setQuizTipOpen((v) => !v); }}
+          style={{
+            ...pillBtn, height: 42, padding: "0 12px", fontSize: 14,
+            border: "1px solid " + (dark ? "rgba(245,201,107,0.52)" : "rgba(168,109,8,0.42)"),
+            background: quizTipOpen
+              ? (dark ? "rgba(74,54,18,0.92)" : "rgba(255,242,202,0.96)")
+              : (dark ? "rgba(38,28,14,0.86)" : "rgba(255,248,228,0.95)"),
+            color: dark ? "#f7d47c" : "#8a5a06",
+          }}
+        >
+          <span>💡</span>
+          <span>{quizTipOpen ? T.hideTip : T.showTip}</span>
+        </button>
+      )}
+    </div>
   );
 
   const resultCard = quiz && quiz.phase !== "ask" && (() => {
-    const t = ROWS[quiz.target];
     const ok = quiz.phase === "correct";
     const firstTry = ok && quiz.tries === 0;
+    if (quiz.mode.kind === "waters") {
+      const wfItem = WATER_FEATURES[quiz.target];
+      return (
+        <div key={"rw" + quiz.target + quiz.asked} data-quiz-result={ok ? "correct" : "revealed"} style={{
+          position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 14px)", transform: "translateX(-50%)",
+          animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px 10px 14px",
+          maxWidth: Math.max(260, Math.min(size.w - 28, 520)), boxSizing: "border-box",
+          background: P.pill, color: P.pillText, border: "1.5px solid " + (ok ? good : accent), borderRadius: 18,
+          boxShadow: "0 12px 32px rgba(0,0,0,0.4)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+        }}>
+          <div style={{ minWidth: 0, textAlign: "left" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: ok ? good : accent, textTransform: "uppercase" }}>
+                {ok ? (firstTry ? T.correct : T.foundIt) : T.answer}
+              </span>
+              <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 7px", borderRadius: 999, background: dark ? "rgba(56,224,255,0.16)" : "rgba(12,135,198,0.12)", color: dark ? "#6eeeff" : "#0b7cb8" }}>
+                {waterKindLabel(wfItem.kind)}
+              </span>
+            </div>
+            <div style={{ fontSize: 18.5, fontWeight: 650 as unknown as number, letterSpacing: -0.2, lineHeight: 1.18, marginTop: 1 }}>{waterName(wfItem)}</div>
+            <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 3, lineHeight: 1.32 }}>{wfItem.fact}</div>
+          </div>
+          <button aria-label={T.nextQuestion} className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(ok ? good : accent, dark ? "#06121f" : "#ffffff"), height: 42, marginLeft: 4, flex: "0 0 auto" }}>
+            {T.next}
+          </button>
+        </div>
+      );
+    }
+    const t = ROWS[quiz.target];
     return (
       <div key={"r" + quiz.target + quiz.asked} data-quiz-result={ok ? "correct" : "revealed"} style={{
         position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 14px)", transform: "translateX(-50%)",
@@ -4582,55 +5337,111 @@ export default function WorldMap() {
           style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }}
         />
 
+        {selWater && !quiz && (
+          <div key={"wcard" + selWater.id} data-water-card={selWater.id} style={{
+            position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
+            transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "none",
+            display: "flex", alignItems: "center", gap: 12, padding: "12px 16px",
+            maxWidth: Math.max(250, Math.min(size.w - (size.h > size.w ? 28 : 170), 470)), boxSizing: "border-box",
+            background: dark ? "linear-gradient(180deg, rgba(10,36,60,0.95), rgba(4,16,32,0.95))" : P.pill, color: P.pillText,
+            border: "1px solid " + (dark ? "rgba(96,225,255,0.36)" : "rgba(12,135,198,0.30)"), borderRadius: 18,
+            boxShadow: "0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.10)",
+            backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+          }}>
+            <div style={{
+              width: 42, height: 42, borderRadius: 12, flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "center",
+              background: dark ? "rgba(56,224,255,0.15)" : "rgba(12,135,198,0.12)",
+              border: "1px solid " + (dark ? "rgba(96,225,255,0.34)" : "rgba(12,135,198,0.26)"),
+              color: dark ? "#6eeeff" : "#0b7cb8",
+            }}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {selWater.kind === "river"
+                  ? <path d="M5 4c4 2 4 6 0 8s-4 6 4 8M15 4c4 2 4 6 0 8s-4 6 4 8" />
+                  : <><path d="M2 10c2-2 4-2 6 0s4 2 6 0 4-2 6 0" /><path d="M2 16c2-2 4-2 6 0s4 2 6 0 4-2 6 0" /></>}
+              </svg>
+            </div>
+            <div style={{ minWidth: 0, flex: "1 1 auto", textAlign: "left" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: -0.2, lineHeight: 1.18 }}>{waterName(selWater)}</span>
+                <span style={{ fontSize: 11, fontWeight: 750 as unknown as number, letterSpacing: 0.3, textTransform: "uppercase", padding: "2px 8px", borderRadius: 999,
+                  background: dark ? "rgba(56,224,255,0.18)" : "rgba(12,135,198,0.13)", color: dark ? "#6eeeff" : "#0b7cb8" }}>
+                  {waterKindLabel(selWater.kind)}
+                </span>
+              </div>
+              <div style={{ fontSize: 13, color: P.pillSub, marginTop: 4, lineHeight: 1.35 }}>{selWater.fact}</div>
+            </div>
+          </div>
+        )}
+
         {sel && !quiz && (
           <div key={"card" + selected} data-card={sel.a3} style={{
             position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
             transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "none",
-            display: "flex", alignItems: "center", gap: 12, padding: "10px 16px 10px 10px",
+            display: "flex", flexDirection: "column", gap: 8, padding: "10px 14px",
+            width: ISLAND_TIPS[sel.a3] && size.h > size.w ? Math.min(size.w - 28, 362) : undefined,
             maxWidth: Math.max(240, Math.min(size.w - (size.h > size.w ? 28 : 150), 470)), boxSizing: "border-box",
             background: dark ? "linear-gradient(180deg, rgba(14,36,62,0.94), rgba(5,16,31,0.94))" : P.pill, color: P.pillText,
             border: "1px solid " + (dark ? "rgba(150,215,255,0.30)" : P.pillEdge), borderRadius: 18,
             boxShadow: "0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.10)",
             backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
           }}>
-            <FlagPicture code={sel.flag} name={cname(sel)} alt={fmt(T.flagOf, { name: cname(sel) })} h={size.h > size.w ? 48 : 54} dark={dark} />
-            <div style={{ minWidth: 0, flex: "1 1 auto", textAlign: "left" }}>
-              <div style={{ fontSize: sel.name.length > 26 ? 15.5 : 18.5, fontWeight: 650 as unknown as number, letterSpacing: -0.2, lineHeight: 1.18 }}>{cname(sel)}</div>
-              {sel.cap && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3 }}>{T.capital + (lang === "zh" ? "：" : ": ") + capName(sel.cap)}</div>}
-              {sel.note && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 2, opacity: 0.9 }}>{noteText(sel.note)}</div>}
-              {!sel.cap && !sel.note && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3 }}>{contName(sel.cont)}</div>}
-              {QUIZ_POOL_SET.has(sel.i) && (() => {
-                const me = getMastery(mastery, sel.a3);
-                return (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5 }}>
-                    <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
-                    <span style={{ fontSize: 11, fontWeight: 600, color: me.mastered ? (dark ? "#f5c96b" : "#b87c10") : P.pillSub }}>
-                      {me.mastered ? T.mastered : (me.streak + "/5")}
-                    </span>
-                  </div>
-                );
-              })()}
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <FlagPicture code={sel.flag} name={cname(sel)} alt={fmt(T.flagOf, { name: cname(sel) })} h={size.h > size.w ? 46 : 54} dark={dark} />
+              <div style={{ minWidth: 0, flex: "1 1 auto", textAlign: "left" }}>
+                <div style={{ fontSize: sel.name.length > 26 ? 15.5 : 18.5, fontWeight: 650 as unknown as number, letterSpacing: -0.2, lineHeight: 1.18 }}>{cname(sel)}</div>
+                {sel.cap && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3 }}>{T.capital + (lang === "zh" ? "：" : ": ") + capName(sel.cap)}</div>}
+                {sel.note && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 2, opacity: 0.9 }}>{noteText(sel.note)}</div>}
+                {!sel.cap && !sel.note && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3 }}>{contName(sel.cont)}</div>}
+                {QUIZ_POOL_SET.has(sel.i) && (() => {
+                  const me = getMastery(mastery, sel.a3);
+                  return (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5 }}>
+                      <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
+                      <span style={{ fontSize: 11, fontWeight: 600, color: me.mastered ? (dark ? "#f5c96b" : "#b87c10") : P.pillSub }}>
+                        {me.mastered ? T.mastered : (me.streak + "/5")}
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
+              {selOutline && (
+                <svg width="54" height="44" viewBox="0 0 56 46" aria-hidden="true" style={{ flex: "0 0 auto", opacity: 0.95, filter: dark ? "drop-shadow(0 2px 5px rgba(0,0,0,0.45))" : "drop-shadow(0 1px 3px rgba(0,0,0,0.15))" }}>
+                  <path d={selOutline} fill={selected === FG_SEL ? fgColor : landColors[selected as number]} stroke={dark ? "rgba(255,255,255,0.75)" : "rgba(18,38,68,0.55)"} strokeWidth="1.2" strokeLinejoin="round" />
+                </svg>
+              )}
             </div>
-            {selOutline && (
-              <svg width="56" height="46" viewBox="0 0 56 46" aria-hidden="true" style={{ flex: "0 0 auto", opacity: 0.95, filter: dark ? "drop-shadow(0 2px 5px rgba(0,0,0,0.45))" : "drop-shadow(0 1px 3px rgba(0,0,0,0.15))" }}>
-                <path d={selOutline} fill={selected === FG_SEL ? fgColor : landColors[selected as number]} stroke={dark ? "rgba(255,255,255,0.75)" : "rgba(18,38,68,0.55)"} strokeWidth="1.2" strokeLinejoin="round" />
-              </svg>
+            {ISLAND_TIPS[sel.a3] && (
+              <div data-island-tip style={{ fontSize: 12, lineHeight: 1.38, padding: "5px 9px", borderRadius: 10, textAlign: "left",
+                background: dark ? "rgba(245,201,107,0.12)" : "rgba(168,109,8,0.09)",
+                border: "1px solid " + (dark ? "rgba(245,201,107,0.28)" : "rgba(168,109,8,0.22)"),
+                color: dark ? "#f7df9e" : "#704a06" }}>
+                <span style={{ fontWeight: 800, marginRight: 5 }}>💡 {T.tip}:</span>{ISLAND_TIPS[sel.a3]}
+              </div>
             )}
           </div>
         )}
       </div>
 
       {!quiz && (
-        <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "calc(env(safe-area-inset-top, 0px) + 12px) calc(env(safe-area-inset-right, 0px) + 14px) 0 calc(env(safe-area-inset-left, 0px) + 14px)", pointerEvents: "none", display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-            <div key={continent === null ? "w" : "c" + continent} style={{ animation: "wmFadeIn 420ms ease both", pointerEvents: "none", flex: "1 1 auto", minWidth: 0 }}>
-              <div style={{ fontSize: land ? 23 : 20, fontWeight: 650 as unknown as number, letterSpacing: -0.4, textShadow: P.shadow, lineHeight: 1.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as CSSProperties}>
-                {wheelSel === COMPASS_MISSED ? T.mostMissed : continent !== null ? contName(continent) : T.worldMap}
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "calc(env(safe-area-inset-top, 0px) + 10px) calc(env(safe-area-inset-right, 0px) + 14px) 0 calc(env(safe-area-inset-left, 0px) + 14px)", pointerEvents: "none", display: "flex", flexDirection: "column", gap: 7 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-start" }}>
+            <div key={dial.tab + "_" + String(dial.sel)} style={{ animation: "wmFadeIn 420ms ease both", pointerEvents: "none", minWidth: 0, display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <span aria-hidden="true" style={{ fontSize: land ? 13 : 11, color: dark ? "#f1ca69" : "#9b6c16", opacity: 0.9, filter: dark ? "drop-shadow(0 1px 4px rgba(0,0,0,0.65))" : "none" }}>✦</span>
+              <div data-atlas-title style={{
+                fontFamily: "'Cinzel', 'Didot', 'Bodoni MT', 'Baskerville', 'Palatino Linotype', 'Georgia', serif",
+                fontSize: land ? 27 : 24, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", lineHeight: 1.12,
+                whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                backgroundImage: dark
+                  ? "linear-gradient(180deg, #fff5cc 0%, #f4cf72 45%, #c8942e 82%, #9a6c1a 100%)"
+                  : "linear-gradient(180deg, #c99224 0%, #9b6c16 52%, #6c4709 100%)",
+                WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", color: dark ? "#f1ca69" : "#8a5c0c",
+                filter: dark
+                  ? "drop-shadow(0 2px 6px rgba(0,0,0,0.72)) drop-shadow(0 0 10px rgba(245,201,107,0.22))"
+                  : "drop-shadow(0 1px 1px rgba(255,250,235,0.9)) drop-shadow(0 2px 4px rgba(80,50,5,0.22))",
+              } as CSSProperties}>
+                {dial.tab === "continents" && dial.sel === null ? T.worldMap : dialTriggerLabel}
               </div>
-            </div>
-            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, flex: "0 0 auto" }}>
-              {dailyBtn(false)}
-              {langSelector}
+              <span aria-hidden="true" style={{ fontSize: land ? 13 : 11, color: dark ? "#f1ca69" : "#9b6c16", opacity: 0.9, filter: dark ? "drop-shadow(0 1px 4px rgba(0,0,0,0.65))" : "none" }}>✦</span>
             </div>
           </div>
 
@@ -4644,7 +5455,7 @@ export default function WorldMap() {
               onClick={() => { setPassportCont(null); setShowPassport(true); fireHaptic("tap", hapticsRef.current); }}
               style={{
                 pointerEvents: "auto", display: "flex", alignItems: "center", gap: 8,
-                width: land ? 268 : "100%", maxWidth: land ? 280 : 362, height: 28, padding: "0 10px 0 9px",
+                width: land ? 286 : "100%", maxWidth: land ? 300 : "100%", height: 28, padding: "0 10px 0 9px",
                 borderRadius: 999, cursor: "pointer", fontFamily: theme.font.family, touchAction: "manipulation",
                 border: "1px solid " + (dark ? "rgba(232,198,125,0.28)" : "rgba(20,50,80,0.16)"),
                 background: dark ? "rgba(8,20,38,0.78)" : "rgba(255,255,255,0.86)",
@@ -4674,14 +5485,26 @@ export default function WorldMap() {
             </button>
           </div>
 
-          {compassEl}
+          <div data-dial-daily-row style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, pointerEvents: "none" }}>
+            {compassEl}
+            {dailyBtn(false)}
+          </div>
         </div>
       )}
       {quizHeader}
       {wrongPill}
 
-      <div style={{ position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", flexDirection: "column", gap: 8 }}>
-        {!quiz && (
+      <div data-bottom-right-stack style={{
+        position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)",
+        bottom: (sel || selWater || (quiz && quiz.phase !== "ask")) && size.w < 640
+          ? (sel && ISLAND_TIPS[sel.a3]
+              ? "calc(env(safe-area-inset-bottom, 0px) + 196px)"
+              : "calc(env(safe-area-inset-bottom, 0px) + 166px)")
+          : "calc(env(safe-area-inset-bottom, 0px) + 18px)",
+        transition: "bottom 220ms cubic-bezier(.2,.8,.2,1)",
+        display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 15,
+      }}>
+        {!quiz && dial.tab !== "waters" && (
           <button
             aria-label={T.takeMeSomewhere}
             title={T.takeMeSomewhere}
@@ -4722,8 +5545,9 @@ export default function WorldMap() {
         </button>
         <button aria-label={T.zoomIn} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(1.8, true)}>+</button>
         <button aria-label={T.zoomOut} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(1 / 1.8, true)}>−</button>
+        {langSelector}
       </div>
-      {!quiz && !sel && (
+      {!quiz && !sel && !selWater && (
         <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", gap: 8 }}>
           <button aria-label={quizBtnLabel} data-quiz-open className="wm-ctl" onClick={startWheelQuiz} style={{ ...pillBtn, height: 42, maxWidth: "calc(100vw - 28px)", background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "0 0 auto" }}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
