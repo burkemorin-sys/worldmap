@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v14, vivid passport medallions: 6 Continent Visas + gold World Explorer Seal)
+// Countries of the World — 3D Interactive Globe (v16, Travel Passport styled as a leather-and-gold-foil passport booklet)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -2051,6 +2051,194 @@ function WorldSealSVG({ unlocked, dark, date }: { unlocked: boolean; dark: boole
 }
 
 
+
+// v16: Travel Passport booklet styling — leather cover, stitched gold thread, guilloché security paper,
+// gold-foil rules, visa stamp slots and entry-ledger lines. Pure CSS gradients + tiny inline SVG (a few KB).
+const TN_SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif';
+const tnSvgUri = (svg: string) => 'url("data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29") + '")';
+// Guilloché: layered sinusoidal rosette bands (classic passport security engraving), tiled.
+const tnGuilloche = (stroke: string) => {
+  let paths = "";
+  for (let k = 0; k < 7; k++) {
+    const amp = 5 + k * 1.6, ph = k * 0.9, y0 = 20 + k * 0.0;
+    let d = "";
+    for (let x = 0; x <= 240; x += 4) {
+      const y = 60 + amp * Math.sin((x / 240) * Math.PI * 6 + ph) + 3 * Math.sin((x / 240) * Math.PI * 22 + ph * 1.7);
+      d += (x === 0 ? "M" : "L") + x + "," + y.toFixed(1);
+    }
+    paths += "<path d='" + d + "'/>";
+    void y0;
+  }
+  for (let k = 0; k < 5; k++) {
+    let d = "";
+    for (let x = 0; x <= 240; x += 4) {
+      const y = 60 + (9 + k * 2) * Math.sin((x / 240) * Math.PI * 4 - k * 0.8) * Math.cos((x / 240) * Math.PI * 2);
+      d += (x === 0 ? "M" : "L") + x + "," + y.toFixed(1);
+    }
+    paths += "<path d='" + d + "'/>";
+  }
+  return tnSvgUri("<svg xmlns='http://www.w3.org/2000/svg' width='240' height='120' viewBox='0 0 240 120'><g fill='none' stroke='" + stroke + "' stroke-width='0.55' stroke-opacity='0.16'>" + paths + "<g transform='translate(0,60)'>" + paths + "</g></g></svg>");
+};
+// Fine concentric micro-rings + compass ticks, tiled, for the second security layer.
+const tnMicro = (stroke: string) => tnSvgUri("<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'><g fill='none' stroke='" + stroke + "' stroke-width='0.5' stroke-opacity='0.12'><circle cx='48' cy='48' r='44'/><circle cx='48' cy='48' r='36'/><circle cx='48' cy='48' r='28'/><circle cx='48' cy='48' r='20'/><circle cx='0' cy='0' r='30'/><circle cx='96' cy='0' r='30'/><circle cx='0' cy='96' r='30'/><circle cx='96' cy='96' r='30'/><path d='M48 0v8M48 88v8M0 48h8M88 48h8'/></g></svg>");
+// Paper / leather fibre grain.
+const TN_GRAIN = tnSvgUri("<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5  0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0.55 0'/></filter><rect width='140' height='140' filter='url(#n)'/></svg>");
+const TN_LEATHER = tnSvgUri("<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='l'><feTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.7 0'/></filter><rect width='160' height='160' filter='url(#l)'/></svg>");
+const TN_GUI_DARK = tnGuilloche("#d8b46a");
+const TN_GUI_LIGHT = tnGuilloche("#1f7f86");
+const TN_MICRO_DARK = tnMicro("#9fc4d8");
+const TN_MICRO_LIGHT = tnMicro("#b8862e");
+
+const TN_BOOKLET_CSS = [
+  ".tn-book{position:relative;box-sizing:border-box;border-radius:16px;padding:13px;isolation:isolate;}",
+  ".tn-dark .tn-book,.tn-book.tn-dark{background:" + TN_LEATHER + ",radial-gradient(120% 90% at 20% 0%,#1d2c4c 0%,#111c34 45%,#0a1224 100%);background-blend-mode:overlay,normal;box-shadow:0 30px 70px rgba(0,0,0,0.7),0 2px 0 rgba(255,255,255,0.05) inset,0 0 0 1px rgba(214,176,96,0.45),0 0 0 2px #060b16;}",
+  ".tn-light .tn-book,.tn-book.tn-light{background:" + TN_LEATHER + ",radial-gradient(120% 90% at 20% 0%,#6a2a2e 0%,#4e1d22 50%,#37141a 100%);background-blend-mode:overlay,normal;box-shadow:0 30px 70px rgba(40,10,10,0.45),0 0 0 1px rgba(214,176,96,0.6),0 0 0 2px #2a0f13;}",
+  // stitched gold thread just inside the leather edge
+  ".tn-book::before{content:'';position:absolute;inset:6px;border-radius:11px;border:1.5px dashed rgba(226,190,112,0.62);pointer-events:none;z-index:3;}",
+  ".tn-light .tn-book::before,.tn-book.tn-light::before{border-color:rgba(236,204,130,0.75);}",
+  // page block edge (stacked pages) on the right and bottom
+  ".tn-book::after{content:'';position:absolute;top:16px;bottom:12px;right:9px;width:3px;border-radius:2px;background:repeating-linear-gradient(180deg,rgba(240,228,200,0.55) 0 1px,rgba(120,100,60,0.35) 1px 2px);pointer-events:none;z-index:3;}",
+  ".tn-page{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;box-sizing:border-box;border-radius:7px;overflow:hidden;padding:14px 16px 10px;}",
+  ".tn-dark .tn-page{color:#efe6d2;background-color:#17223a;background-image:" + TN_GUI_DARK + "," + TN_MICRO_DARK + "," + TN_GRAIN + ",radial-gradient(90% 70% at 50% 0%,rgba(255,240,205,0.05),transparent 70%),linear-gradient(180deg,#1b2742 0%,#141e34 100%);background-size:240px 120px,96px 96px,140px 140px,auto,auto;background-blend-mode:normal,normal,overlay,normal,normal;box-shadow:inset 0 0 0 1px rgba(214,176,96,0.38),inset 0 0 0 3px rgba(10,16,30,0.9),inset 0 0 0 4px rgba(214,176,96,0.22),inset 0 0 40px rgba(0,0,0,0.45),-2px 0 6px rgba(0,0,0,0.5);}",
+  ".tn-light .tn-page{color:#2b2418;background-color:#f6efdf;background-image:" + TN_GUI_LIGHT + "," + TN_MICRO_LIGHT + "," + TN_GRAIN + ",radial-gradient(90% 70% at 50% 0%,rgba(255,255,255,0.55),transparent 70%),linear-gradient(180deg,#faf5ea 0%,#f1e8d4 100%);background-size:240px 120px,96px 96px,140px 140px,auto,auto;background-blend-mode:normal,normal,multiply,normal,normal;box-shadow:inset 0 0 0 1px rgba(160,120,48,0.55),inset 0 0 0 3px rgba(250,245,234,0.95),inset 0 0 0 4px rgba(160,120,48,0.28),inset 0 0 36px rgba(150,110,50,0.12),-2px 0 6px rgba(0,0,0,0.25);}",
+  ".tn-gui-dark{opacity:1}",
+  // guilloche layers are faint: control via pseudo overlay opacity instead
+  ".tn-page>*{position:relative;z-index:2;}",
+  // spine crease / inner shadow at the binding edge (left)
+  ".tn-spine{position:absolute!important;top:0;bottom:0;left:0;width:34px;pointer-events:none;z-index:1!important;background:linear-gradient(90deg,rgba(0,0,0,0.34),rgba(0,0,0,0.10) 45%,transparent);}",
+  ".tn-light .tn-spine{background:linear-gradient(90deg,rgba(90,60,20,0.22),rgba(90,60,20,0.06) 45%,transparent);}",
+  ".tn-spread .tn-spine{left:50%;width:64px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,rgba(0,0,0,0.16) 38%,rgba(0,0,0,0.34) 50%,rgba(0,0,0,0.16) 62%,transparent);}",
+  ".tn-spread.tn-light .tn-spine{background:linear-gradient(90deg,transparent,rgba(90,60,20,0.08) 38%,rgba(90,60,20,0.22) 50%,rgba(90,60,20,0.08) 62%,transparent);}",
+  // faint meridian globe watermark
+  ".tn-wm{position:absolute!important;left:50%;top:54%;transform:translate(-50%,-50%);pointer-events:none;z-index:1!important;}",
+  // gold-foil corner flourishes on the leather
+  ".tn-corner{position:absolute;width:26px;height:26px;pointer-events:none;z-index:4;}",
+  // header
+  ".tn-eyebrow{font-family:" + TN_SERIF + ";font-size:10.5px;letter-spacing:3.2px;font-weight:700;text-transform:uppercase;line-height:1;white-space:nowrap;}",
+  ".tn-dark .tn-eyebrow{color:#e9c77a;text-shadow:0 1px 0 rgba(0,0,0,0.6),0 -0.5px 0 rgba(255,240,200,0.25);}",
+  ".tn-light .tn-eyebrow{color:#8a6114;text-shadow:0 1px 0 rgba(255,255,255,0.8);}",
+  ".tn-title{font-family:" + TN_SERIF + ";font-weight:700;letter-spacing:0.2px;line-height:1.1;}",
+  ".tn-serial{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;white-space:nowrap;opacity:0.85;}",
+  ".tn-rule{height:5px;border:0;margin:0;background:linear-gradient(90deg,transparent,rgba(214,176,96,0.0) 2%,rgba(214,176,96,0.85) 12%,rgba(246,222,160,0.95) 50%,rgba(214,176,96,0.85) 88%,transparent);-webkit-mask:linear-gradient(#000 0 0) top/100% 1px no-repeat,linear-gradient(#000 0 0) bottom/100% 0.5px no-repeat;mask:linear-gradient(#000 0 0) top/100% 1px no-repeat,linear-gradient(#000 0 0) bottom/100% 0.5px no-repeat;}",
+  ".tn-rule-thin{height:1px;background:linear-gradient(90deg,transparent,rgba(214,176,96,0.75) 15%,rgba(214,176,96,0.75) 85%,transparent);}",
+  // seal plate
+  ".tn-plate{position:relative;border-radius:6px;}",
+  ".tn-dark .tn-plate{background:linear-gradient(135deg,rgba(255,255,255,0.035),rgba(255,255,255,0.01));box-shadow:inset 0 0 0 1px rgba(214,176,96,0.55),inset 0 0 0 3px transparent,inset 0 0 0 4px rgba(214,176,96,0.28);}",
+  ".tn-light .tn-plate{background:linear-gradient(135deg,rgba(255,255,255,0.45),rgba(255,250,235,0.15));box-shadow:inset 0 0 0 1px rgba(160,120,48,0.6),inset 0 0 0 4px rgba(160,120,48,0.28);}",
+  ".tn-plate.on.tn-plate-dark,.tn-dark .tn-plate.on{background:linear-gradient(120deg,rgba(120,86,24,0.28),rgba(246,222,160,0.16) 38%,rgba(150,108,30,0.22) 62%,rgba(246,222,160,0.14));box-shadow:inset 0 0 0 1px rgba(240,206,128,0.85),inset 0 0 0 4px rgba(214,176,96,0.45),0 8px 22px rgba(0,0,0,0.35);}",
+  ".tn-light .tn-plate.on{background:linear-gradient(120deg,rgba(214,176,96,0.22),rgba(255,240,200,0.55) 40%,rgba(196,150,64,0.22) 64%,rgba(255,240,200,0.45));box-shadow:inset 0 0 0 1px rgba(160,120,48,0.85),inset 0 0 0 4px rgba(184,140,56,0.4),0 6px 18px rgba(120,80,20,0.18);}",
+  ".tn-tick{position:absolute;width:9px;height:9px;pointer-events:none;border-color:rgba(226,190,112,0.9);border-style:solid;border-width:0;}",
+  ".tn-light .tn-tick{border-color:rgba(150,108,30,0.9);}",
+  // visa slot
+  ".tn-slot{position:relative;border-radius:4px;}",
+  ".tn-dark .tn-slot{background:rgba(255,255,255,0.018);border:1px solid rgba(214,176,96,0.5);outline:1px dashed rgba(214,176,96,0.32);outline-offset:-4px;}",
+  ".tn-light .tn-slot{background:rgba(255,255,255,0.38);border:1px solid rgba(150,108,30,0.55);outline:1px dashed rgba(31,127,134,0.38);outline-offset:-4px;}",
+  ".tn-dark .tn-slot.on{background:rgba(255,255,255,0.035);border-color:rgba(226,190,112,0.7);}",
+  ".tn-light .tn-slot.on{background:rgba(255,255,255,0.6);border-color:rgba(150,108,30,0.75);}",
+  ".tn-reg{position:absolute;width:7px;height:7px;pointer-events:none;opacity:0.8;}",
+  ".tn-micro{position:absolute;top:7px;right:9px;font-family:" + TN_SERIF + ";font-size:8px;letter-spacing:1.6px;font-weight:700;text-transform:uppercase;pointer-events:none;opacity:0.7;}",
+  ".tn-dark .tn-micro{color:#e2be70;}",
+  ".tn-light .tn-micro{color:#8a6114;}",
+  ".tn-stampname{font-family:" + TN_SERIF + ";font-weight:700;letter-spacing:0.3px;}",
+  // ink cancellation date strip
+  ".tn-ink{display:inline-flex;align-items:center;gap:5px;max-width:100%;box-sizing:border-box;padding:2px 7px;border-top:1.5px solid;border-bottom:1.5px solid;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;white-space:nowrap;transform:rotate(-2deg);opacity:0.92;}",
+  // ledger rows
+  ".tn-ledger{border-radius:0!important;border-width:0 0 1px 0!important;border-style:solid!important;background:transparent!important;}",
+  ".tn-dark .tn-ledger{border-bottom-color:rgba(214,176,96,0.22)!important;}",
+  ".tn-light .tn-ledger{border-bottom-color:rgba(150,108,30,0.28)!important;}",
+  ".tn-dark .tn-ledger.done{background:linear-gradient(90deg,rgba(214,176,96,0.10),rgba(214,176,96,0.02))!important;}",
+  ".tn-light .tn-ledger.done{background:linear-gradient(90deg,rgba(184,140,56,0.12),rgba(184,140,56,0.02))!important;}",
+  ".tn-ledger-no{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;opacity:0.6;min-width:18px;text-align:right;}",
+  // toast slip
+  ".tn-toast{border-radius:6px!important;}",
+  ".tn-dark.tn-toast{background-color:#17223a!important;background-image:" + TN_GUI_DARK + "," + TN_GRAIN + ",linear-gradient(180deg,#1b2742,#141e34)!important;background-size:240px 120px,140px 140px,auto!important;border:1px solid rgba(226,190,112,0.85)!important;box-shadow:0 16px 40px rgba(0,0,0,0.55),inset 0 0 0 3px rgba(10,16,30,0.9),inset 0 0 0 4px rgba(214,176,96,0.45),0 0 26px rgba(226,190,112,0.22)!important;color:#efe6d2!important;}",
+  ".tn-light.tn-toast{background-color:#f6efdf!important;background-image:" + TN_GUI_LIGHT + "," + TN_GRAIN + ",linear-gradient(180deg,#faf5ea,#f1e8d4)!important;background-size:240px 120px,140px 140px,auto!important;border:1px solid rgba(150,108,30,0.85)!important;box-shadow:0 16px 40px rgba(40,20,0,0.3),inset 0 0 0 3px rgba(250,245,234,0.95),inset 0 0 0 4px rgba(160,120,48,0.4)!important;color:#2b2418!important;}",
+  ".tn-perf{position:absolute;top:6px;bottom:6px;left:0;width:0;border-left:1.5px dashed rgba(214,176,96,0.55);pointer-events:none;}",
+  "@media (max-width:760px) and (orientation:portrait){.tn-scroll.tn-overview{overflow-y:hidden!important;display:flex;flex-direction:column;min-height:0;padding-top:9px!important;padding-bottom:4px!important;}.tn-overview .tn-grid{flex:1 1 auto;min-height:0;grid-template-rows:repeat(3,minmax(0,1fr));gap:7px!important;}.tn-overview .tn-slot{min-height:0;overflow:hidden;justify-content:center;padding:8px 6px 6px!important;gap:3px!important;}.tn-overview .tn-slot img[data-stamp-img]{width:clamp(52px,10.2vh,88px)!important;height:clamp(52px,10.2vh,88px)!important;flex:0 0 auto!important;max-width:none!important;max-height:none!important;}.tn-overview .tn-plate{flex:0 0 auto;padding:8px 12px!important;margin-bottom:8px!important;}.tn-overview .tn-plate img[data-stamp-img]{width:clamp(50px,8.2vh,70px)!important;height:clamp(50px,8.2vh,70px)!important;}.tn-rule-note{margin-top:6px!important;}}",
+  "@media (max-width:760px) and (orientation:portrait) and (max-height:720px){.tn-rule-note{display:none;}}",
+  "@media (max-width:420px){.tn-book{padding:9px;border-radius:13px;}.tn-book::before{inset:4px;border-radius:9px;}.tn-page{padding:11px 10px 8px;}.tn-eyebrow{font-size:9.5px;letter-spacing:2.4px;}.tn-corner{width:20px;height:20px;}}",
+].join("");
+
+const TN_TILT = [-2.5, 2, -1.5, 2.5, -2, 1.5];
+
+function TnCorner({ pos }: { pos: "tl" | "tr" | "bl" | "br" }) {
+  const tf = { tl: "none", tr: "scaleX(-1)", bl: "scaleY(-1)", br: "scale(-1,-1)" }[pos];
+  const place: CSSProperties = pos === "tl" ? { top: 9, left: 9 } : pos === "tr" ? { top: 9, right: 9 } : pos === "bl" ? { bottom: 9, left: 9 } : { bottom: 9, right: 9 };
+  return (
+    <svg className="tn-corner" style={{ ...place, transform: tf }} viewBox="0 0 26 26" aria-hidden="true">
+      <defs>
+        <linearGradient id={"tnf" + pos} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#f6e2a8" /><stop offset="0.5" stopColor="#c99a3e" /><stop offset="1" stopColor="#f1d48c" />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke={"url(#tnf" + pos + ")"} strokeWidth="1" strokeLinecap="round">
+        <path d="M2 20 V6 Q2 2 6 2 H20" />
+        <path d="M5.5 16 V8 Q5.5 5.5 8 5.5 H16" opacity="0.7" />
+        <path d="M5.5 12 C8 12 9.5 10.5 9.5 8 C9.5 10.5 11 12 13.5 12 C11 12 9.5 13.5 9.5 16 C9.5 13.5 8 12 5.5 12Z" fill="#d9ad55" stroke="none" opacity="0.85" />
+        <circle cx="19" cy="5.5" r="0.9" fill="#e8c477" stroke="none" />
+        <circle cx="5.5" cy="19" r="0.9" fill="#e8c477" stroke="none" />
+      </g>
+    </svg>
+  );
+}
+
+function TnEmblem({ size = 30 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={{ flex: "0 0 auto", filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.35))" }}>
+      <defs>
+        <linearGradient id="tnEmb" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#f8e6ad" /><stop offset="0.45" stopColor="#c9993c" /><stop offset="0.7" stopColor="#f3d98f" /><stop offset="1" stopColor="#a97a24" />
+        </linearGradient>
+      </defs>
+      <circle cx="16" cy="16" r="14.5" fill="none" stroke="url(#tnEmb)" strokeWidth="1.3" />
+      <circle cx="16" cy="16" r="12.4" fill="none" stroke="url(#tnEmb)" strokeWidth="0.5" strokeDasharray="1 1.2" />
+      <circle cx="16" cy="16" r="8.2" fill="none" stroke="url(#tnEmb)" strokeWidth="1" />
+      <ellipse cx="16" cy="16" rx="3.8" ry="8.2" fill="none" stroke="url(#tnEmb)" strokeWidth="0.8" />
+      <path d="M8 16h16M9.2 12.2q6.8 2.4 13.6 0M9.2 19.8q6.8-2.4 13.6 0" fill="none" stroke="url(#tnEmb)" strokeWidth="0.8" />
+      <path d="M16 1.2l1 1.6-1 1.6-1-1.6zM16 27.6l1 1.6-1 1.6-1-1.6z" fill="url(#tnEmb)" />
+    </svg>
+  );
+}
+
+function TnGlobeWatermark({ dark }: { dark: boolean }) {
+  const c = dark ? "#e2be70" : "#8a6114";
+  return (
+    <svg className="tn-wm" width="300" height="300" viewBox="0 0 300 300" aria-hidden="true" style={{ opacity: dark ? 0.07 : 0.075 }}>
+      <g fill="none" stroke={c} strokeWidth="1.2">
+        <circle cx="150" cy="150" r="128" />
+        <circle cx="150" cy="150" r="140" strokeWidth="0.6" strokeDasharray="2 4" />
+        <ellipse cx="150" cy="150" rx="64" ry="128" />
+        <ellipse cx="150" cy="150" rx="110" ry="128" strokeWidth="0.7" />
+        <line x1="150" y1="22" x2="150" y2="278" />
+        <ellipse cx="150" cy="150" rx="128" ry="46" />
+        <ellipse cx="150" cy="150" rx="118" ry="92" strokeWidth="0.7" />
+        <line x1="22" y1="150" x2="278" y2="150" />
+        <path d="M30 110 Q150 80 270 110 M30 190 Q150 220 270 190" strokeWidth="0.7" />
+      </g>
+    </svg>
+  );
+}
+
+function TnTicks() {
+  return (
+    <>
+      <span className="tn-tick" style={{ top: 6, left: 6, borderTopWidth: 1, borderLeftWidth: 1 }} />
+      <span className="tn-tick" style={{ top: 6, right: 6, borderTopWidth: 1, borderRightWidth: 1 }} />
+      <span className="tn-tick" style={{ bottom: 6, left: 6, borderBottomWidth: 1, borderLeftWidth: 1 }} />
+      <span className="tn-tick" style={{ bottom: 6, right: 6, borderBottomWidth: 1, borderRightWidth: 1 }} />
+    </>
+  );
+}
+
+function TnReg({ color }: { color: string }) {
+  const mark = (st: CSSProperties, k: string) => (
+    <svg key={k} className="tn-reg" style={st} viewBox="0 0 8 8" aria-hidden="true">
+      <path d="M4 0v8M0 4h8" stroke={color} strokeWidth="0.7" /><circle cx="4" cy="4" r="1.8" fill="none" stroke={color} strokeWidth="0.6" />
+    </svg>
+  );
+  return (<>{mark({ top: 3, left: 3 }, "a")}{mark({ top: 3, right: 3 }, "b")}{mark({ bottom: 3, left: 3 }, "c")}{mark({ bottom: 3, right: 3 }, "d")}</>);
+}
+
 function StampMedallion({ name, unlocked, size, glow, dark }: { name: string; unlocked: boolean; size: number; glow?: string; dark: boolean }) {
   const accent = glow || (dark ? "#f5cb6c" : "#b87c10");
   return (
@@ -3598,168 +3786,186 @@ export default function WorldMap() {
   const passportPanel = showPassport && (() => {
     const worldUnlocked = totalMastered === totalSovereign;
     const worldDate = worldUnlocked ? latestMasteredDate(mastery, QUIZ_POOL) : undefined;
-    const paperBg = dark
-      ? "linear-gradient(165deg, rgba(13,26,46,0.97), rgba(6,14,27,0.98))"
-      : "linear-gradient(165deg, rgba(252,249,242,0.98), rgba(244,238,226,0.98))";
-    const goldEdge = dark ? "rgba(232,198,125,0.32)" : "rgba(155,118,45,0.28)";
-    const goldText = dark ? "#f5cb6c" : "#a36c0c";
-    const cardBg = dark ? "rgba(255,255,255,0.045)" : "rgba(120,90,40,0.055)";
+    const goldEdge = dark ? "rgba(226,190,112,0.42)" : "rgba(150,108,30,0.38)";
+    const goldText = dark ? "#f0cf84" : "#8a6114";
+    const subText = dark ? "rgba(232,222,200,0.72)" : "rgba(70,56,32,0.72)";
+    const mainText = dark ? "#f3ead6" : "#2b2418";
+    const pewter = dark ? "#b9c0cc" : "#6f7480";
+    const trackBg = dark ? "rgba(255,255,255,0.10)" : "rgba(90,64,24,0.14)";
+    const modeCls = dark ? "tn-dark" : "tn-light";
+    const pageNo = passportCont === null ? "01" : "0" + (passportCont + 2);
+    const ctlBtn: CSSProperties = { ...btnStyle, background: "transparent", border: "1px solid " + goldEdge, color: goldText };
 
     return (
       <div data-passport-modal onPointerDown={stop} onPointerUp={stop} onClick={() => setShowPassport(false)} style={{
-        position: "absolute", inset: 0, zIndex: 7, background: "rgba(2,8,16,0.62)", display: "flex", alignItems: "center", justifyContent: "center",
-        padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 12px)",
+        position: "absolute", inset: 0, zIndex: 7, background: "rgba(2,8,16,0.66)", display: "flex", alignItems: "center", justifyContent: "center",
+        padding: "calc(" + safeTop + " + " + (land ? 10 : 6) + "px) calc(env(safe-area-inset-right, 0px) + " + (land ? 10 : 6) + "px) calc(env(safe-area-inset-bottom, 0px) + " + (land ? 10 : 6) + "px) calc(env(safe-area-inset-left, 0px) + " + (land ? 10 : 6) + "px)",
         animation: "wmFadeIn 200ms ease both",
       }}>
-        <div onClick={(e) => e.stopPropagation()} style={{
-          width: "100%", maxWidth: land ? 680 : 450, maxHeight: "100%", display: "flex", flexDirection: "column", boxSizing: "border-box",
-          padding: 16, borderRadius: 22, background: paperBg, border: "1px solid " + goldEdge,
-          boxShadow: "0 22px 56px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.10)", color: P.pillText,
+        <div className={"tn-book " + modeCls + (land ? " tn-spread" : "")} onClick={(e) => e.stopPropagation()} style={{
+          width: "100%", maxWidth: land ? 720 : 460, maxHeight: "100%", display: "flex", flexDirection: "column", boxSizing: "border-box",
+          color: mainText, height: land ? undefined : "100%",
         }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 12, borderBottom: "1px solid " + goldEdge }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              {passportCont !== null ? (
-                <button data-passport-back className="wm-ctl" onClick={() => setPassportCont(null)} style={{ ...btnStyle, width: 34, height: 34, fontSize: 16, borderRadius: 10 }}>‹</button>
-              ) : null}
-              {passportCont !== null && (() => {
-                const pool = CONT_POOLS[passportCont];
-                const done = countMastered(mastery, pool) === pool.length;
-                return (
-                  <span data-passport-cont-medallion={passportCont} style={{ display: "flex", flex: "0 0 auto" }}>
-                    <StampMedallion name={VISA_STAMP_NAMES[passportCont]} unlocked={done} size={land ? 58 : 52} glow={dark ? VISA_INK[passportCont].dark : VISA_INK[passportCont].light} dark={dark} />
-                  </span>
-                );
-              })()}
-              {passportCont === null && (
-                <span style={{
-                  width: 34, height: 34, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center",
-                  background: dark ? "rgba(245,203,108,0.14)" : "rgba(163,108,12,0.12)", color: goldText, border: "1px solid " + goldEdge, flex: "0 0 auto",
-                }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="4" y="2.5" width="16" height="19" rx="2.5" />
-                    <circle cx="12" cy="10.5" r="4" />
-                    <path d="M8 10.5h8M12 6.5a6.5 6.5 0 0 1 0 8a6.5 6.5 0 0 1 0-8zM8.5 17.5h7" />
-                  </svg>
-                </span>
-              )}
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: -0.3, lineHeight: 1.15 }}>
-                  {passportCont !== null ? contName(passportCont) : T.travelPassport}
-                </div>
-                <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 2 }}>
-                  {passportCont !== null
-                    ? fmt(T.masteredOf, { n: countMastered(mastery, CONT_POOLS[passportCont]), total: CONT_POOLS[passportCont].length })
-                    : fmt(T.masteredOf, { n: totalMastered, total: totalSovereign })}
+          <TnCorner pos="tl" /><TnCorner pos="tr" /><TnCorner pos="bl" /><TnCorner pos="br" />
+          <div className="tn-page">
+            <span className="tn-spine" aria-hidden="true" />
+            <TnGlobeWatermark dark={dark} />
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingBottom: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                {passportCont !== null ? (
+                  <button data-passport-back className="wm-ctl" onClick={() => setPassportCont(null)} style={{ ...ctlBtn, width: 32, height: 32, fontSize: 16, borderRadius: 6 }}>‹</button>
+                ) : null}
+                {passportCont !== null ? (() => {
+                  const pool = CONT_POOLS[passportCont];
+                  const done = countMastered(mastery, pool) === pool.length;
+                  return (
+                    <span data-passport-cont-medallion={passportCont} style={{ display: "flex", flex: "0 0 auto", transform: done ? "rotate(" + TN_TILT[passportCont] + "deg)" : undefined }}>
+                      <StampMedallion name={VISA_STAMP_NAMES[passportCont]} unlocked={done} size={land ? 54 : 46} glow={dark ? VISA_INK[passportCont].dark : VISA_INK[passportCont].light} dark={dark} />
+                    </span>
+                  );
+                })() : (
+                  <TnEmblem size={land ? 36 : 32} />
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <div className="tn-eyebrow" data-passport-eyebrow>
+                    {passportCont === null ? "Terra Nostra · " + T.passport : "Terra Nostra · " + T.visas}
+                  </div>
+                  <div className="tn-title" style={{ fontSize: land ? 23 : 20, marginTop: 3, color: mainText }}>
+                    {passportCont !== null ? contName(passportCont) : T.travelPassport}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 3, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 12, color: subText }}>
+                      {passportCont !== null
+                        ? fmt(T.masteredOf, { n: countMastered(mastery, CONT_POOLS[passportCont]), total: CONT_POOLS[passportCont].length })
+                        : fmt(T.masteredOf, { n: totalMastered, total: totalSovereign })}
+                    </span>
+                    <span className="tn-serial" style={{ color: goldText }}>· {passportCont === null ? T.visas : VISA_INK[passportCont].code} · P. {pageNo}</span>
+                  </div>
                 </div>
               </div>
+              <button aria-label={T.close} className="wm-ctl" onClick={() => setShowPassport(false)} style={{ ...ctlBtn, width: 34, height: 34, fontSize: 16, borderRadius: 6, flex: "0 0 auto" }}>✕</button>
             </div>
-            <button aria-label={T.close} className="wm-ctl" onClick={() => setShowPassport(false)} style={{ ...btnStyle, width: 36, height: 36, fontSize: 17 }}>✕</button>
-          </div>
+            <div className="tn-rule" aria-hidden="true" />
 
-          <div style={{ overflowY: "auto", flex: "1 1 auto", paddingTop: 12, paddingBottom: 6 }}>
-            {passportCont === null ? (
-              <>
-                <div data-world-seal={worldUnlocked ? "unlocked" : "locked"} style={{
-                  display: "flex", alignItems: "center", gap: 14, padding: "10px 14px", borderRadius: 16, marginBottom: 12,
-                  background: worldUnlocked ? (dark ? "rgba(245,203,108,0.12)" : "rgba(184,124,16,0.10)") : cardBg,
-                  border: "1px solid " + (worldUnlocked ? goldText : goldEdge),
-                }}>
-                  <StampMedallion name="seal_world" unlocked={worldUnlocked} size={land ? 84 : 76} dark={dark} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 15.5, fontWeight: 700, color: worldUnlocked ? goldText : P.pillText }}>{T.worldSeal}</div>
-                    <div style={{ fontSize: 12, color: P.pillSub, marginTop: 2 }}>{fmt(T.worldSealSub, { n: totalSovereign })}</div>
-                    <div style={{ marginTop: 7, height: 5, borderRadius: 999, background: dark ? "rgba(255,255,255,0.10)" : "rgba(20,40,70,0.10)", overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: ((totalMastered / totalSovereign) * 100) + "%", borderRadius: 999, background: worldUnlocked ? goldText : accent, transition: "width 360ms ease" }} />
+            <div className={"tn-scroll" + (passportCont === null ? " tn-overview" : "")} style={{ overflowY: "auto", overflowX: "hidden", flex: "1 1 auto", paddingTop: 12, paddingBottom: 6 }}>
+              {passportCont === null ? (
+                <>
+                  <div data-world-seal={worldUnlocked ? "unlocked" : "locked"} className={"tn-plate" + (worldUnlocked ? " on" : "")} style={{
+                    display: "flex", alignItems: "center", gap: land ? 16 : 12, padding: land ? "12px 20px" : "10px 12px", marginBottom: 12,
+                  }}>
+                    <TnTicks />
+                    <span style={{ display: "flex", flex: "0 0 auto", filter: worldUnlocked ? "drop-shadow(0 0 10px rgba(240,206,128,0.45))" : undefined }}>
+                      <StampMedallion name="seal_world" unlocked={worldUnlocked} size={land ? 88 : 70} dark={dark} />
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="tn-eyebrow" style={{ fontSize: 9, letterSpacing: 2.2, opacity: 0.85 }}>{T.passport} · {totalSovereign}</div>
+                      <div className="tn-title" style={{ fontSize: land ? 18 : 15.5, marginTop: 3, color: worldUnlocked ? goldText : mainText }}>{T.worldSeal}</div>
+                      <div style={{ fontSize: 11.5, color: subText, marginTop: 2 }}>{fmt(T.worldSealSub, { n: totalSovereign })}</div>
+                      <div style={{ marginTop: 7, height: 4, borderRadius: 999, background: trackBg, overflow: "hidden" }}>
+                        <div style={{ height: "100%", width: ((totalMastered / totalSovereign) * 100) + "%", borderRadius: 999, background: worldUnlocked ? "linear-gradient(90deg,#b8862e,#f3d98f,#c9993c)" : accent, transition: "width 360ms ease" }} />
+                      </div>
+                      {worldUnlocked && worldDate && (
+                        <div className="tn-ink" style={{ marginTop: 7, color: goldText, borderColor: goldText }}>
+                          <span>{T.mastered}</span><span style={{ letterSpacing: 0 }}>· {worldDate}</span>
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ fontFamily: TN_SERIF, fontSize: land ? 18 : 15, fontWeight: 700, color: worldUnlocked ? goldText : pewter, flex: "0 0 auto", alignSelf: "flex-start", paddingTop: 2 }}>
+                      {totalMastered}/{totalSovereign}
                     </div>
                   </div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: worldUnlocked ? goldText : P.pillText, flex: "0 0 auto" }}>
-                    {totalMastered}/{totalSovereign}
-                  </div>
-                </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: land ? "repeat(3, 1fr)" : "repeat(2, 1fr)", gap: 9 }}>
-                  {QUIZ_CONTINENTS.map((c) => {
-                    const pool = CONT_POOLS[c];
-                    const earned = countMastered(mastery, pool);
-                    const unlocked = earned === pool.length;
-                    const date = unlocked ? latestMasteredDate(mastery, pool) : undefined;
-                    const ink = dark ? VISA_INK[c].dark : VISA_INK[c].light;
-                    return (
-                      <button key={c} data-visa-cont={c} data-visa-unlocked={unlocked ? "1" : "0"} className="wm-ctl" onClick={() => setPassportCont(c)} style={{
-                        display: "flex", flexDirection: "column", alignItems: "center", gap: 6, padding: "11px 8px 10px", borderRadius: 15, cursor: "pointer",
-                        background: unlocked ? (dark ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.72)") : cardBg,
-                        border: "1px solid " + (unlocked ? ink : P.pillEdge),
-                        boxShadow: unlocked ? "0 6px 18px rgba(0,0,0," + (dark ? "0.35" : "0.12") + "), 0 0 0 1px " + ink + "33, inset 0 0 22px " + ink + (dark ? "1c" : "14") : undefined,
-                        color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation", textAlign: "center",
-                      }}>
-                        <StampMedallion name={VISA_STAMP_NAMES[c]} unlocked={unlocked} size={land ? 88 : 80} glow={ink} dark={dark} />
-                        <div style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.15 }}>{contName(c)}</div>
-                        {unlocked ? (
-                          <div data-visa-mastered-pill={c} style={{
-                            display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, maxWidth: "100%", boxSizing: "border-box",
-                            fontSize: 10, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase", whiteSpace: "nowrap",
-                            color: ink, border: "1px solid " + ink + "88", background: ink + (dark ? "22" : "1a"),
+                  <div className="tn-grid" style={{ display: "grid", gridTemplateColumns: land ? "repeat(3, 1fr)" : "repeat(2, 1fr)", gap: land ? 10 : 8 }}>
+                    {QUIZ_CONTINENTS.map((c) => {
+                      const pool = CONT_POOLS[c];
+                      const earned = countMastered(mastery, pool);
+                      const unlocked = earned === pool.length;
+                      const date = unlocked ? latestMasteredDate(mastery, pool) : undefined;
+                      const ink = dark ? VISA_INK[c].dark : VISA_INK[c].light;
+                      return (
+                        <button key={c} data-visa-cont={c} data-visa-unlocked={unlocked ? "1" : "0"} className={"wm-ctl tn-slot" + (unlocked ? " on" : "")} onClick={() => setPassportCont(c)} style={{
+                          display: "flex", flexDirection: "column", alignItems: "center", gap: 5, padding: land ? "16px 8px 11px" : "15px 6px 10px", cursor: "pointer",
+                          color: mainText, fontFamily: theme.font.family, touchAction: "manipulation", textAlign: "center", minWidth: 0,
+                        }}>
+                          <TnReg color={dark ? "rgba(226,190,112,0.75)" : "rgba(150,108,30,0.7)"} />
+                          <span className="tn-micro">{T.visas}</span>
+                          <span style={{
+                            display: "flex", marginTop: 2,
+                            transform: unlocked ? "rotate(" + TN_TILT[c] + "deg)" : undefined,
+                            filter: unlocked ? "drop-shadow(0 5px 7px rgba(0,0,0," + (dark ? "0.55" : "0.28") + "))" : undefined,
                           }}>
-                            <span>{T.mastered}</span>
-                            {date && <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", letterSpacing: 0, opacity: 0.9 }}>· {date}</span>}
+                            <StampMedallion name={VISA_STAMP_NAMES[c]} unlocked={unlocked} size={land ? 92 : 74} glow={ink} dark={dark} />
+                          </span>
+                          <div className="tn-stampname" style={{ fontSize: 14, lineHeight: 1.15, marginTop: 2 }}>{contName(c)}</div>
+                          {unlocked ? (
+                            <div data-visa-mastered-pill={c} className="tn-ink" style={{ color: ink, borderColor: ink }}>
+                              <span>{T.mastered}</span>
+                              {date && <span style={{ letterSpacing: 0 }}>· {date}</span>}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: 11.5, color: subText, fontWeight: 500, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+                              {earned} / {pool.length}
+                            </div>
+                          )}
+                          <div style={{ width: "72%", height: 3, borderRadius: 999, background: trackBg, overflow: "hidden" }}>
+                            <div style={{ height: "100%", width: ((earned / pool.length) * 100) + "%", background: unlocked ? ink : ink + "aa", borderRadius: 999 }} />
                           </div>
-                        ) : (
-                          <div style={{ fontSize: 11.5, color: P.pillSub, fontWeight: 500 }}>
-                            {earned} / {pool.length}
-                          </div>
-                        )}
-                        <div style={{ width: "80%", height: 3.5, borderRadius: 999, background: dark ? "rgba(255,255,255,0.10)" : "rgba(20,40,70,0.10)", overflow: "hidden" }}>
-                          <div style={{ height: "100%", width: ((earned / pool.length) * 100) + "%", background: ink, borderRadius: 999 }} />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div style={{ fontSize: 11.5, color: P.pillSub, marginTop: 10, textAlign: "center" }}>{T.masteryRule}</div>
-              </>
-            ) : (() => {
-              const sorted = CONT_POOLS[passportCont].slice().sort((a, b) => cname(ROWS[a]).localeCompare(cname(ROWS[b]), lang === "zh" ? "zh-Hans" : lang));
-              return (
-                <div data-passport-cont-list={passportCont} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                  {sorted.map((idx) => {
-                    const r = ROWS[idx];
-                    const me = getMastery(mastery, r.a3);
-                    return (
-                      <button key={idx} className="wm-ctl" onClick={() => { setShowPassport(false); setContinent(null); continentRef.current = null; setSelected(idx); focusCountry(idx); fireHaptic("tap", hapticsRef.current); }} style={{
-                        display: "flex", alignItems: "center", gap: 10, padding: "7px 10px", borderRadius: 12, cursor: "pointer",
-                        background: me.mastered ? (dark ? "rgba(245,203,108,0.08)" : "rgba(184,124,16,0.07)") : cardBg,
-                        border: "1px solid " + (me.mastered ? goldEdge : P.pillEdge),
-                        color: P.pillText, fontFamily: theme.font.family, textAlign: "left",
-                      }}>
-                        <FlagPicture code={r.flag} name={cname(r)} alt={fmt(T.flagOf, { name: cname(r) })} h={22} dark={dark} />
-                        <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: me.mastered ? 650 as unknown as number : 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {cname(r)}
-                        </span>
-                        <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
-                        <span style={{ fontSize: 11, color: me.mastered ? goldText : P.pillSub, fontWeight: me.mastered ? 700 : 500, minWidth: 62, textAlign: "right", fontFamily: me.mastered ? "ui-monospace, SFMono-Regular, Menlo, monospace" : undefined }}>
-                          {me.mastered && me.masteredAt ? me.masteredAt : (me.streak + "/5")}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="tn-rule-note" style={{ fontSize: 11.5, color: subText, marginTop: 10, textAlign: "center", fontStyle: "italic", fontFamily: TN_SERIF }}>{T.masteryRule}</div>
+                </>
+              ) : (() => {
+                const sorted = CONT_POOLS[passportCont].slice().sort((a, b) => cname(ROWS[a]).localeCompare(cname(ROWS[b]), lang === "zh" ? "zh-Hans" : lang));
+                const ink = dark ? VISA_INK[passportCont].dark : VISA_INK[passportCont].light;
+                return (
+                  <div data-passport-cont-list={passportCont} style={{ display: "grid", gridTemplateColumns: land ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", columnGap: 22, rowGap: 0 }}>
+                    {sorted.map((idx, n) => {
+                      const r = ROWS[idx];
+                      const me = getMastery(mastery, r.a3);
+                      return (
+                        <button key={idx} className={"wm-ctl tn-ledger" + (me.mastered ? " done" : "")} onClick={() => { setShowPassport(false); setContinent(null); continentRef.current = null; setSelected(idx); focusCountry(idx); fireHaptic("tap", hapticsRef.current); }} style={{
+                          display: "flex", alignItems: "center", gap: 9, padding: "7px 6px", cursor: "pointer",
+                          color: mainText, fontFamily: theme.font.family, textAlign: "left", minWidth: 0,
+                        }}>
+                          <span className="tn-ledger-no">{String(n + 1).padStart(2, "0")}</span>
+                          <FlagPicture code={r.flag} name={cname(r)} alt={fmt(T.flagOf, { name: cname(r) })} h={22} dark={dark} />
+                          <span className="tn-stampname" style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: me.mastered ? 700 : 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {cname(r)}
+                          </span>
+                          <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
+                          {me.mastered && me.masteredAt ? (
+                            <span className="tn-ink" style={{ color: ink, borderColor: ink, minWidth: 0, padding: "1px 5px", fontSize: 9 }}>{me.masteredAt}</span>
+                          ) : (
+                            <span style={{ fontSize: 11, color: subText, fontWeight: 500, minWidth: 62, textAlign: "right", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+                              {me.streak + "/5"}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
 
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 10, borderTop: "1px solid " + goldEdge, marginTop: 4 }}>
-            <button data-haptics-toggle aria-pressed={haptics} className="wm-ctl" onClick={toggleHaptics} style={{
-              display: "inline-flex", alignItems: "center", gap: 8, border: "1px solid " + P.pillEdge, background: "transparent", color: P.pillText,
-              borderRadius: 10, padding: "5px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: theme.font.family,
-            }}>
-              <span>{T.haptics}</span>
-              <span style={{ width: 28, height: 16, borderRadius: 999, background: haptics ? accent : (dark ? "rgba(255,255,255,0.18)" : "rgba(20,40,70,0.18)"), position: "relative", transition: "background 180ms ease" }}>
-                <span style={{ position: "absolute", top: 2, left: haptics ? 14 : 2, width: 12, height: 12, borderRadius: 999, background: "#ffffff", transition: "left 180ms ease" }} />
-              </span>
-            </button>
-            <button className="wm-ctl" onClick={() => { setShowPassport(false); setShowStats(true); setConfirmReset(false); }} style={{ ...overlayBtn("transparent", P.pillSub), height: 34, fontSize: 13 }}>
-              {T.viewStats}
-            </button>
+            <div className="tn-rule-thin" aria-hidden="true" style={{ marginTop: 4 }} />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 8 }}>
+              <button data-haptics-toggle aria-pressed={haptics} className="wm-ctl" onClick={toggleHaptics} style={{
+                display: "inline-flex", alignItems: "center", gap: 8, border: "1px solid " + goldEdge, background: "transparent", color: mainText,
+                borderRadius: 6, padding: "5px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: theme.font.family,
+              }}>
+                <span>{T.haptics}</span>
+                <span style={{ width: 28, height: 16, borderRadius: 999, background: haptics ? accent : (dark ? "rgba(255,255,255,0.18)" : "rgba(90,64,24,0.22)"), position: "relative", transition: "background 180ms ease" }}>
+                  <span style={{ position: "absolute", top: 2, left: haptics ? 14 : 2, width: 12, height: 12, borderRadius: 999, background: "#ffffff", transition: "left 180ms ease" }} />
+                </span>
+              </button>
+              <button className="wm-ctl" onClick={() => { setShowPassport(false); setShowStats(true); setConfirmReset(false); }} style={{ ...overlayBtn("transparent", goldText), height: 34, fontSize: 13 }}>
+                {T.viewStats}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -3798,23 +4004,25 @@ export default function WorldMap() {
   );
 
   const stampToastEl = stampToast && (
-    <div data-stamp-toast onPointerDown={stop} onPointerUp={stop} onClick={() => { setStampToast(null); setPassportCont(null); setShowPassport(true); }} style={{
+    <div data-stamp-toast className={"tn-toast " + (dark ? "tn-dark" : "tn-light")} onPointerDown={stop} onPointerUp={stop} onClick={() => { setStampToast(null); setPassportCont(null); setShowPassport(true); }} style={{
       position: "absolute", left: "50%", top: "calc(" + safeTop + " + 14px)", transform: "translateX(-50%)", zIndex: 9,
-      cursor: "pointer", display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", borderRadius: 18,
-      background: dark ? "linear-gradient(145deg, rgba(16,32,56,0.97), rgba(8,18,34,0.97))" : "rgba(252,249,242,0.98)",
-      border: "1.5px solid " + (dark ? "#f5cb6c" : "#b87c10"),
-      boxShadow: "0 14px 36px rgba(0,0,0,0.48)", color: P.pillText, animation: "wmFadeIn 280ms ease both",
-      maxWidth: "calc(100% - 28px)",
+      cursor: "pointer", display: "flex", alignItems: "center", gap: 14, padding: "12px 18px 12px 22px",
+      animation: "wmFadeIn 280ms ease both",
+      maxWidth: "calc(100% - 28px)", boxSizing: "border-box",
     }}>
+      <span className="tn-perf" style={{ left: 9 }} aria-hidden="true" />
       {stampToast.kind === "world" ? (
         <StampMedallion name="seal_world" unlocked size={68} dark={dark} />
       ) : (
-        <StampMedallion name={VISA_STAMP_NAMES[stampToast.c]} unlocked size={68} glow={dark ? VISA_INK[stampToast.c].dark : VISA_INK[stampToast.c].light} dark={dark} />
+        <span style={{ display: "flex", transform: "rotate(" + TN_TILT[stampToast.c] + "deg)" }}><StampMedallion name={VISA_STAMP_NAMES[stampToast.c]} unlocked size={68} glow={dark ? VISA_INK[stampToast.c].dark : VISA_INK[stampToast.c].light} dark={dark} /></span>
       )}
-      <div style={{ textAlign: "left" }}>
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.9, textTransform: "uppercase", color: dark ? "#f5cb6c" : "#a36c0c" }}>{T.stampUnlocked}</div>
-        <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>{stampToast.kind === "world" ? T.worldSeal : contName(stampToast.c)}</div>
-        <div style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>{T.openPassport} ›</div>
+      <div style={{ textAlign: "left", minWidth: 0 }}>
+        <div className="tn-eyebrow" style={{ fontSize: 9.5, letterSpacing: 2.2 }}>Terra Nostra · {T.passport}</div>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.9, textTransform: "uppercase", marginTop: 4, color: dark ? "#f0cf84" : "#8a6114" }}>{T.stampUnlocked}</div>
+        <div className="tn-title" style={{ fontSize: 17, marginTop: 2 }}>{stampToast.kind === "world" ? T.worldSeal : contName(stampToast.c)}</div>
+        <div className="tn-ink" style={{ marginTop: 5, color: dark ? "#f0cf84" : "#8a6114", borderColor: dark ? "#f0cf84" : "#8a6114" }}>
+          <span>{stampToast.date}</span><span style={{ letterSpacing: 0 }}>· {T.openPassport} ›</span>
+        </div>
       </div>
     </div>
   );
@@ -3825,7 +4033,8 @@ export default function WorldMap() {
         "@keyframes wmCardIn { 0% { opacity: 0; transform: translate(-50%, 16px) scale(0.96); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
         "@keyframes wmFadeIn { 0% { opacity: 0; transform: translateY(-4px); } 100% { opacity: 1; transform: translateY(0); } }" +
         "@keyframes wmWrongIn { 0% { opacity: 0; transform: translate(-50%, 6px) scale(0.92); } 45% { transform: translate(-50%, 0) scale(1.03); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
-        ".wm-ctl { transition: transform 140ms ease, background 180ms ease; } .wm-ctl:active { transform: scale(0.93); }"
+        ".wm-ctl { transition: transform 140ms ease, background 180ms ease; } .wm-ctl:active { transform: scale(0.93); }" +
+        TN_BOOKLET_CSS
       }</style>
 
       <div
