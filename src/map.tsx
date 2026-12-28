@@ -2263,6 +2263,412 @@ function StampMedallion({ name, unlocked, size, glow, dark }: { name: string; un
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// Antique brass compass wheel: continent selector (All + 7 continents).
+// A rotary picker only; it does not indicate north (no cardinal letters, no needle).
+// ---------------------------------------------------------------------------
+const COMPASS_ORDER = [0, 1, 2, 3, 4, 5, 6];
+const COMPASS_N = 7;
+const COMPASS_STEP = 360 / COMPASS_N;
+const COMPASS_COLORS = ["#f2a63a", "#f0606c", "#9d7ff2", "#2cc7a8", "#a2d13f", "#f58d3c", "#bcd6f0"];
+
+function compassPolar(r: number, deg: number): [number, number] {
+  const a = ((deg - 90) * Math.PI) / 180;
+  return [150 + r * Math.cos(a), 150 + r * Math.sin(a)];
+}
+function compassSectorPath(i: number, r0: number, r1: number): string {
+  const a0 = i * COMPASS_STEP - COMPASS_STEP / 2, a1 = i * COMPASS_STEP + COMPASS_STEP / 2;
+  const [x0, y0] = compassPolar(r1, a0), [x1, y1] = compassPolar(r1, a1);
+  const [x2, y2] = compassPolar(r0, a1), [x3, y3] = compassPolar(r0, a0);
+  const f = (n: number) => n.toFixed(2);
+  return "M" + f(x0) + " " + f(y0) + " A" + r1 + " " + r1 + " 0 0 1 " + f(x1) + " " + f(y1) + " L" + f(x2) + " " + f(y2) + " A" + r0 + " " + r0 + " 0 0 0 " + f(x3) + " " + f(y3) + " Z";
+}
+function compassSplitLabel(s: string): string[] {
+  const parts = s.trim().split(/\s+/);
+  if (parts.length <= 1) return [s];
+  if (parts.length === 2) return parts;
+  return [parts.slice(0, -1).join(" "), parts[parts.length - 1]];
+}
+const compassNorm = (d: number) => { let x = d % 360; if (x > 180) x -= 360; if (x < -180) x += 360; return x; };
+
+function CompassDialIcon({ size, dark }: { size: number; dark: boolean }) {
+  const ticks = [];
+  for (let k = 0; k < 24; k++) {
+    const a = k * 15, long = k % 4 === 0;
+    const [x0, y0] = compassPolar(long ? 104 : 110, a), [x1, y1] = compassPolar(118, a);
+    ticks.push(<line key={k} x1={x0} y1={y0} x2={x1} y2={y1} stroke="#5a3d0c" strokeWidth={long ? 4 : 2.4} strokeLinecap="round" opacity={0.85} />);
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 300 300" aria-hidden="true" style={{ display: "block", flex: "0 0 auto" }}>
+      <defs>
+        <radialGradient id="tncMiniBrass" cx="35%" cy="30%" r="80%">
+          <stop offset="0%" stopColor="#fbe9b0" /><stop offset="35%" stopColor="#d9ad52" /><stop offset="70%" stopColor="#a4762a" /><stop offset="100%" stopColor="#6a4712" />
+        </radialGradient>
+      </defs>
+      <circle cx="150" cy="150" r="146" fill="url(#tncMiniBrass)" stroke="#4e340a" strokeWidth="5" />
+      <circle cx="150" cy="150" r="124" fill="none" stroke="#f8e6ad" strokeWidth="3" opacity="0.7" />
+      {ticks}
+      <circle cx="150" cy="150" r="98" fill={dark ? "#0d1a30" : "#f6ecd2"} stroke="#6a4712" strokeWidth="5" />
+      {COMPASS_ORDER.map((i) => {
+        const a = i * COMPASS_STEP;
+        const [x0, y0] = compassPolar(40, a - COMPASS_STEP / 2), [x1, y1] = compassPolar(96, a - COMPASS_STEP / 2);
+        return <g key={a}><path d={compassSectorPath(i, 40, 96)} fill={COMPASS_COLORS[i]} opacity={0.55} /><line x1={x0} y1={y0} x2={x1} y2={y1} stroke={dark ? "#e8c878" : "#8a6420"} strokeWidth="2.5" opacity="0.8" /></g>;
+      })}
+      <circle cx="150" cy="150" r="40" fill="url(#tncMiniBrass)" stroke="#5a3d0c" strokeWidth="4" />
+      <path d="M150 8 L160 24 L150 34 L140 24 Z" fill="#fff1c2" stroke="#5a3d0c" strokeWidth="3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+type CompassProps = {
+  open: boolean; setOpen: (o: boolean) => void;
+  continent: number | null; dark: boolean; land: boolean;
+  label: (c: number) => string; allLabel: string; title: string; fontFamily: string;
+  onSelect: (c: number | null) => void; haptic: () => void;
+};
+
+function CompassSelector(p: CompassProps) {
+  const { open, setOpen, continent, dark, land } = p;
+  const [rot, setRot] = useState(0);
+  const rotRef = useRef(0);
+  const animRef = useRef<number | null>(null);
+  const drag = useRef<{ id: number; last: number; moved: boolean; sx: number; sy: number; vel: number; t: number; target: Element | null } | null>(null);
+  const suppressClick = useRef(false);
+  const wheelRef = useRef<SVGSVGElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [vw, setVw] = useState(() => (typeof window !== "undefined" ? Math.min(window.innerWidth, window.innerHeight) : 800));
+  useEffect(() => {
+    const on = () => setVw(Math.min(window.innerWidth, window.innerHeight));
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const size = land ? 280 : Math.max(236, Math.min(260, vw - 130));
+
+  const setR = (v: number) => { rotRef.current = v; setRot(v); };
+  const stopAnim = () => { if (animRef.current !== null) { cancelAnimationFrame(animRef.current); animRef.current = null; } };
+  const animateTo = (target: number, ms: number, done?: () => void) => {
+    stopAnim();
+    const from = rotRef.current, delta = target - from, t0 = performance.now();
+    if (Math.abs(delta) < 0.01) { setR(target); done && done(); return; }
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / ms);
+      const e = 1 - Math.pow(1 - t, 3);
+      setR(from + delta * e);
+      if (t < 1) animRef.current = requestAnimationFrame(step);
+      else { animRef.current = null; done && done(); }
+    };
+    animRef.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => stopAnim(), []);
+
+  // When opening, turn the dial so the current continent sits under the index jewel.
+  useEffect(() => {
+    if (!open) return;
+    stopAnim();
+    const want = continent !== null && continent < COMPASS_N ? -continent * COMPASS_STEP : rotRef.current;
+    setR(rotRef.current + compassNorm(want - rotRef.current));
+    const t = window.setTimeout(() => wheelRef.current && wheelRef.current.focus({ preventScroll: true }), 30);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
+  const close = () => { stopAnim(); setOpen(false); window.setTimeout(() => triggerRef.current && triggerRef.current.focus({ preventScroll: true }), 20); };
+
+  const choose = (c: number | null) => {
+    p.haptic();
+    if (c === null) {
+      p.onSelect(null);
+      window.setTimeout(() => close(), 260);
+      return;
+    }
+    const target = rotRef.current + compassNorm(-c * COMPASS_STEP - rotRef.current);
+    animateTo(target, 420);
+    p.onSelect(c);
+    window.setTimeout(() => close(), 520);
+  };
+
+  const sectorAtIndex = (r: number) => (((Math.round(-r / COMPASS_STEP) % COMPASS_N) + COMPASS_N) % COMPASS_N);
+
+  const settle = (velocity: number) => {
+    // Momentum glide, then detent snap to the nearest sector.
+    let v = Math.max(-1.6, Math.min(1.6, velocity)); // deg per ms
+    let last = performance.now();
+    let lastDetent = Math.round(rotRef.current / COMPASS_STEP);
+    const glide = (now: number) => {
+      const dt = Math.min(40, now - last); last = now;
+      setR(rotRef.current + v * dt);
+      v *= Math.pow(0.94, dt / 16.7);
+      const d = Math.round(rotRef.current / COMPASS_STEP);
+      if (d !== lastDetent) { lastDetent = d; p.haptic(); }
+      if (Math.abs(v) > 0.04) { animRef.current = requestAnimationFrame(glide); return; }
+      animRef.current = null;
+      const snap = Math.round(rotRef.current / COMPASS_STEP) * COMPASS_STEP;
+      animateTo(snap, 260, () => {
+        const s = sectorAtIndex(snap);
+        if (continent !== s) { p.haptic(); p.onSelect(s); }
+      });
+    };
+    if (Math.abs(v) > 0.04) animRef.current = requestAnimationFrame(glide);
+    else glide(performance.now());
+  };
+
+  const angleOf = (e: { clientX: number; clientY: number }) => {
+    const el = wheelRef.current; if (!el) return 0;
+    const b = el.getBoundingClientRect();
+    return (Math.atan2(e.clientX - (b.left + b.width / 2), -(e.clientY - (b.top + b.height / 2))) * 180) / Math.PI;
+  };
+  const onDown = (e: ReactPointerEvent<SVGSVGElement>) => {
+    e.stopPropagation();
+    stopAnim();
+    suppressClick.current = false;
+    drag.current = { id: e.pointerId, last: angleOf(e), moved: false, sx: e.clientX, sy: e.clientY, vel: 0, t: performance.now(), target: e.target as Element };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  };
+  const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const d = drag.current; if (!d || d.id !== e.pointerId) return;
+    e.stopPropagation();
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 7) d.moved = true;
+    if (!d.moved) return;
+    const a = angleOf(e);
+    const delta = compassNorm(a - d.last);
+    d.last = a;
+    const now = performance.now();
+    const dt = Math.max(1, now - d.t);
+    d.vel = d.vel * 0.6 + (delta / dt) * 0.4;
+    d.t = now;
+    setR(rotRef.current + delta);
+  };
+  const onUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const d = drag.current; if (!d || d.id !== e.pointerId) return;
+    e.stopPropagation();
+    drag.current = null;
+    if (d.moved) {
+      suppressClick.current = true;
+      const stale = performance.now() - d.t > 90;
+      settle(stale ? 0 : d.vel);
+      return;
+    }
+    const t = d.target;
+    const sec = t && (t.closest("[data-compass-sector]") as Element | null);
+    const hub = t && t.closest("[data-compass-hub]");
+    if (hub) choose(null);
+    else if (sec) choose(Number(sec.getAttribute("data-compass-sector")));
+  };
+  const onCancel = () => { if (drag.current && drag.current.moved) settle(0); drag.current = null; };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); close(); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+        const cur = continent === null ? (dir > 0 ? -1 : 0) : continent;
+        const next = ((cur + dir) % COMPASS_N + COMPASS_N) % COMPASS_N;
+        p.haptic();
+        animateTo(rotRef.current + compassNorm(-next * COMPASS_STEP - rotRef.current), 320);
+        p.onSelect(next);
+      } else if (e.key === "Home" || e.key === "a" || e.key === "A") {
+        e.preventDefault(); choose(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, continent]);
+
+  const currentLabel = continent === null ? p.allLabel : p.label(continent);
+  const brassText = dark ? "#f6dfa0" : "#5a3d0c";
+  const faceText = dark ? "#f4ead2" : "#2b2114";
+
+  const ticks = [];
+  for (let k = 0; k < 72; k++) {
+    const a = k * 5, major = k % 6 === 0, mid = k % 3 === 0;
+    const [x0, y0] = compassPolar(major ? 128 : mid ? 131 : 134, a), [x1, y1] = compassPolar(139, a);
+    ticks.push(<line key={k} x1={x0.toFixed(2)} y1={y0.toFixed(2)} x2={x1.toFixed(2)} y2={y1.toFixed(2)} stroke={major ? "#4a3008" : "#5e3f0e"} strokeWidth={major ? 1.6 : 0.9} strokeLinecap="round" opacity={major ? 0.9 : 0.7} />);
+  }
+  const dots = [];
+  for (let k = 0; k < COMPASS_N; k++) {
+    const [x, y] = compassPolar(143.5, k * COMPASS_STEP + COMPASS_STEP / 2);
+    dots.push(<circle key={k} cx={x.toFixed(2)} cy={y.toFixed(2)} r="2.1" fill="#fff0bf" stroke="#5a3d0c" strokeWidth="0.7" />);
+  }
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        data-compass-trigger
+        data-cont-bar
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={p.title + ": " + currentLabel}
+        className="wm-ctl"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+        onClick={() => { p.haptic(); setOpen(!open); }}
+        style={{
+          pointerEvents: "auto", alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 8,
+          height: 44, padding: "3px 14px 3px 4px", borderRadius: 999, cursor: "pointer", touchAction: "manipulation",
+          fontFamily: p.fontFamily, color: brassText, maxWidth: "100%",
+          border: "1.5px solid " + (dark ? "rgba(246,214,140,0.75)" : "rgba(122,84,20,0.7)"),
+          background: dark
+            ? "linear-gradient(180deg, rgba(58,44,18,0.92), rgba(20,18,14,0.92))"
+            : "linear-gradient(180deg, rgba(255,246,220,0.96), rgba(236,214,160,0.96))",
+          boxShadow: "0 3px 10px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,240,200,0.45), inset 0 -1px 0 rgba(90,60,10,0.35)",
+          backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)",
+        }}
+      >
+        <span style={{ display: "flex", borderRadius: "50%", boxShadow: "0 1px 3px rgba(0,0,0,0.45)", transform: continent !== null && continent < COMPASS_N ? "rotate(" + (-continent * COMPASS_STEP) + "deg)" : "none", transition: "transform 420ms cubic-bezier(.2,.8,.2,1)" }}>
+          <CompassDialIcon size={36} dark={dark} />
+        </span>
+        <span data-compass-current style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: 0.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{currentLabel}</span>
+        <span aria-hidden="true" style={{ fontSize: 11, opacity: 0.7, marginLeft: -2 }}>▾</span>
+      </button>
+
+      {open && (
+        <div
+          data-compass-backdrop
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onClick={() => close()}
+          style={{
+            position: "fixed", inset: 0, zIndex: 6, pointerEvents: "auto", display: "flex", alignItems: "center", justifyContent: "center",
+            background: dark ? "rgba(2,6,14,0.46)" : "rgba(10,30,55,0.28)",
+            backdropFilter: "blur(2px)", WebkitBackdropFilter: "blur(2px)",
+            animation: "tnCompassFade 200ms ease both",
+          }}
+        >
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={p.title}
+            style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, animation: "tnCompassIn 320ms cubic-bezier(.2,.9,.25,1.1) both" }}>
+            <svg
+              ref={wheelRef}
+              data-compass-wheel
+              tabIndex={0}
+              role="group"
+              aria-label={p.title}
+              width={size}
+              height={size}
+              viewBox="0 0 300 300"
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onCancel}
+              style={{ display: "block", touchAction: "none", outline: "none", overflow: "visible", cursor: "grab", filter: "drop-shadow(0 18px 30px rgba(0,0,0,0.55))" }}
+            >
+              <defs>
+                <radialGradient id="tncBrass" cx="34%" cy="26%" r="85%">
+                  <stop offset="0%" stopColor="#fff1c4" /><stop offset="28%" stopColor="#e2b85c" /><stop offset="55%" stopColor="#b8862f" /><stop offset="80%" stopColor="#8a5f1c" /><stop offset="100%" stopColor="#5e3f0c" />
+                </radialGradient>
+                <linearGradient id="tncBrushed" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#f8e3a0" /><stop offset="22%" stopColor="#b98a34" /><stop offset="45%" stopColor="#f1d68a" /><stop offset="68%" stopColor="#9c6d22" /><stop offset="100%" stopColor="#e6c476" />
+                </linearGradient>
+                <radialGradient id="tncFace" cx="50%" cy="42%" r="62%">
+                  {dark
+                    ? [<stop key="a" offset="0%" stopColor="#1a2c4a" />, <stop key="b" offset="70%" stopColor="#0c1830" />, <stop key="c" offset="100%" stopColor="#060d1c" />]
+                    : [<stop key="a" offset="0%" stopColor="#fbf3df" />, <stop key="b" offset="72%" stopColor="#f1e3c2" />, <stop key="c" offset="100%" stopColor="#dcc79a" />]}
+                </radialGradient>
+                <radialGradient id="tncHub" cx="36%" cy="30%" r="78%">
+                  <stop offset="0%" stopColor="#fff3c8" /><stop offset="40%" stopColor="#dcb25a" /><stop offset="78%" stopColor="#9a6c22" /><stop offset="100%" stopColor="#5e3f0c" />
+                </radialGradient>
+                <radialGradient id="tncShade" cx="50%" cy="50%" r="50%">
+                  <stop offset="78%" stopColor="rgba(0,0,0,0)" /><stop offset="100%" stopColor={dark ? "rgba(0,0,0,0.55)" : "rgba(80,50,10,0.28)"} />
+                </radialGradient>
+                <clipPath id="tncFaceClip"><circle cx="150" cy="150" r="124" /></clipPath>
+              </defs>
+
+              {/* Outer bezel */}
+              <circle cx="150" cy="150" r="148" fill="url(#tncBrass)" stroke="#3e2806" strokeWidth="1.5" />
+              <circle cx="150" cy="150" r="143" fill="none" stroke="url(#tncBrushed)" strokeWidth="7" opacity="0.55" />
+              {ticks}
+              {dots}
+              <circle cx="150" cy="150" r="126.5" fill="url(#tncBrushed)" stroke="#4a3008" strokeWidth="1" />
+              <circle cx="150" cy="150" r="124" fill="url(#tncFace)" />
+
+              {/* Rotating dial */}
+              <g transform={"rotate(" + rot.toFixed(3) + " 150 150)"}>
+                <g clipPath="url(#tncFaceClip)">
+                  {COMPASS_ORDER.map((c, i) => {
+                    const on = continent === c;
+                    return (
+                      <path key={c} d={compassSectorPath(i, 47, 124)} fill={COMPASS_COLORS[c]}
+                        opacity={on ? (dark ? 0.78 : 0.72) : (dark ? 0.2 : 0.24)}
+                        style={{ transition: "opacity 260ms ease" }} />
+                    );
+                  })}
+                  {/* engraved concentric rings */}
+                  <circle cx="150" cy="150" r="112" fill="none" stroke={dark ? "rgba(232,200,120,0.22)" : "rgba(110,76,20,0.22)"} strokeWidth="0.7" />
+                  <circle cx="150" cy="150" r="70" fill="none" stroke={dark ? "rgba(232,200,120,0.16)" : "rgba(110,76,20,0.16)"} strokeWidth="0.6" />
+                </g>
+                {COMPASS_ORDER.map((c, i) => {
+                  const a = i * COMPASS_STEP - COMPASS_STEP / 2;
+                  const [x0, y0] = compassPolar(47, a), [x1, y1] = compassPolar(124, a);
+                  return <line key={c} x1={x0} y1={y0} x2={x1} y2={y1} stroke={dark ? "rgba(236,204,126,0.55)" : "rgba(110,76,20,0.5)"} strokeWidth="1" />;
+                })}
+                {COMPASS_ORDER.map((c, i) => {
+                  const on = continent === c;
+                  if (!on) return null;
+                  return <path key={c} d={compassSectorPath(i, 49, 121)} fill="none" stroke={dark ? "#ffe6a0" : "#8a5f14"} strokeWidth="2.2" strokeLinejoin="round" opacity="0.95" />;
+                })}
+                {COMPASS_ORDER.map((c, i) => {
+                  const on = continent === c;
+                  const [lx, ly] = compassPolar(88, i * COMPASS_STEP);
+                  const lines = compassSplitLabel(p.label(c));
+                  const longest = Math.max(...lines.map((s) => s.length));
+                  const fs = lines.length === 1 ? (longest > 9 ? 11 : 13.5) : longest > 9 ? 10.5 : 12;
+                  const fill = on ? (dark ? "#fffaf0" : "#1c1408") : faceText;
+                  return (
+                    <g key={c} data-compass-sector={c} data-cont-btn={c} role="button" tabIndex={0} aria-label={p.label(c)} aria-pressed={on}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(c); } }}
+                      style={{ cursor: "pointer", outline: "none" }}>
+                      {/* generous invisible hit area for the sector */}
+                      <path d={compassSectorPath(i, 47, 124)} fill="transparent" />
+                      <g transform={"rotate(" + (-rot).toFixed(3) + " " + lx.toFixed(2) + " " + ly.toFixed(2) + ")"}>
+                        <text data-compass-label={c} x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily}
+                          fontSize={fs} fontWeight={on ? 800 : 650} fill={fill} style={{ pointerEvents: "none", paintOrder: "stroke", stroke: dark ? "rgba(4,8,18,0.55)" : "rgba(255,250,236,0.6)", strokeWidth: 2.2 }}>
+                          {lines.map((s, k) => (
+                            <tspan key={k} x={lx} dy={k === 0 ? (lines.length > 1 ? -fs * 0.55 : 0) : fs * 1.12}>{s}</tspan>
+                          ))}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
+                <circle cx="150" cy="150" r="124" fill="url(#tncShade)" pointerEvents="none" />
+              </g>
+
+              {/* Centre hub: All */}
+              <g data-compass-hub data-cont-btn="all" role="button" tabIndex={0} aria-label={p.allLabel} aria-pressed={continent === null}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(null); } }} style={{ cursor: "pointer", outline: "none" }}>
+                <circle cx="150" cy="150" r="47" fill="url(#tncBrushed)" stroke="#4a3008" strokeWidth="1.2" />
+                <circle cx="150" cy="150" r="42.5" fill="url(#tncHub)" stroke={continent === null ? "#fff1c2" : "#6a4712"} strokeWidth={continent === null ? 2.4 : 1} />
+                <circle cx="150" cy="150" r="38" fill="none" stroke="rgba(70,46,8,0.45)" strokeWidth="0.8" strokeDasharray="1.2 2.2" />
+                <g fill="none" stroke="#4e340a" strokeWidth="1.1" opacity="0.55" pointerEvents="none">
+                  <circle cx="150" cy="137" r="9.5" />
+                  <ellipse cx="150" cy="137" rx="4" ry="9.5" />
+                  <path d="M140.5 137h19M142.2 132.5h15.6M142.2 141.5h15.6" />
+                </g>
+                <text data-compass-all-label x="150" y="160" textAnchor="middle" dominantBaseline="middle" fontFamily={p.fontFamily} fontSize={p.allLabel.length > 4 ? 11 : 13.5} fontWeight={800}
+                  fill="#3a2606" style={{ pointerEvents: "none" }}>{p.allLabel}</text>
+              </g>
+
+              {/* Fixed index jewel (marks the chosen sector; not a north indicator) */}
+              <g pointerEvents="none" data-compass-index>
+                <path d="M150 1 L159 13 L150 25 L141 13 Z" fill="#fff4cc" stroke="#5a3d0c" strokeWidth="1.4" strokeLinejoin="round" />
+                <path d="M150 5 L155.5 13 L150 21 L144.5 13 Z" fill={continent === null ? "#d9ad52" : COMPASS_COLORS[continent] || "#d9ad52"} stroke="#7a5414" strokeWidth="0.6" />
+                <path d="M146 30 L154 30 L150 37 Z" fill="#ffe9a8" stroke="#5a3d0c" strokeWidth="0.8" strokeLinejoin="round" />
+              </g>
+            </svg>
+            <div aria-hidden="true" style={{
+              padding: "5px 14px", borderRadius: 999, fontFamily: p.fontFamily, fontSize: 13, fontWeight: 700, letterSpacing: 0.3,
+              color: brassText, border: "1px solid " + (dark ? "rgba(246,214,140,0.6)" : "rgba(122,84,20,0.55)"),
+              background: dark ? "rgba(16,14,10,0.85)" : "rgba(255,248,228,0.92)", boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+            }}>{currentLabel}</div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function WorldMap() {
   const theme = useGrokTheme();
   const dark = theme.kind === "dark";
@@ -2336,6 +2742,7 @@ export default function WorldMap() {
   const quizRef = useRef<QuizState | null>(null);
   const setQuiz = (q: QuizState | null) => { quizRef.current = q; setQuizState(q); };
   const [picker, setPicker] = useState<null | "modes" | "continents">(null);
+  const [compassOpen, setCompassOpen] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showPassport, setShowPassport] = useState(false);
   const [passportCont, setPassportCont] = useState<number | null>(null);
@@ -3684,9 +4091,9 @@ export default function WorldMap() {
               return (
                 <button key={c} data-quiz-cont={c} className="wm-ctl" onClick={() => startQuiz({ kind: "cont", c })} style={{
                   display: "flex", alignItems: "center", gap: 10, padding: "12px 12px", borderRadius: 14, cursor: "pointer", textAlign: "left",
-                  border: "1px solid " + P.pillEdge, background: dark ? "rgba(255,255,255,0.05)" : "rgba(20,40,70,0.04)", color: P.pillText, fontFamily: theme.font.family,
+                  border: "1px solid " + (dark ? "rgba(226,184,92,0.42)" : "rgba(138,95,20,0.38)"), background: dark ? "linear-gradient(180deg, rgba(226,184,92,0.10), rgba(255,255,255,0.03))" : "linear-gradient(180deg, rgba(255,246,220,0.9), rgba(236,214,160,0.45))", color: P.pillText, fontFamily: theme.font.family, boxShadow: "inset 0 1px 0 rgba(255,240,200,0.25)"
                 }}>
-                  <span style={{ width: 14, height: 14, borderRadius: 5, background: P.cont[c], flex: "0 0 auto" }} />
+                  <span style={{ width: 16, height: 16, borderRadius: "50%", background: P.cont[c], flex: "0 0 auto", border: "2px solid " + (dark ? "#d9ad52" : "#a4762a"), boxShadow: "0 1px 2px rgba(0,0,0,0.35)" }} />
                   <span><span style={{ display: "block", fontSize: 15, fontWeight: 650 as unknown as number }}>{contName(c)}</span><span style={{ display: "block", fontSize: 12, color: P.pillSub }}>{fmt(T.countries, { n })}</span></span>
                 </button>
               );
@@ -4032,6 +4439,8 @@ export default function WorldMap() {
       <style>{
         "@keyframes wmCardIn { 0% { opacity: 0; transform: translate(-50%, 16px) scale(0.96); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
         "@keyframes wmFadeIn { 0% { opacity: 0; transform: translateY(-4px); } 100% { opacity: 1; transform: translateY(0); } }" +
+        "@keyframes tnCompassFade { 0% { opacity: 0; } 100% { opacity: 1; } }" +
+        "@keyframes tnCompassIn { 0% { opacity: 0; transform: scale(0.55) rotate(-24deg); } 100% { opacity: 1; transform: scale(1) rotate(0deg); } }" +
         "@keyframes wmWrongIn { 0% { opacity: 0; transform: translate(-50%, 6px) scale(0.92); } 45% { transform: translate(-50%, 0) scale(1.03); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
         ".wm-ctl { transition: transform 140ms ease, background 180ms ease; } .wm-ctl:active { transform: scale(0.93); }" +
         TN_BOOKLET_CSS
@@ -4146,30 +4555,19 @@ export default function WorldMap() {
             </button>
           </div>
 
-          <div data-cont-bar onPointerDown={stop} onPointerUp={stop}
-            style={{ display: "flex", alignItems: "center", gap: 6, overflowX: "auto", pointerEvents: "auto", paddingBottom: 2, scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } as CSSProperties}>
-            <button data-cont-btn="all" className="wm-ctl" onClick={goWorld}
-              style={{ border: "1px solid " + (continent === null ? (dark ? "rgba(120,230,220,0.55)" : "rgba(15,143,134,0.45)") : P.btnEdge),
-                background: continent === null ? (dark ? "rgba(20,120,112,0.55)" : "rgba(15,143,134,0.18)") : (dark ? "rgba(8,22,40,0.72)" : "rgba(255,255,255,0.82)"),
-                color: continent === null ? (dark ? "#e8fffd" : "#0a5e58") : P.btnText,
-                borderRadius: 999, padding: "5px 12px", fontSize: 12.5, fontWeight: continent === null ? 700 : 500, cursor: "pointer",
-                fontFamily: theme.font.family, whiteSpace: "nowrap", flex: "0 0 auto", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", touchAction: "manipulation" }}>
-              {T.allWorld}
-            </button>
-            {CONTINENTS.map((_, ci) => {
-              const on = continent === ci;
-              return (
-                <button key={ci} data-cont-btn={ci} className="wm-ctl" onClick={() => on ? goWorld() : goToContinent(ci)}
-                  style={{ border: "1px solid " + (on ? (dark ? "rgba(120,230,220,0.55)" : "rgba(15,143,134,0.45)") : P.btnEdge),
-                    background: on ? (dark ? "rgba(20,120,112,0.55)" : "rgba(15,143,134,0.18)") : (dark ? "rgba(8,22,40,0.72)" : "rgba(255,255,255,0.82)"),
-                    color: on ? (dark ? "#e8fffd" : "#0a5e58") : P.btnText,
-                    borderRadius: 999, padding: "5px 12px", fontSize: 12.5, fontWeight: on ? 700 : 500, cursor: "pointer",
-                    fontFamily: theme.font.family, whiteSpace: "nowrap", flex: "0 0 auto", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", touchAction: "manipulation" }}>
-                  {contName(ci)}
-                </button>
-              );
-            })}
-          </div>
+          <CompassSelector
+            open={compassOpen}
+            setOpen={setCompassOpen}
+            continent={continent}
+            dark={dark}
+            land={land}
+            label={contName}
+            allLabel={T.allWorld}
+            title={T.chooseContinent}
+            fontFamily={theme.font.family}
+            onSelect={(c) => { if (c === null) goWorld(); else goToContinent(c); }}
+            haptic={() => fireHaptic("tap", hapticsRef.current)}
+          />
         </div>
       )}
       {quizHeader}
