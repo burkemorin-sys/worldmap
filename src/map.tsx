@@ -53,7 +53,7 @@ Brazil|4|3|Brasília|br||BRA
 Uruguay|4|0|Montevideo|uy||URY
 Mongolia|1|1|Ulaanbaatar|mn||MNG
 Russia|2|2|Moscow|ru||RUS
-Czechia|2|0|Prague|cz||CZE
+Czech Republic|2|0|Prague|cz||CZE
 Germany|2|2|Berlin|de||DEU
 Estonia|2|0|Tallinn|ee||EST
 Latvia|2|5|Riga|lv||LVA
@@ -70,7 +70,7 @@ North Macedonia|2|5|Skopje|mk||MKD
 Albania|2|0|Tirana|al||ALB
 Azerbaijan|1|3|Baku|az||AZE
 Kosovo|2|2|Pristina|xk|Partially recognised state|KOS
-Türkiye|1|2|Ankara|tr||TUR
+Turkey|1|2|Ankara|tr||TUR
 Spain|2|0|Madrid|es||ESP
 Laos|1|1|Vientiane|la||LAO
 Kyrgyzstan|1|5|Bishkek|kg||KGZ
@@ -100,7 +100,7 @@ Switzerland|2|0|Bern|ch||CHE
 Iran|1|5|Tehran|ir||IRN
 Netherlands|2|3|Amsterdam|nl||NLD
 Liechtenstein|2|4|Vaduz|li||LIE
-Côte d'Ivoire|0|4|Yamoussoukro|ci||CIV
+Ivory Coast|0|4|Yamoussoukro|ci||CIV
 Serbia|2|3|Belgrade|rs||SRB
 Mali|0|0|Bamako|ml||MLI
 Senegal|0|2|Dakar|sn||SEN
@@ -123,7 +123,7 @@ Chad|0|0|N'Djamena|td||TCD
 Kuwait|1|0|Kuwait City|kw||KWT
 El Salvador|3|4|San Salvador|sv||SLV
 Guatemala|3|3|Guatemala City|gt||GTM
-Timor-Leste|1|0|Dili|tl||TLS
+East Timor|1|0|Dili|tl||TLS
 Brunei|1|0|Bandar Seri Begawan|bn||BRN
 Monaco|2|0|Monaco|mc||MCO
 Algeria|0|4|Algiers|dz||DZA
@@ -219,7 +219,7 @@ Saint Helena|0|5|Jamestown|sh|Territory of the United Kingdom|SHN
 Mauritius|0|2|Port Louis|mu||MUS
 Comoros|0|1|Moroni|km||COM
 São Tomé and Príncipe|0|0|São Tomé|st||STP
-Cabo Verde|0|2|Praia|cv||CPV
+Cape Verde|0|2|Praia|cv||CPV
 Malta|2|1|Valletta|mt||MLT
 Jersey|2|5|Saint Helier|je|Crown dependency of the United Kingdom|JEY
 Guernsey|2|3|Saint Peter Port|gg|Crown dependency of the United Kingdom|GGY
