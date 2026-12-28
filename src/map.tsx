@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v11, raised-relief terrain)
+// Countries of the World — 3D Interactive Globe (v12, tactile normal-mapped physical globe)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -419,6 +419,12 @@ function loadLang(): Lang {
   return "en";
 }
 function saveLang(l: Lang) { try { window.localStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } }
+const CLOUDS_KEY = "worldmap.clouds.v1";
+function loadClouds(): boolean {
+  try { const v = window.localStorage.getItem(CLOUDS_KEY); if (v === "0") return false; if (v === "1") return true; } catch { /* ignore */ }
+  return true;
+}
+function saveClouds(on: boolean) { try { window.localStorage.setItem(CLOUDS_KEY, on ? "1" : "0"); } catch { /* ignore */ } }
 
 type UIStrings = {
   worldMap: string; tapContinent: string; tapCountry: string; world: string; backToWorld: string;
@@ -430,7 +436,7 @@ type UIStrings = {
   allCountries: string; allCountriesSub: string; byContinent: string; byContinentSub: string; mostMissed: string; mostMissedSub: string;
   unlockMissed: string; viewStats: string; countries: string; back: string;
   answered: string; accuracy: string; bestStreak: string; noMisses: string; missesIn: string; missIn: string;
-  accuracyNote: string; visitOnly: string; resetQ: string; cancel: string; reset: string; resetStats: string; language: string; globeSub: string; allWorld: string;
+  accuracyNote: string; visitOnly: string; resetQ: string; cancel: string; reset: string; resetStats: string; language: string; globeSub: string; allWorld: string; cloudsOn: string; cloudsOff: string;
 };
 const UI: Record<Lang, UIStrings> = {
   en: {
@@ -443,7 +449,7 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "All countries", allCountriesSub: "{n} sovereign countries, no territories", byContinent: "By continent", byContinentSub: "Africa, Asia, Europe, the Americas, Oceania", mostMissed: "Most missed", mostMissedSub: "Countries you miss most come up more often",
     unlockMissed: "Unlocks after you've missed {min} different countries ({n} so far)", viewStats: "View stats", countries: "{n} countries", back: "‹ Back",
     answered: "Answered", accuracy: "Accuracy", bestStreak: "Best streak", noMisses: "No misses yet.", missesIn: "{m} misses in {a}", missIn: "{m} miss in {a}",
-    accuracyNote: "Accuracy = found on the first try. Russia counts for both Europe and Asia.", visitOnly: "Stats are kept for this visit only here.", resetQ: "Reset all quiz stats?", cancel: "Cancel", reset: "Reset", resetStats: "Reset stats", language: "Language", globeSub: "Spin · tap any country", allWorld: "All",
+    accuracyNote: "Accuracy = found on the first try. Russia counts for both Europe and Asia.", visitOnly: "Stats are kept for this visit only here.", resetQ: "Reset all quiz stats?", cancel: "Cancel", reset: "Reset", resetStats: "Reset stats", language: "Language", globeSub: "Spin · tap any country", allWorld: "All", cloudsOn: "Hide clouds", cloudsOff: "Show clouds",
   },
   es: {
     worldMap: "Mapa del mundo", tapContinent: "Toca un continente para explorarlo", tapCountry: "Toca un país para ver su nombre", world: "Mundo", backToWorld: "Volver al mundo",
@@ -455,7 +461,7 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Todos los países", allCountriesSub: "{n} países soberanos, sin territorios", byContinent: "Por continente", byContinentSub: "África, Asia, Europa, América, Oceanía", mostMissed: "Más fallados", mostMissedSub: "Los países que más fallas aparecen con más frecuencia",
     unlockMissed: "Se desbloquea cuando hayas fallado {min} países distintos ({n} hasta ahora)", viewStats: "Ver estadísticas", countries: "{n} países", back: "‹ Atrás",
     answered: "Respondidas", accuracy: "Precisión", bestStreak: "Mejor racha", noMisses: "Aún no hay fallos.", missesIn: "{m} fallos de {a}", missIn: "{m} fallo de {a}",
-    accuracyNote: "Precisión = encontrado a la primera. Rusia cuenta tanto para Europa como para Asia.", visitOnly: "Aquí las estadísticas solo se guardan durante esta visita.", resetQ: "¿Reiniciar todas las estadísticas?", cancel: "Cancelar", reset: "Reiniciar", resetStats: "Reiniciar estadísticas", language: "Idioma", globeSub: "Arrastra para girar · toca un país", allWorld: "Mundo",
+    accuracyNote: "Precisión = encontrado a la primera. Rusia cuenta tanto para Europa como para Asia.", visitOnly: "Aquí las estadísticas solo se guardan durante esta visita.", resetQ: "¿Reiniciar todas las estadísticas?", cancel: "Cancelar", reset: "Reiniciar", resetStats: "Reiniciar estadísticas", language: "Idioma", globeSub: "Arrastra para girar · toca un país", allWorld: "Mundo", cloudsOn: "Ocultar nubes", cloudsOff: "Mostrar nubes",
   },
   pt: {
     worldMap: "Mapa-múndi", tapContinent: "Toque em um continente para explorá-lo", tapCountry: "Toque em um país para ver seu nome", world: "Mundo", backToWorld: "Voltar ao mundo",
@@ -467,7 +473,7 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Todos os países", allCountriesSub: "{n} países soberanos, sem territórios", byContinent: "Por continente", byContinentSub: "África, Ásia, Europa, Américas, Oceania", mostMissed: "Mais errados", mostMissedSub: "Os países que você mais erra aparecem com mais frequência",
     unlockMissed: "Desbloqueia depois que você errar {min} países diferentes ({n} até agora)", viewStats: "Ver estatísticas", countries: "{n} países", back: "‹ Voltar",
     answered: "Respondidas", accuracy: "Precisão", bestStreak: "Melhor sequência", noMisses: "Nenhum erro ainda.", missesIn: "{m} erros em {a}", missIn: "{m} erro em {a}",
-    accuracyNote: "Precisão = encontrado na primeira tentativa. A Rússia conta para a Europa e para a Ásia.", visitOnly: "Aqui as estatísticas são mantidas apenas nesta visita.", resetQ: "Redefinir todas as estatísticas?", cancel: "Cancelar", reset: "Redefinir", resetStats: "Redefinir estatísticas", language: "Idioma", globeSub: "Arraste para girar · toque num país", allWorld: "Mundo",
+    accuracyNote: "Precisão = encontrado na primeira tentativa. A Rússia conta para a Europa e para a Ásia.", visitOnly: "Aqui as estatísticas são mantidas apenas nesta visita.", resetQ: "Redefinir todas as estatísticas?", cancel: "Cancelar", reset: "Redefinir", resetStats: "Redefinir estatísticas", language: "Idioma", globeSub: "Arraste para girar · toque num país", allWorld: "Mundo", cloudsOn: "Ocultar nuvens", cloudsOff: "Mostrar nuvens",
   },
   fr: {
     worldMap: "Carte du monde", tapContinent: "Touchez un continent pour l'explorer", tapCountry: "Touchez un pays pour voir son nom", world: "Monde", backToWorld: "Retour au monde",
@@ -479,7 +485,7 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Tous les pays", allCountriesSub: "{n} pays souverains, sans les territoires", byContinent: "Par continent", byContinentSub: "Afrique, Asie, Europe, Amériques, Océanie", mostMissed: "Les plus manqués", mostMissedSub: "Les pays que vous manquez le plus reviennent plus souvent",
     unlockMissed: "Se débloque après avoir manqué {min} pays différents ({n} jusqu'ici)", viewStats: "Voir les statistiques", countries: "{n} pays", back: "‹ Retour",
     answered: "Répondues", accuracy: "Précision", bestStreak: "Meilleure série", noMisses: "Aucune erreur pour l'instant.", missesIn: "{m} erreurs sur {a}", missIn: "{m} erreur sur {a}",
-    accuracyNote: "Précision = trouvé du premier coup. La Russie compte pour l'Europe et pour l'Asie.", visitOnly: "Ici, les statistiques ne sont conservées que pour cette visite.", resetQ: "Réinitialiser toutes les statistiques ?", cancel: "Annuler", reset: "Réinitialiser", resetStats: "Réinitialiser les statistiques", language: "Langue", globeSub: "Glissez pour tourner · touchez un pays", allWorld: "Monde",
+    accuracyNote: "Précision = trouvé du premier coup. La Russie compte pour l'Europe et pour l'Asie.", visitOnly: "Ici, les statistiques ne sont conservées que pour cette visite.", resetQ: "Réinitialiser toutes les statistiques ?", cancel: "Annuler", reset: "Réinitialiser", resetStats: "Réinitialiser les statistiques", language: "Langue", globeSub: "Glissez pour tourner · touchez un pays", allWorld: "Monde", cloudsOn: "Masquer les nuages", cloudsOff: "Afficher les nuages",
   },
   de: {
     worldMap: "Weltkarte", tapContinent: "Tippe auf einen Kontinent, um ihn zu erkunden", tapCountry: "Tippe auf ein Land, um seinen Namen zu sehen", world: "Welt", backToWorld: "Zurück zur Welt",
@@ -491,7 +497,7 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "Alle Länder", allCountriesSub: "{n} souveräne Staaten, ohne Territorien", byContinent: "Nach Kontinent", byContinentSub: "Afrika, Asien, Europa, Amerika, Ozeanien", mostMissed: "Am häufigsten verfehlt", mostMissedSub: "Länder, die du oft verfehlst, kommen häufiger dran",
     unlockMissed: "Wird freigeschaltet, wenn du {min} verschiedene Länder verfehlt hast (bisher {n})", viewStats: "Statistik ansehen", countries: "{n} Länder", back: "‹ Zurück",
     answered: "Beantwortet", accuracy: "Trefferquote", bestStreak: "Beste Serie", noMisses: "Noch keine Fehler.", missesIn: "{m} Fehler bei {a}", missIn: "{m} Fehler bei {a}",
-    accuracyNote: "Trefferquote = beim ersten Versuch gefunden. Russland zählt sowohl für Europa als auch für Asien.", visitOnly: "Hier wird die Statistik nur für diesen Besuch gespeichert.", resetQ: "Gesamte Quiz-Statistik zurücksetzen?", cancel: "Abbrechen", reset: "Zurücksetzen", resetStats: "Statistik zurücksetzen", language: "Sprache", globeSub: "Ziehen zum Drehen · Land antippen", allWorld: "Welt",
+    accuracyNote: "Trefferquote = beim ersten Versuch gefunden. Russland zählt sowohl für Europa als auch für Asien.", visitOnly: "Hier wird die Statistik nur für diesen Besuch gespeichert.", resetQ: "Gesamte Quiz-Statistik zurücksetzen?", cancel: "Abbrechen", reset: "Zurücksetzen", resetStats: "Statistik zurücksetzen", language: "Sprache", globeSub: "Ziehen zum Drehen · Land antippen", allWorld: "Welt", cloudsOn: "Wolken ausblenden", cloudsOff: "Wolken einblenden",
   },
   zh: {
     worldMap: "世界地图", tapContinent: "点击大洲进行探索", tapCountry: "点击国家查看名称", world: "世界", backToWorld: "返回世界地图",
@@ -503,7 +509,7 @@ const UI: Record<Lang, UIStrings> = {
     allCountries: "所有国家", allCountriesSub: "{n} 个主权国家，不含属地", byContinent: "按大洲", byContinentSub: "非洲、亚洲、欧洲、美洲、大洋洲", mostMissed: "最常答错", mostMissedSub: "你最常答错的国家会更频繁出现",
     unlockMissed: "答错 {min} 个不同国家后解锁（目前 {n} 个）", viewStats: "查看统计", countries: "{n} 个国家", back: "‹ 返回",
     answered: "已回答", accuracy: "正确率", bestStreak: "最佳连对", noMisses: "还没有答错。", missesIn: "{a} 次中答错 {m} 次", missIn: "{a} 次中答错 {m} 次",
-    accuracyNote: "正确率 = 第一次就找到。俄罗斯同时计入欧洲和亚洲。", visitOnly: "此处的统计仅在本次访问期间保留。", resetQ: "重置所有问答统计？", cancel: "取消", reset: "重置", resetStats: "重置统计", language: "语言", globeSub: "拖动旋转 · 点击任意国家", allWorld: "全球",
+    accuracyNote: "正确率 = 第一次就找到。俄罗斯同时计入欧洲和亚洲。", visitOnly: "此处的统计仅在本次访问期间保留。", resetQ: "重置所有问答统计？", cancel: "取消", reset: "重置", resetStats: "重置统计", language: "语言", globeSub: "拖动旋转 · 点击任意国家", allWorld: "全球", cloudsOn: "隐藏云层", cloudsOff: "显示云层",
   },
 };
 const CONTINENT_I18N: Record<Lang, string[]> = {
@@ -800,36 +806,41 @@ const GLOBE_DATA = `
 
 
 // ---------------------------------------------------------------------------
-// Raised-relief terrain (v11)
-// Source: Natural Earth 1:50m "Shaded Relief" (SR_50M, grayscale hillshade derived from
-// downsampled SRTM Plus) + Natural Earth "Gray Earth with Shaded Relief" (GRAY_50M_SR) for
-// hypsometric elevation tone; land mask rasterised from Natural Earth 1:10m countries.
-// Channels: R = NW-lit slope highlights, G = SE-facing slope shadows, B = elevation tone, A = land.
-// The equirectangular texture is projected onto the orthographic sphere per pixel on the GPU
-// (WebGL), so it rotates exactly with the countries at every angle, including poles & antimeridian.
+// Tactile Physical Globe WebGL Engine (v12)
+// Source: True 3D tangent-space surface normal map derived from global DEM + Natural Earth
+// 1:50m Shaded Relief (SR_50M) + Natural Earth 1:50m Ocean Bottom bathymetry (GRAY_50M_SR_OB)
+// + 1:10m raised-continent coastline bevel mask.
+// Channels: R = East normal (Nx), G = North normal (Ny), B = elevation (land) / bathymetry (ocean),
+//           A = land mask in [64..255] (never 0 so WebP preserves ocean bathymetry normals).
+// Pass 1 (SURFACE_FS): Live 3D normal-mapped mountain lighting, sculpted ocean-floor bathymetry,
+//                      moving Blinn-Phong ocean sun glint, sunken coastline bevel, museum-globe grain.
+// Pass 2 (ATMO_FS):    Multi-layered Fresnel horizon haze + whisper-thin toggleable 3D drifting clouds.
 // ---------------------------------------------------------------------------
-const RELIEF_SRC: string = "relief.webp";
+const RELIEF_SRC: string = "surface.webp";
 
 type ReliefGL = {
   canvas: HTMLCanvasElement;
   gl: WebGLRenderingContext;
-  prog: WebGLProgram;
-  u: Record<string, WebGLUniformLocation | null>;
+  progSurface: WebGLProgram;
+  uS: Record<string, WebGLUniformLocation | null>;
+  progAtmo: WebGLProgram;
+  uA: Record<string, WebGLUniformLocation | null>;
   tex: WebGLTexture | null;
   ready: boolean;
   failed: boolean;
 };
 
 const RELIEF_VS = "attribute vec2 aPos; void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }";
-const RELIEF_FS = [
+
+const SURFACE_FS = [
   "precision highp float;",
   "uniform sampler2D uTex;",
-  "uniform vec2 uOrigin;",   // CSS px origin of this GL canvas within the main canvas
+  "uniform vec2 uOrigin;",
   "uniform float uDpr;",
-  "uniform float uGlH;",     // GL canvas height in device px
+  "uniform float uGlH;",
   "uniform vec2 uCenter;",
   "uniform float uR;",
-  "uniform mat3 uInv;",      // view -> world
+  "uniform mat3 uInv;",
   "uniform float uDark;",
   "uniform float uZoom;",
   "void main(){",
@@ -840,42 +851,196 @@ const RELIEF_FS = [
   "  float rr = x * x + y * y;",
   "  if (rr > 1.0) { gl_FragColor = vec4(0.0); return; }",
   "  float z = sqrt(max(0.0, 1.0 - rr));",
-  "  vec3 w = uInv * vec3(x, y, z);",
+  "  vec3 Ns = vec3(x, y, z);",
+  "  vec3 w = uInv * Ns;",
   "  float lon = atan(w.x, w.z);",
   "  float lat = asin(clamp(w.y, -1.0, 1.0));",
   "  vec2 uv = vec2(fract(lon / 6.28318530718 + 0.5), clamp(0.5 - lat / 3.14159265359, 0.0002, 0.9998));",
   "  vec4 t = texture2D(uTex, uv);",
-  "  float land = t.a;",
-  "  if (land < 0.004) { gl_FragColor = vec4(0.0); return; }",
-  "  float hi = pow(t.r, 1.05);",
-  "  float sh = pow(t.g, 0.95);",
-  "  float el = smoothstep(0.30, 0.95, t.b);",
-  // fine tactile grain locked to geography (two scales), only on land
+  "  float land = clamp((t.a - 0.251) / 0.749, 0.0, 1.0);",
+  "  float ocean = 1.0 - land;",
+  "  vec2 nm = t.rg * 2.0 - 1.0;",
+  "  float bVal = t.b;",
+  // World-space spherical tangent frame (T_east, B_north, w), smoothly damped near poles
+  "  float xzLen = length(w.xz);",
+  "  float poleFade = smoothstep(0.008, 0.065, xzLen);",
+  "  vec3 Te = xzLen > 0.0001 ? vec3(w.z, 0.0, -w.x) / xzLen : vec3(1.0, 0.0, 0.0);",
+  "  vec3 Bn = cross(w, Te);",
+  // Perturb normal: crisp strong sculptural relief on mountains, subtle smooth relief on ocean floor
+  "  float nStr = mix(0.68, 1.65, land) * poleFade;",
+  "  vec3 Nw = normalize(w + (Te * nm.x + Bn * nm.y) * nStr);",
+  // Transform world normal to view space via transpose(uInv) * Nw = Nw * uInv
+  "  vec3 Nv = normalize(Nw * uInv);",
+  // Studio key light (upper-left front) + subtle cool fill light (lower-right)
+  "  vec3 L = normalize(vec3(-0.46, 0.44, 0.77));",
+  "  vec3 Lfill = normalize(vec3(0.62, -0.40, 0.67));",
+  "  vec3 V = vec3(0.0, 0.0, 1.0);",
+  "  vec3 H = normalize(L + V);",
+  "  float ndl0 = dot(Ns, L);",
+  "  float ndl = dot(Nv, L);",
+  "  float diff = ndl - ndl0;",
+  "  float fillDiff = dot(Nv, Lfill) - dot(Ns, Lfill);",
+  // Subtle coastal AO micro-shadow on ocean right next to land so continents feel raised
+  "  float coastEdge = smoothstep(0.02, 0.45, land) * (1.0 - smoothstep(0.45, 0.92, land));",
+  // Tactile museum-globe woven linen / satin paper micro-grain (zoom-scaled, pole-safe)
   "  vec2 gp = uv * vec2(4096.0, 2048.0);",
-  "  float g1 = fract(sin(dot(floor(gp * 1.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;",
-  "  float g2 = fract(sin(dot(floor(gp * 0.37 + 17.0), vec2(39.346, 11.135))) * 24634.6345) - 0.5;",
-  "  float grain = g1 * 0.65 + g2 * 0.35;",
-  "  float grainAmt = clamp(uZoom * 0.55, 0.35, 1.0);",
-  "  float hiA, shA, elA, grA;",
-  "  vec3 hiC, shC, elC;",
-  "  if (uDark > 0.5) {",
-  "    hiA = hi * 0.62; shA = sh * 0.70; elA = el * 0.05;",
-  "    hiC = vec3(1.0, 0.965, 0.86); shC = vec3(0.035, 0.03, 0.09); elC = vec3(1.0, 0.93, 0.78);",
-  "    grA = 0.022 * grainAmt;",
-  "  } else {",
-  "    hiA = hi * 0.62; shA = sh * 0.56; elA = el * 0.05;",
-  "    hiC = vec3(1.0, 0.985, 0.93); shC = vec3(0.16, 0.11, 0.20); elC = vec3(1.0, 0.95, 0.82);",
-  "    grA = 0.02 * grainAmt;",
+  "  float g1 = fract(sin(dot(floor(gp), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;",
+  "  float g2 = fract(sin(dot(floor(gp * 0.42 + 13.7), vec2(39.346, 11.135))) * 24634.6345) - 0.5;",
+  "  float weave = (sin(gp.x * 1.57) * sin(gp.y * 1.57)) * 0.25;",
+  "  float grain = (g1 * 0.55 + g2 * 0.30 + weave * 0.15) * poleFade;",
+  "  float grainAmt = smoothstep(0.85, 2.6, uZoom) * 0.75 + 0.25;",
+  // Composite accumulator (premultiplied RGBA)
+  "  vec3 col = vec3(0.0); float a = 0.0;",
+  // --- LAND: live 3D normal-mapped mountain highlights/shadows + alpine tone (matte, zero plastic shine) ---
+  "  if (land > 0.004) {",
+  "    float hi = clamp(diff * 1.55, 0.0, 1.0);",
+  "    float sh = clamp(-diff * 1.65, 0.0, 1.0);",
+  "    float rimFill = clamp(fillDiff * 0.55, 0.0, 0.35);",
+  "    float el = smoothstep(0.24, 0.92, bVal);",
+  "    float hiA = pow(hi, 0.92) * (uDark > 0.5 ? 0.62 : 0.60);",
+  "    float shA = pow(sh, 0.92) * (uDark > 0.5 ? 0.68 : 0.52);",
+  "    float elA = el * (uDark > 0.5 ? 0.07 : 0.06);",
+  "    float rfA = rimFill * (uDark > 0.5 ? 0.12 : 0.08);",
+  "    vec3 hiC = uDark > 0.5 ? vec3(1.0, 0.96, 0.85) : vec3(1.0, 0.985, 0.93);",
+  "    vec3 shC = uDark > 0.5 ? vec3(0.03, 0.04, 0.11) : vec3(0.14, 0.12, 0.24);",
+  "    vec3 elC = uDark > 0.5 ? vec3(1.0, 0.94, 0.82) : vec3(1.0, 0.96, 0.86);",
+  "    vec3 rfC = uDark > 0.5 ? vec3(0.55, 0.78, 1.0) : vec3(0.70, 0.86, 1.0);",
+  "    vec3 lc = elC * elA; float la = elA;",
+  "    lc = shC * shA + lc * (1.0 - shA); la = shA + la * (1.0 - shA);",
+  "    lc = rfC * rfA + lc * (1.0 - rfA); la = rfA + la * (1.0 - rfA);",
+  "    lc = hiC * hiA + lc * (1.0 - hiA); la = hiA + la * (1.0 - hiA);",
+  "    float ga = abs(grain) * 2.0 * (uDark > 0.5 ? 0.032 : 0.028) * grainAmt;",
+  "    vec3 gc = grain > 0.0 ? vec3(1.0, 0.98, 0.94) : vec3(0.05, 0.04, 0.09);",
+  "    lc = gc * ga + lc * (1.0 - ga); la = ga + la * (1.0 - ga);",
+  "    col += lc * land; a += la * land;",
   "  }",
-  // composite layers (straight alpha) in order: elevation tint, shadow, highlight, grain
-  "  vec3 col = elC; float a = elA;",
-  "  col = shC * shA + col * a * (1.0 - shA); a = shA + a * (1.0 - shA);",
-  "  col = hiC * hiA + col * a * (1.0 - hiA); a = hiA + a * (1.0 - hiA);",
-  "  float ga = abs(grain) * 2.0 * grA;",
-  "  vec3 gc = grain > 0.0 ? vec3(1.0) : vec3(0.05, 0.04, 0.08);",
-  "  col = gc * ga + col * a * (1.0 - ga); a = ga + a * (1.0 - ga);",
-  "  a *= land;",
-  "  gl_FragColor = vec4(col, a);",  // premultiplied
+  // --- OCEAN: sculpted bathymetry relief + moving Blinn-Phong sun glint + subtle lacquer grain ---
+  "  if (ocean > 0.004) {",
+  "    float oHi = clamp(diff * 1.15, 0.0, 1.0);",
+  "    float oSh = clamp(-diff * 1.25, 0.0, 1.0);",
+  // Bathymetric depth/ridge contrast from bVal (0.5 = mid abyss, >0.5 = Mid-Atlantic Ridge/shelves, <0.5 = trenches)
+  "    float ridge = clamp((bVal - 0.50) * 2.0, 0.0, 1.0);",
+  "    float trench = clamp((0.46 - bVal) * 2.2, 0.0, 1.0);",
+  // Moving sun glint using gently bathymetry-perturbed normal so glint glides smoothly over water
+  "    vec3 Nglint = normalize(mix(Ns, Nv, 0.24));",
+  "    float ndh = max(0.0, dot(Nglint, H));",
+  "    float specTight = pow(ndh, 46.0);",
+  "    float specBroad = pow(ndh, 11.0);",
+  "    float sunMask = smoothstep(-0.05, 0.35, ndl0);",
+  "    vec3 oc = vec3(0.0); float oa = 0.0;",
+  "    float trA = trench * (uDark > 0.5 ? 0.22 : 0.14);",
+  "    vec3 trC = uDark > 0.5 ? vec3(0.01, 0.05, 0.14) : vec3(0.18, 0.42, 0.64);",
+  "    oc = trC * trA; oa = trA;",
+  "    float rgA = ridge * (uDark > 0.5 ? 0.14 : 0.12);",
+  "    vec3 rgC = uDark > 0.5 ? vec3(0.24, 0.72, 0.94) : vec3(0.84, 0.96, 1.0);",
+  "    oc = rgC * rgA + oc * (1.0 - rgA); oa = rgA + oa * (1.0 - rgA);",
+  "    float osA = oSh * (uDark > 0.5 ? 0.28 : 0.18);",
+  "    vec3 osC = uDark > 0.5 ? vec3(0.01, 0.04, 0.12) : vec3(0.16, 0.38, 0.60);",
+  "    oc = osC * osA + oc * (1.0 - osA); oa = osA + oa * (1.0 - osA);",
+  "    float ohA = oHi * (uDark > 0.5 ? 0.22 : 0.18);",
+  "    vec3 ohC = uDark > 0.5 ? vec3(0.48, 0.88, 1.0) : vec3(0.95, 0.99, 1.0);",
+  "    oc = ohC * ohA + oc * (1.0 - ohA); oa = ohA + oa * (1.0 - ohA);",
+  // Sun glint layer (bright warm-cyan core + soft broad satin sheen)
+  "    float spA = clamp((specTight * (uDark > 0.5 ? 0.34 : 0.46) + specBroad * (uDark > 0.5 ? 0.14 : 0.22)) * sunMask, 0.0, 0.62);",
+  "    vec3 spC = uDark > 0.5 ? vec3(0.82, 0.96, 1.0) : vec3(1.0, 0.995, 0.98);",
+  "    oc = spC * spA + oc * (1.0 - spA); oa = spA + oa * (1.0 - spA);",
+  // Ultra-fine lacquer grain on ocean
+  "    float oga = abs(grain) * 2.0 * (uDark > 0.5 ? 0.014 : 0.012) * grainAmt;",
+  "    vec3 ogc = grain > 0.0 ? vec3(0.85, 0.96, 1.0) : vec3(0.02, 0.06, 0.14);",
+  "    oc = ogc * oga + oc * (1.0 - oga); oa = oga + oa * (1.0 - oga);",
+  "    col += oc * ocean; a += oa * ocean;",
+  "  }",
+  // Subtle coastline crease shadow right at the water/land step
+  "  if (coastEdge > 0.01) {",
+  "    float ca = coastEdge * (uDark > 0.5 ? 0.18 : 0.11);",
+  "    vec3 cc = uDark > 0.5 ? vec3(0.01, 0.05, 0.13) : vec3(0.08, 0.24, 0.42);",
+  "    col = cc * ca + col * (1.0 - ca); a = ca + a * (1.0 - ca);",
+  "  }",
+  "  gl_FragColor = vec4(col, a);",
+  "}",
+].join("\n");
+
+const ATMO_FS = [
+  "precision highp float;",
+  "uniform vec2 uOrigin;",
+  "uniform float uDpr;",
+  "uniform float uGlH;",
+  "uniform vec2 uCenter;",
+  "uniform float uR;",
+  "uniform mat3 uInv;",
+  "uniform float uDark;",
+  "uniform float uZoom;",
+  "uniform float uClouds;",
+  "uniform float uCloudPhase;",
+  // Fast seamless 3D value noise on the unit sphere (zero pole pinching, zero seams)
+  "float hash3(vec3 p) {",
+  "  p = fract(p * vec3(0.1031, 0.1030, 0.0973));",
+  "  p += dot(p, p.yxz + 33.33);",
+  "  return fract((p.x + p.y) * p.z);",
+  "}",
+  "float noise3(vec3 p) {",
+  "  vec3 i = floor(p);",
+  "  vec3 f = fract(p);",
+  "  f = f * f * (3.0 - 2.0 * f);",
+  "  float n000 = hash3(i + vec3(0.0, 0.0, 0.0));",
+  "  float n100 = hash3(i + vec3(1.0, 0.0, 0.0));",
+  "  float n010 = hash3(i + vec3(0.0, 1.0, 0.0));",
+  "  float n110 = hash3(i + vec3(1.0, 1.0, 0.0));",
+  "  float n001 = hash3(i + vec3(0.0, 0.0, 1.0));",
+  "  float n101 = hash3(i + vec3(1.0, 0.0, 1.0));",
+  "  float n011 = hash3(i + vec3(0.0, 1.0, 1.0));",
+  "  float n111 = hash3(i + vec3(1.0, 1.0, 1.0));",
+  "  float nx00 = mix(n000, n100, f.x);",
+  "  float nx10 = mix(n010, n110, f.x);",
+  "  float nx01 = mix(n001, n101, f.x);",
+  "  float nx11 = mix(n011, n111, f.x);",
+  "  return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);",
+  "}",
+  "float fbm3(vec3 p) {",
+  "  float v = 0.0;",
+  "  v += 0.54 * noise3(p);",
+  "  v += 0.30 * noise3(p * 2.13 + vec3(17.1, 31.7, 9.4));",
+  "  v += 0.16 * noise3(p * 4.37 + vec3(5.3, 11.9, 23.1));",
+  "  return v;",
+  "}",
+  "void main(){",
+  "  float sx = uOrigin.x + gl_FragCoord.x / uDpr;",
+  "  float sy = uOrigin.y + (uGlH - gl_FragCoord.y) / uDpr;",
+  "  float x = (sx - uCenter.x) / uR;",
+  "  float y = -(sy - uCenter.y) / uR;",
+  "  float rr = x * x + y * y;",
+  "  if (rr > 1.0) { gl_FragColor = vec4(0.0); return; }",
+  "  float z = sqrt(max(0.0, 1.0 - rr));",
+  "  vec3 Ns = vec3(x, y, z);",
+  "  vec3 L = normalize(vec3(-0.46, 0.44, 0.77));",
+  "  float ndl0 = dot(Ns, L);",
+  "  vec3 col = vec3(0.0); float a = 0.0;",
+  // 1. Optional whisper-thin 3D drifting cloud layer (fades softly when zoomed in close)
+  "  if (uClouds > 0.5) {",
+  "    vec3 w = uInv * Ns;",
+  "    float cs = cos(uCloudPhase), sn = sin(uCloudPhase);",
+  "    vec3 wc = vec3(w.x * cs + w.z * sn, w.y, -w.x * sn + w.z * cs);",
+  // Gentle atmospheric swirl + latitude shaping (subtle wisps, never hides borders)
+  "    float wp = noise3(wc * 2.3 + 4.1) - 0.5;",
+  "    float n = fbm3(wc * vec3(3.4, 5.2, 3.4) + vec3(wp * 0.9, -wp * 0.45, wp * 0.7));",
+  "    float latBand = 0.86 + 0.14 * sin(w.y * 7.5);",
+  "    float c = smoothstep(0.54, 0.83, n * latBand);",
+  "    float zoomFade = mix(1.0, 0.28, smoothstep(1.6, 4.2, uZoom));",
+  "    float lit = clamp(ndl0 * 0.65 + 0.48, 0.18, 1.0);",
+  "    float ca = c * (uDark > 0.5 ? 0.23 : 0.26) * zoomFade * (0.45 + 0.55 * lit);",
+  "    vec3 cc = uDark > 0.5 ? mix(vec3(0.52, 0.68, 0.88), vec3(0.98, 0.99, 1.0), lit) : mix(vec3(0.84, 0.92, 0.98), vec3(1.0, 1.0, 1.0), lit);",
+  "    col = cc * ca; a = ca;",
+  "  }",
+  // 2. Multi-layered Fresnel horizon haze (tight pale-blue/warm-white inner limb scatter)
+  "  float fres = 1.0 - z;",
+  "  float sunSide = clamp(ndl0 * 0.55 + 0.55, 0.22, 1.0);",
+  "  float hazeBroad = pow(fres, 3.0) * (uDark > 0.5 ? 0.24 : 0.20) * (0.65 + 0.35 * sunSide);",
+  "  float hazeTight = pow(fres, 7.2) * (uDark > 0.5 ? 0.46 : 0.48);",
+  "  vec3 hcBroad = uDark > 0.5 ? mix(vec3(0.28, 0.66, 1.0), vec3(0.68, 0.90, 1.0), sunSide) : mix(vec3(0.68, 0.88, 1.0), vec3(0.96, 0.99, 1.0), sunSide);",
+  "  vec3 hcTight = uDark > 0.5 ? mix(vec3(0.58, 0.86, 1.0), vec3(0.95, 0.97, 1.0), sunSide * 0.65) : vec3(1.0, 0.995, 0.98);",
+  "  col = hcBroad * hazeBroad + col * (1.0 - hazeBroad); a = hazeBroad + a * (1.0 - hazeBroad);",
+  "  col = hcTight * hazeTight + col * (1.0 - hazeTight); a = hazeTight + a * (1.0 - hazeTight);",
+  "  gl_FragColor = vec4(col, a);",
   "}",
 ].join("\n");
 
@@ -886,49 +1051,59 @@ function reliefInit(): ReliefGL | null {
   if (RELIEF) return RELIEF.failed ? null : RELIEF;
   try {
     const canvas = document.createElement("canvas");
-    const gl = (canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true })
-      || canvas.getContext("experimental-webgl", { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })) as WebGLRenderingContext | null;
-    if (!gl) { RELIEF = { canvas, gl: null as unknown as WebGLRenderingContext, prog: null as unknown as WebGLProgram, u: {}, tex: null, ready: false, failed: true }; return null; }
+    const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
+    if (!gl) {
+      RELIEF = { canvas, gl: null as unknown as WebGLRenderingContext, progSurface: null as unknown as WebGLProgram, uS: {}, progAtmo: null as unknown as WebGLProgram, uA: {}, tex: null, ready: false, failed: true };
+      return null;
+    }
     const compile = (type: number, src: string) => {
       const s = gl.createShader(type)!;
-      gl.shaderSource(s, src); gl.compileShader(s);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || "shader");
       return s;
     };
-    const prog = gl.createProgram()!;
-    gl.attachShader(prog, compile(gl.VERTEX_SHADER, RELIEF_VS));
-    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, RELIEF_FS));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link");
-    gl.useProgram(prog);
-    const buf = gl.createBuffer();
+    const link = (vs: WebGLShader, fsSrc: string) => {
+      const p = gl.createProgram()!;
+      gl.attachShader(p, vs);
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || "link");
+      return p;
+    };
+    const vs = compile(gl.VERTEX_SHADER, RELIEF_VS);
+    const progSurface = link(vs, SURFACE_FS);
+    const progAtmo = link(vs, ATMO_FS);
+
+    const buf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, "aPos");
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const u: Record<string, WebGLUniformLocation | null> = {};
-    for (const n of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom"]) u[n] = gl.getUniformLocation(prog, n);
-    const st: ReliefGL = { canvas, gl, prog, u, tex: null, ready: false, failed: false };
+    for (const p of [progSurface, progAtmo]) {
+      const loc = gl.getAttribLocation(p, "aPos");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    }
+
+    const uS: Record<string, WebGLUniformLocation | null> = {};
+    for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom"]) uS[k] = gl.getUniformLocation(progSurface, k);
+    const uA: Record<string, WebGLUniformLocation | null> = {};
+    for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase"]) uA[k] = gl.getUniformLocation(progAtmo, k);
+
+    const st: ReliefGL = { canvas, gl, progSurface, uS, progAtmo, uA, tex: null, ready: false, failed: false };
     RELIEF = st;
     const img = new Image();
+    img.crossOrigin = "anonymous";
     img.onload = () => {
       try {
-        const tex = gl.createTexture();
+        const tex = gl.createTexture()!;
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); // NPOT-safe; shader wraps longitude with fract()
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        const pot = (img.width & (img.width - 1)) === 0 && (img.height & (img.height - 1)) === 0;
-        if (pot) {
-          gl.generateMipmap(gl.TEXTURE_2D);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        } else {
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        }
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
         st.tex = tex;
         st.ready = true;
         if (RELIEF_ON_READY) RELIEF_ON_READY();
@@ -943,44 +1118,85 @@ function reliefInit(): ReliefGL | null {
   }
 }
 
-// Renders the relief for the current view into the GL canvas and paints it onto the 2D globe canvas.
-function drawReliefOnGlobe(
+function drawSurfaceOnGlobe(
   ctx: CanvasRenderingContext2D,
   dpr: number, W: number, H: number,
   cx: number, cy: number, R: number,
   M: GlobeRot, dark: boolean, zoom: number
 ) {
   const st = reliefInit();
-  if (!st || !st.ready || st.failed) return;
-  const x0 = Math.max(0, Math.floor((cx - R) * dpr) - 1);
-  const y0 = Math.max(0, Math.floor((cy - R) * dpr) - 1);
-  const x1 = Math.min(Math.round(W * dpr), Math.ceil((cx + R) * dpr) + 1);
-  const y1 = Math.min(Math.round(H * dpr), Math.ceil((cy + R) * dpr) + 1);
+  if (!st || !st.ready || !st.tex) return;
+  const gdpr = Math.min(dpr, 2.0);
+  const x0 = Math.max(0, Math.floor((cx - R) * gdpr) - 1);
+  const y0 = Math.max(0, Math.floor((cy - R) * gdpr) - 1);
+  const x1 = Math.min(Math.round(W * gdpr), Math.ceil((cx + R) * gdpr) + 1);
+  const y1 = Math.min(Math.round(H * gdpr), Math.ceil((cy + R) * gdpr) + 1);
   const gw = x1 - x0, gh = y1 - y0;
   if (gw <= 0 || gh <= 0) return;
   const gl = st.gl;
   if (st.canvas.width !== gw || st.canvas.height !== gh) { st.canvas.width = gw; st.canvas.height = gh; }
   gl.viewport(0, 0, gw, gh);
-  gl.useProgram(st.prog);
+  gl.useProgram(st.progSurface);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, st.tex);
-  gl.uniform1i(st.u.uTex, 0);
-  gl.uniform2f(st.u.uOrigin, x0 / dpr, y0 / dpr);
-  gl.uniform1f(st.u.uDpr, dpr);
-  gl.uniform1f(st.u.uGlH, gh);
-  gl.uniform2f(st.u.uCenter, cx, cy);
-  gl.uniform1f(st.u.uR, R);
-  gl.uniformMatrix3fv(st.u.uInv, false, new Float32Array([
+  gl.uniform1i(st.uS.uTex, 0);
+  gl.uniform2f(st.uS.uOrigin, x0 / gdpr, y0 / gdpr);
+  gl.uniform1f(st.uS.uDpr, gdpr);
+  gl.uniform1f(st.uS.uGlH, gh);
+  gl.uniform2f(st.uS.uCenter, cx, cy);
+  gl.uniform1f(st.uS.uR, R);
+  gl.uniformMatrix3fv(st.uS.uInv, false, new Float32Array([
     M.m00, M.m01, M.m02,
     M.m10, M.m11, M.m12,
     M.m20, M.m21, M.m22,
   ]));
-  gl.uniform1f(st.u.uDark, dark ? 1 : 0);
-  gl.uniform1f(st.u.uZoom, zoom);
+  gl.uniform1f(st.uS.uDark, dark ? 1 : 0);
+  gl.uniform1f(st.uS.uZoom, zoom);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  ctx.drawImage(st.canvas, x0 / dpr, y0 / dpr, gw / dpr, gh / dpr);
+  ctx.drawImage(st.canvas, x0 / gdpr, y0 / gdpr, gw / gdpr, gh / gdpr);
+}
+
+function drawAtmoOnGlobe(
+  ctx: CanvasRenderingContext2D,
+  dpr: number, W: number, H: number,
+  cx: number, cy: number, R: number,
+  M: GlobeRot, dark: boolean, zoom: number,
+  clouds: boolean, cloudPhase: number
+): boolean {
+  const st = reliefInit();
+  if (!st || st.failed) return false;
+  const adpr = Math.max(0.75, Math.min(dpr * 0.5, 1.0));
+  const x0 = Math.max(0, Math.floor((cx - R) * adpr) - 1);
+  const y0 = Math.max(0, Math.floor((cy - R) * adpr) - 1);
+  const x1 = Math.min(Math.round(W * adpr), Math.ceil((cx + R) * adpr) + 1);
+  const y1 = Math.min(Math.round(H * adpr), Math.ceil((cy + R) * adpr) + 1);
+  const gw = x1 - x0, gh = y1 - y0;
+  if (gw <= 0 || gh <= 0) return false;
+  const gl = st.gl;
+  if (st.canvas.width !== gw || st.canvas.height !== gh) { st.canvas.width = gw; st.canvas.height = gh; }
+  gl.viewport(0, 0, gw, gh);
+  gl.useProgram(st.progAtmo);
+  gl.uniform2f(st.uA.uOrigin, x0 / adpr, y0 / adpr);
+  gl.uniform1f(st.uA.uDpr, adpr);
+  gl.uniform1f(st.uA.uGlH, gh);
+  gl.uniform2f(st.uA.uCenter, cx, cy);
+  gl.uniform1f(st.uA.uR, R);
+  gl.uniformMatrix3fv(st.uA.uInv, false, new Float32Array([
+    M.m00, M.m01, M.m02,
+    M.m10, M.m11, M.m12,
+    M.m20, M.m21, M.m22,
+  ]));
+  gl.uniform1f(st.uA.uDark, dark ? 1 : 0);
+  gl.uniform1f(st.uA.uZoom, zoom);
+  gl.uniform1f(st.uA.uClouds, clouds ? 1 : 0);
+  gl.uniform1f(st.uA.uCloudPhase, cloudPhase);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  ctx.drawImage(st.canvas, x0 / adpr, y0 / adpr, gw / adpr, gh / adpr);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1506,6 +1722,10 @@ export default function WorldMap() {
   const theme = useGrokTheme();
   const dark = theme.kind === "dark";
   const [lang, setLangState] = useState<Lang>(loadLang);
+  const [clouds, setCloudsState] = useState<boolean>(loadClouds);
+  const cloudsRef = useRef<boolean>(clouds);
+  cloudsRef.current = clouds;
+  const toggleClouds = () => { setCloudsState((c) => { const next = !c; cloudsRef.current = next; saveClouds(next); return next; }); };
   const [langOpen, setLangOpen] = useState(false);
   const setLang = (l: Lang) => { setLangState(l); saveLang(l); setLangOpen(false); };
   const T = UI[lang];
@@ -1879,21 +2099,23 @@ export default function WorldMap() {
       ctx.fill();
     }
 
-    // 2. Multi-stop luminous atmospheric corona
-    const haloGrad = ctx.createRadialGradient(cx, cy, R * 0.90, cx, cy, R * 1.22);
+    // 2. Multi-layered luminous atmospheric corona + soft outer limb scatter
+    const haloGrad = ctx.createRadialGradient(cx, cy, R * 0.88, cx, cy, R * 1.26);
     if (dark) {
-      haloGrad.addColorStop(0, "rgba(92,212,255,0.48)");
-      haloGrad.addColorStop(0.32, "rgba(52,164,248,0.24)");
-      haloGrad.addColorStop(0.68, "rgba(24,96,196,0.08)");
-      haloGrad.addColorStop(1, "rgba(10,45,120,0)");
+      haloGrad.addColorStop(0, "rgba(128,224,255,0.56)");
+      haloGrad.addColorStop(0.24, "rgba(74,186,255,0.30)");
+      haloGrad.addColorStop(0.54, "rgba(32,118,220,0.12)");
+      haloGrad.addColorStop(0.82, "rgba(14,56,145,0.03)");
+      haloGrad.addColorStop(1, "rgba(8,32,96,0)");
     } else {
-      haloGrad.addColorStop(0, "rgba(255,255,255,0.85)");
-      haloGrad.addColorStop(0.45, "rgba(125,205,248,0.26)");
-      haloGrad.addColorStop(1, "rgba(125,205,248,0)");
+      haloGrad.addColorStop(0, "rgba(255,255,255,0.92)");
+      haloGrad.addColorStop(0.32, "rgba(148,218,255,0.36)");
+      haloGrad.addColorStop(0.68, "rgba(110,192,245,0.11)");
+      haloGrad.addColorStop(1, "rgba(110,192,245,0)");
     }
     ctx.fillStyle = haloGrad;
     ctx.beginPath();
-    ctx.arc(cx, cy, R * 1.22, 0, TAU);
+    ctx.arc(cx, cy, R * 1.26, 0, TAU);
     ctx.fill();
 
     // 3. Clip to Earth sphere
@@ -1932,19 +2154,7 @@ export default function WorldMap() {
     }
     ctx.globalAlpha = 1;
 
-    // 5b. Subtle sunlit ocean specular sheen (drawn under land so only water glints!)
-    const specGrad = ctx.createRadialGradient(lx, ly, 0, lx, ly, R * 0.62);
-    if (dark) {
-      specGrad.addColorStop(0, "rgba(155,232,255,0.22)");
-      specGrad.addColorStop(0.45, "rgba(95,196,245,0.06)");
-      specGrad.addColorStop(1, "rgba(60,160,220,0)");
-    } else {
-      specGrad.addColorStop(0, "rgba(255,255,255,0.42)");
-      specGrad.addColorStop(0.5, "rgba(255,255,255,0.10)");
-      specGrad.addColorStop(1, "rgba(255,255,255,0)");
-    }
-    ctx.fillStyle = specGrad;
-    ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
+    // 5b. (Ocean specular sun glint + bathymetry relief are computed live in WebGL step 8b)
 
     // 6. Crisp spherical graticule (parallels + Arctic/Antarctic circles + full pole-to-pole meridians)
     const drawGratArray = (pts: Float32Array, n: number, stroke: string, lw: number, dashed = false) => {
@@ -1992,7 +2202,7 @@ export default function WorldMap() {
       }
     }
 
-    // 7. Shallow-water turquoise coastal halo + subtle coastline depth shadow
+    // 7. Shallow-water turquoise coastal halo + directional sunken coastline bevel shadow
     ctx.beginPath();
     for (let k = 0; k < GLOBE_DRAW_ORDER.length; k++) {
       const c = GLOBE_COUNTRIES[GLOBE_DRAW_ORDER[k]];
@@ -2002,8 +2212,15 @@ export default function WorldMap() {
     ctx.strokeStyle = dark ? "rgba(96,232,245,0.22)" : "rgba(225,250,255,0.62)";
     ctx.lineWidth = Math.min(8, 4.2 + Math.sqrt(g.zoom) * 1.15);
     ctx.stroke();
-    ctx.strokeStyle = dark ? "rgba(2,12,26,0.40)" : "rgba(10,45,82,0.16)";
-    ctx.lineWidth = Math.min(3.2, 1.8 + Math.sqrt(g.zoom) * 0.35);
+    // Directional SE coastline drop shadow (away from upper-left studio light) so land visibly rises out of sea
+    ctx.save();
+    ctx.translate(1.3, 1.5);
+    ctx.strokeStyle = dark ? "rgba(1,8,20,0.52)" : "rgba(8,36,68,0.24)";
+    ctx.lineWidth = Math.min(3.8, 2.2 + Math.sqrt(g.zoom) * 0.4);
+    ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = dark ? "rgba(2,12,26,0.38)" : "rgba(10,45,82,0.16)";
+    ctx.lineWidth = Math.min(2.6, 1.4 + Math.sqrt(g.zoom) * 0.3);
     ctx.stroke();
 
     // 8. Countries (vivid continent palettes, Russia deep crimson, crisp borders)
@@ -2021,13 +2238,49 @@ export default function WorldMap() {
       ctx.fill("nonzero");
     }
 
-    // 8b. Raised-relief mountain texture (real DEM-derived hillshade + elevation tone), draped over the
-    // country fills and clipped to the land by its own land mask; borders are stroked afterwards so they stay crisp.
-    drawReliefOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom);
+    // 8a-hi. Hover, wrong-flash, and selected country tint fills BEFORE the WebGL surface relief pass
+    // so hovered and selected countries preserve 100% of their 3D normal-mapped mountain relief & grain!
+    const fillCountryTint = (ci: number, fill: string) => {
+      const c = GLOBE_COUNTRIES[ci];
+      if (!c) return;
+      ctx.beginPath();
+      for (let j = 0; j < c.rings.length; j++) traceRingOnGlobe(ctx, c.rings[j], M, cx, cy, R);
+      ctx.fillStyle = fill;
+      ctx.fill("nonzero");
+    };
+    if (hover !== null && hover !== selected && !(wf && wf.i === hover)) {
+      fillCountryTint(hover, mix(landColors[hover], "#fffdf5", dark ? 0.22 : 0.18));
+    }
+    if (wf && wf.i !== selected) {
+      fillCountryTint(wf.i, dark ? "#ff4d6d" : "#e0243f");
+    }
+    if (selected !== null) {
+      const selFill = qz
+        ? (qz.phase === "revealed" ? (dark ? "#5ee8d8" : "#14b8a6") : (dark ? "#5ee896" : "#22c55e"))
+        : mix(landColors[selected], "#fffdf2", dark ? 0.54 : 0.44);
+      fillCountryTint(selected, selFill);
+    }
 
-    // 8c. Crisp country borders on top of the relief
+    // 8b. Live 3D normal-mapped mountain lighting, sculpted ocean-floor bathymetry,
+    // moving Blinn-Phong ocean sun glint, sunken coastline bevel, and physical museum-globe grain.
+    drawSurfaceOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom);
+
+    // 8c. Subtly engraved (debossed) country borders pressed into the curved globe shell
     ctx.lineJoin = "round";
-    ctx.strokeStyle = borderStroke;
+    // Pass 1: delicate warm sunlit bevel on lower-right edge of each engraved groove
+    ctx.save();
+    ctx.translate(0.55, 0.55);
+    ctx.strokeStyle = dark ? "rgba(255,250,236,0.16)" : "rgba(255,255,255,0.58)";
+    ctx.lineWidth = borderW * 0.85;
+    for (let k = 0; k < GLOBE_DRAW_ORDER.length; k++) {
+      const c = GLOBE_COUNTRIES[GLOBE_DRAW_ORDER[k]];
+      ctx.beginPath();
+      for (let j = 0; j < c.rings.length; j++) traceRingOnGlobe(ctx, c.rings[j], M, cx, cy, R);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Pass 2: crisp debossed groove
+    ctx.strokeStyle = dark ? "rgba(4,12,26,0.64)" : "rgba(18,40,72,0.44)";
     ctx.lineWidth = borderW;
     for (let k = 0; k < GLOBE_DRAW_ORDER.length; k++) {
       const c = GLOBE_COUNTRIES[GLOBE_DRAW_ORDER[k]];
@@ -2039,65 +2292,64 @@ export default function WorldMap() {
     // 9. Sculpted 3D spherical daylight & velvety limb-darkening terminator overlay
     const litGrad = ctx.createRadialGradient(lx, ly, R * 0.03, cx, cy, R);
     if (dark) {
-      litGrad.addColorStop(0, "rgba(255,252,240,0.16)");
-      litGrad.addColorStop(0.36, "rgba(255,255,255,0.03)");
+      litGrad.addColorStop(0, "rgba(255,252,240,0.12)");
+      litGrad.addColorStop(0.38, "rgba(255,255,255,0.02)");
       litGrad.addColorStop(0.68, "rgba(2,10,26,0.14)");
       litGrad.addColorStop(0.90, "rgba(1,8,22,0.34)");
-      litGrad.addColorStop(1, "rgba(1,6,18,0.54)");
+      litGrad.addColorStop(1, "rgba(1,6,18,0.52)");
     } else {
-      litGrad.addColorStop(0, "rgba(255,255,255,0.22)");
-      litGrad.addColorStop(0.42, "rgba(255,255,255,0.02)");
+      litGrad.addColorStop(0, "rgba(255,255,255,0.16)");
+      litGrad.addColorStop(0.44, "rgba(255,255,255,0.01)");
       litGrad.addColorStop(0.76, "rgba(10,35,70,0.08)");
-      litGrad.addColorStop(1, "rgba(8,28,62,0.28)");
+      litGrad.addColorStop(1, "rgba(8,28,62,0.26)");
     }
     ctx.fillStyle = litGrad;
     ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
 
-    // 10. Hover, wrong-flash, selected country highlights
-    const drawHighlight = (ci: number, fill: string, stroke: string, glow: string | null, lw: number) => {
+    // 10. Crisp luminous borders + glow for hover, wrong-flash, and selected countries (stroke-only so relief shines through!)
+    const drawHighlightStroke = (ci: number, stroke: string, glow: string | null, lw: number) => {
       const c = GLOBE_COUNTRIES[ci];
       if (!c) return;
       ctx.save();
       if (glow) { ctx.shadowColor = glow; ctx.shadowBlur = 13 + pulseVal * 9; }
       ctx.beginPath();
       for (let j = 0; j < c.rings.length; j++) traceRingOnGlobe(ctx, c.rings[j], M, cx, cy, R);
-      ctx.fillStyle = fill;
-      ctx.fill("nonzero");
       ctx.strokeStyle = stroke;
       ctx.lineWidth = lw;
       ctx.stroke();
       ctx.restore();
     };
     if (hover !== null && hover !== selected && !(wf && wf.i === hover)) {
-      drawHighlight(hover, mix(landColors[hover], "#ffffff", dark ? 0.28 : 0.22), dark ? "rgba(255,255,255,0.88)" : "#1d2b44", null, borderW * 1.45);
+      drawHighlightStroke(hover, dark ? "rgba(255,255,255,0.90)" : "#1d2b44", null, borderW * 1.55);
     }
     if (wf && wf.i !== selected) {
-      drawHighlight(wf.i, dark ? "#ff4d6d" : "#e0243f", "#ffffff", "rgba(255,77,109,0.88)", borderW * 1.85);
+      drawHighlightStroke(wf.i, "#ffffff", "rgba(255,77,109,0.88)", borderW * 1.9);
     }
     if (selected !== null) {
-      const selFill = qz
-        ? (qz.phase === "revealed" ? (dark ? "#7ff5e6" : "#0fa394") : (dark ? "#7dffab" : "#22c55e"))
-        : "#ffffff";
       const selGlow = qz
         ? (qz.phase === "revealed" ? "rgba(127,245,230,0.92)" : "rgba(125,255,171,0.92)")
-        : (dark ? "rgba(255,246,207,0.92)" : "rgba(29,43,68,0.45)");
-      drawHighlight(selected, selFill, P.selStroke, selGlow, borderW * 1.95);
+        : (dark ? "rgba(255,246,207,0.92)" : "rgba(29,43,68,0.48)");
+      drawHighlightStroke(selected, P.selStroke, selGlow, borderW * 2.1);
     }
 
-    // 11. Inner Fresnel atmospheric scattering rim
-    const rimGrad = ctx.createRadialGradient(cx, cy, R * 0.80, cx, cy, R);
-    if (dark) {
-      rimGrad.addColorStop(0, "rgba(110,215,255,0)");
-      rimGrad.addColorStop(0.68, "rgba(95,205,255,0.09)");
-      rimGrad.addColorStop(0.92, "rgba(145,230,255,0.28)");
-      rimGrad.addColorStop(1, "rgba(185,242,255,0.46)");
-    } else {
-      rimGrad.addColorStop(0, "rgba(255,255,255,0)");
-      rimGrad.addColorStop(0.76, "rgba(255,255,255,0.14)");
-      rimGrad.addColorStop(1, "rgba(255,255,255,0.58)");
+    // 11. Multi-layered Fresnel horizon haze + whisper-thin toggleable drifting clouds (WebGL with 2D fallback)
+    const cloudPhase = performance.now() * 0.000018;
+    const drewAtmo = drawAtmoOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, cloudsRef.current, cloudPhase);
+    if (!drewAtmo) {
+      const rimGrad = ctx.createRadialGradient(cx, cy, R * 0.80, cx, cy, R);
+      if (dark) {
+        rimGrad.addColorStop(0, "rgba(110,215,255,0)");
+        rimGrad.addColorStop(0.68, "rgba(95,205,255,0.09)");
+        rimGrad.addColorStop(0.92, "rgba(145,230,255,0.28)");
+        rimGrad.addColorStop(1, "rgba(185,242,255,0.46)");
+      } else {
+        rimGrad.addColorStop(0, "rgba(255,255,255,0)");
+        rimGrad.addColorStop(0.76, "rgba(255,255,255,0.14)");
+        rimGrad.addColorStop(1, "rgba(255,255,255,0.58)");
+      }
+      ctx.fillStyle = rimGrad;
+      ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
     }
-    ctx.fillStyle = rimGrad;
-    ctx.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
 
     ctx.restore();
 
@@ -2171,7 +2423,17 @@ export default function WorldMap() {
   useEffect(() => {
     scheduleGlobeDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dark, size.w, size.h, selected, hover, wrongFlash, quiz]);
+  }, [dark, size.w, size.h, selected, hover, wrongFlash, quiz, clouds]);
+
+  useEffect(() => {
+    if (!clouds) return;
+    const id = window.setInterval(() => {
+      if (document.hidden || pointers.current.size > 0 || globeAnimRef.current !== null || globeInertiaRef.current !== null) return;
+      scheduleGlobeDraw();
+    }, 350);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clouds]);
 
   useEffect(() => {
     RELIEF_ON_READY = () => scheduleGlobeDraw();
@@ -2709,6 +2971,26 @@ export default function WorldMap() {
       {wrongPill}
 
       <div style={{ position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <button
+          aria-label={clouds ? T.cloudsOn : T.cloudsOff}
+          aria-pressed={clouds}
+          title={clouds ? T.cloudsOn : T.cloudsOff}
+          data-clouds-btn
+          className="wm-ctl"
+          onClick={toggleClouds}
+          style={{
+            ...btnStyle,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            border: "1px solid " + (clouds ? (dark ? "rgba(130,220,255,0.52)" : "rgba(20,110,175,0.42)") : P.btnEdge),
+            color: clouds ? (dark ? "#c8f0ff" : "#0e6ea8") : P.btnText,
+            opacity: clouds ? 1 : 0.72,
+          }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M17.5 18H7a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 8.6 3.5 3.5 0 0 1 17.5 18Z" />
+            {!clouds && <path d="M4 4l16 16" strokeWidth="2.1" />}
+          </svg>
+        </button>
         <button aria-label={T.zoomIn} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(1.8, true)}>+</button>
         <button aria-label={T.zoomOut} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(1 / 1.8, true)}>−</button>
       </div>
