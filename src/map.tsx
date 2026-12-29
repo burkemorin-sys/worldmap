@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v24, deeper zoom, high-detail borders & richer shading; v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
+// Countries of the World — 3D Interactive Globe (v26, erupting volcanoes & flowing rivers; v24, deeper zoom, high-detail borders & richer shading; v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -1609,9 +1609,22 @@ const ATMO_FS = [
   "float wp = noise3(wc * 1.9 + 4.1) - 0.5;",
   "float mid = exp(-pow((alat - 50.0) / 13.0, 2.0));",
   "float hemi = latDeg >= 0.0 ? 1.0 : -1.0;",
-  "float sw = mid * hemi * 0.38 * (0.6 + wp);",
+  "float south = latDeg < 0.0 ? 1.0 : 0.0;",
+  "float sw = mid * hemi * mix(0.38, 0.16, south) * (0.6 + wp);",
   "float csw = cos(sw), ssw = sin(sw);",
   "vec3 wf = vec3(wc.x * csw + wc.z * ssw, wc.y, -wc.x * ssw + wc.z * csw);",
+  // v26: curl-like swirl in the southern storm track so clouds form comma swirls instead of zonal streaks
+  "if (south > 0.5 && mid > 0.02) {",
+  "  float e = 0.07;",
+  "  float pA = noise3(wf * 3.3 + vec3(2.3, 5.1, 8.7));",
+  "  float pB = noise3((wf + vec3(0.0, e, 0.0)) * 3.3 + vec3(2.3, 5.1, 8.7));",
+  "  float pC = noise3((wf + vec3(e, 0.0, 0.0)) * 3.3 + vec3(2.3, 5.1, 8.7));",
+  "  float pD = noise3((wf + vec3(0.0, 0.0, e)) * 3.3 + vec3(2.3, 5.1, 8.7));",
+  "  vec3 gN = vec3(pC - pA, pB - pA, pD - pA);",
+  "  vec3 tang = gN - wf * dot(gN, wf);",
+  "  vec3 curl = cross(wf, tang);",
+  "  wf = normalize(wf + curl * mid * 2.6);",
+  "}",
   "vec3 q = wf * vec3(3.1, 2.9, 3.1) + vec3(wp * 1.1, -wp * 0.5, wp * 0.8);",
   "float n1 = noise3(q);",
   "float n2 = noise3(q * 2.07 + vec3(17.1, 31.7, 9.4));",
@@ -1659,7 +1672,7 @@ const ATMO_FS = [
   "float ca = pow(c, 1.15) * (uDark > 0.5 ? 0.60 : 0.62) * zoomFade * mix(0.55, 1.0, day);",
   "float lit = clamp(ndl0 * 0.65 + 0.48, 0.18, 1.0);",
   "// Animated tropical cyclones (v25): satellite-style eye, eyewall, spiral rainbands, cirrus outflow",
-  "float cycSum = 0.0; float cycLight = 0.0;",
+  "float cycSum = 0.0; float cycLight = 0.0; float eyeDark = 0.0; float wallBright = 0.0;",
   "for (int k = 0; k < 3; k++) {",
   "vec4 cy = uCyclones[k];",
   "if (cy.w > 0.002) {",
@@ -1690,7 +1703,9 @@ const ATMO_FS = [
   "float t1 = noise3(vec3(sp, lr * 1.6 + inflow + seed));",
   "float t2 = noise3(vec3(sp * 2.3 + 5.1, lr * 3.4 + inflow * 2.0 - seed));",
   "float t3 = noise3(vec3(sp * 4.9 - 2.7, lr * 6.5 + inflow * 3.0 + seed * 0.5));",
-  "float turb = 0.52 * t1 + 0.31 * t2 + 0.17 * t3;",
+  "float det = smoothstep(1.6, 4.5, uZoom);",
+  "float t4 = noise3(vec3(sp * 9.7 + 1.9, lr * 12.0 + inflow * 4.0 - seed));",
+  "float turb = (0.52 * t1 + 0.31 * t2 + 0.17 * t3) * (1.0 - 0.25 * det) + 0.25 * det * t4;",
   "float innerW = 1.0 - smoothstep(0.22, 0.62, r);",
   "float spinO = 0.52 * tt;",
   "float spinI = 1.28 * tt;",
@@ -1705,8 +1720,11 @@ const ATMO_FS = [
   "float cdo = smoothstep(0.50, 0.20, r) * (0.80 + 0.20 * turb) * smoothstep(0.12, 0.45, org + 0.15);",
   "float eyeR = 0.075 + 0.02 * (1.0 - pk);",
   "float wallR = eyeR + 0.075;",
-  "float wall = exp(-pow((r - wallR) / 0.055, 2.0)) * (0.85 + 0.15 * t2);",
-  "float eye = 1.0 - eyeOpen * (1.0 - smoothstep(eyeR * 0.55, eyeR * 1.15, r + (t3 - 0.5) * 0.02));",
+  "float wallW = mix(0.055, 0.036, smoothstep(1.5, 5.0, uZoom));",
+  "float wall = exp(-pow((r - wallR) / wallW, 2.0)) * (0.85 + 0.15 * t2);",
+  "float eyeEdge = mix(0.30, 0.12, smoothstep(1.5, 5.0, uZoom));",
+  "float eye = 1.0 - eyeOpen * (1.0 - smoothstep(eyeR * (1.0 - eyeEdge), eyeR * (1.0 + eyeEdge), r + (t3 - 0.5) * 0.012));",
+  "float eyeHole = eyeOpen * (1.0 - smoothstep(eyeR * (1.0 - eyeEdge), eyeR * (1.0 + eyeEdge), r + (t3 - 0.5) * 0.012)) * cy.w;",
   "float coreFill = (1.0 - eyeOpen) * smoothstep(wallR + 0.05, 0.0, r) * 0.9;",
   "float outAng = ths + 0.9 * r + 0.25 * tt;",
   "float streak = noise3(vec3(cos(outAng) * 9.0, sin(outAng) * 9.0, r * 2.2 - 0.1 * tt + seed));",
@@ -1719,6 +1737,8 @@ const ATMO_FS = [
   "storm *= asym * smoothstep(1.45, 1.15, r);",
   "storm = clamp(storm, 0.0, 1.0) * cy.w;",
   "cycSum = max(cycSum, storm);",
+  "eyeDark = max(eyeDark, eyeHole * smoothstep(0.2, 0.5, org));",
+  "wallBright = max(wallBright, wall * eyeOpen * smoothstep(0.2, 0.5, org) * cy.w * smoothstep(1.45, 1.15, r));",
   "if (storm > 0.22 && cy.w > 0.22 && r > 0.12 && r < 0.56) {",
   "float tTick = floor(uCycTime * 4.5 + float(k) * 3.7);",
   "float flashGate = hash3(vec3(tTick, float(k) * 11.3, 2.7));",
@@ -1731,13 +1751,22 @@ const ATMO_FS = [
   "}",
   "}",
   "}",
-  "float cycFade = mix(1.0, 0.42, smoothstep(2.2, 5.2, uZoom)) * (1.0 - smoothstep(14.0, 40.0, uZoom));",
+  "float cycFade = mix(1.0, 0.80, smoothstep(2.2, 5.2, uZoom)) * (1.0 - smoothstep(16.0, 44.0, uZoom));",
   "float cycA = cycSum * (uDark > 0.5 ? 0.86 : 0.88) * cycFade * mix(0.42, 1.0, day);",
   "vec3 cycCol = mix(vec3(0.70, 0.75, 0.82), vec3(1.0, 1.0, 1.0), smoothstep(0.25, 0.9, cycSum));",
+  "cycCol = mix(cycCol, vec3(1.0), wallBright * 0.85);",
   "cycCol *= mix(0.32, 1.0, day);",
   "cycCol = mix(cycCol, vec3(1.0, 0.72, 0.52), twi * 0.4);",
+  "cycA = max(cycA, wallBright * 0.92 * cycFade * mix(0.42, 1.0, day));",
   "col = cloudCol * ca; a = ca;",
   "col = cycCol * cycA + col * (1.0 - cycA); a = cycA + a * (1.0 - cycA);",
+  // v26: the eye is a crisp dark hole (ocean seen through the clear centre), not a pale blue-gray patch
+  "if (eyeDark > 0.003) {",
+  "  float ea = clamp(eyeDark * 0.88, 0.0, 0.9) * cycFade;",
+  "  vec3 ec = uDark > 0.5 ? vec3(0.015, 0.05, 0.11) : vec3(0.03, 0.12, 0.24);",
+  "  ec *= mix(0.45, 1.0, day);",
+  "  col = ec * ea + col * (1.0 - ea); a = ea + a * (1.0 - ea);",
+  "}",
   "if (cycLight > 0.01) {",
   "float la = clamp(cycLight * 0.92, 0.0, 0.92) * (1.0 - smoothstep(14.0, 40.0, uZoom));",
   "vec3 lc = vec3(0.85, 0.96, 1.0);",
@@ -2107,6 +2136,357 @@ function drawAtmoOnGlobe(
 // Living-Earth data (v22): real-time subsolar point, city lights, ocean currents,
 // air corridors, shipping lanes, and Starship 3D launch pads
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// v26: Prominent active volcanoes with intermittent, style-specific eruptions.
+// style: 0 = Hawaiian/Icelandic lava fountain + flows, 1 = Strombolian bursts, 2 = explosive ash column
+// wind: prevailing drift, +1 eastward (westerlies), -1 westward (trade winds)
+// slope: compass bearing (deg) of the downslope lava-flow direction
+type VolcanoStyle = 0 | 1 | 2;
+type Volcano = {
+  id: string; lon: number; lat: number; style: VolcanoStyle; wind: number; slope: number;
+  elev: number; period: number; dur: number; phase: number; seed: number;
+  name: [string, string, string, string, string, string];
+  country: [string, string, string, string, string, string];
+  fact: [string, string, string, string, string, string];
+};
+const VOLCANOES: Volcano[] = [
+  { id: "kilauea", lon: -155.287, lat: 19.407, style: 0, wind: -1, slope: 150, elev: 1247, period: 64, dur: 22, phase: 0.02, seed: 1.3,
+    name: ["Kīlauea", "Kīlauea", "Kīlauea", "Kīlauea", "Kīlauea", "基拉韦厄火山"],
+    country: ["United States (Hawaii)", "Estados Unidos (Hawái)", "Estados Unidos (Havaí)", "États-Unis (Hawaï)", "USA (Hawaii)", "美国（夏威夷）"],
+    fact: ["One of the world's most active volcanoes; its summit lava lake and fissure eruptions glow on Hawaii's Big Island.", "Uno de los volcanes más activos del mundo; su lago de lava y sus erupciones de fisura iluminan la isla de Hawái.", "Um dos vulcões mais ativos do mundo; seu lago de lava e erupções de fissura iluminam a ilha do Havaí.", "L'un des volcans les plus actifs du monde ; son lac de lave et ses éruptions fissurales illuminent la grande île d'Hawaï.", "Einer der aktivsten Vulkane der Welt; sein Lavasee und seine Spalteneruptionen leuchten auf Hawaiis Big Island.", "世界上最活跃的火山之一，其山顶熔岩湖和裂隙喷发照亮了夏威夷大岛。"] },
+  { id: "maunaloa", lon: -155.592, lat: 19.475, style: 0, wind: -1, slope: 30, elev: 4169, period: 83, dur: 18, phase: 0.55, seed: 2.7,
+    name: ["Mauna Loa", "Mauna Loa", "Mauna Loa", "Mauna Loa", "Mauna Loa", "冒纳罗亚火山"],
+    country: ["United States (Hawaii)", "Estados Unidos (Hawái)", "Estados Unidos (Havaí)", "États-Unis (Hawaï)", "USA (Hawaii)", "美国（夏威夷）"],
+    fact: ["Earth's largest active volcano by volume, a vast shield rising over 9 km from the ocean floor.", "El volcán activo más grande de la Tierra por volumen, un enorme escudo que se eleva más de 9 km desde el fondo oceánico.", "O maior vulcão ativo da Terra em volume, um vasto escudo que se ergue mais de 9 km do fundo do oceano.", "Le plus grand volcan actif de la Terre par son volume, un vaste bouclier s'élevant à plus de 9 km du fond océanique.", "Der volumenmäßig größte aktive Vulkan der Erde, ein riesiger Schild, der sich über 9 km vom Meeresboden erhebt.", "按体积计算是地球上最大的活火山，一座从海底隆起超过9公里的巨大盾状火山。"] },
+  { id: "fagradalsfjall", lon: -22.270, lat: 63.895, style: 0, wind: 1, slope: 200, elev: 385, period: 71, dur: 20, phase: 0.31, seed: 3.9,
+    name: ["Fagradalsfjall", "Fagradalsfjall", "Fagradalsfjall", "Fagradalsfjall", "Fagradalsfjall", "法格拉达尔火山"],
+    country: ["Iceland", "Islandia", "Islândia", "Islande", "Island", "冰岛"],
+    fact: ["Its 2021 eruption opened the Reykjanes Peninsula's first eruption in about 800 years, with glowing lava fountains.", "Su erupción de 2021 inició la primera actividad eruptiva de la península de Reykjanes en unos 800 años, con fuentes de lava incandescente.", "Sua erupção de 2021 iniciou a primeira atividade eruptiva da península de Reykjanes em cerca de 800 anos, com fontes de lava incandescente.", "Son éruption de 2021 a marqué le premier réveil éruptif de la péninsule de Reykjanes depuis environ 800 ans, avec des fontaines de lave.", "Sein Ausbruch 2021 war die erste Eruption auf der Halbinsel Reykjanes seit etwa 800 Jahren, mit glühenden Lavafontänen.", "2021年的喷发是雷克雅内斯半岛约800年来的首次喷发，伴有炽热的熔岩喷泉。"] },
+  { id: "etna", lon: 14.999, lat: 37.751, style: 1, wind: 1, slope: 120, elev: 3357, period: 58, dur: 16, phase: 0.74, seed: 4.1,
+    name: ["Mount Etna", "Etna", "Etna", "Etna", "Ätna", "埃特纳火山"],
+    country: ["Italy (Sicily)", "Italia (Sicilia)", "Itália (Sicília)", "Italie (Sicile)", "Italien (Sizilien)", "意大利（西西里岛）"],
+    fact: ["Europe's tallest and most active volcano, famous for Strombolian bursts and lava fountains from its summit craters.", "El volcán más alto y activo de Europa, famoso por sus explosiones estrombolianas y fuentes de lava.", "O vulcão mais alto e ativo da Europa, famoso por explosões estrombolianas e fontes de lava.", "Le plus haut et le plus actif des volcans d'Europe, célèbre pour ses explosions stromboliennes et ses fontaines de lave.", "Europas höchster und aktivster Vulkan, berühmt für strombolianische Ausbrüche und Lavafontänen.", "欧洲最高、最活跃的火山，以山顶火山口的斯特龙博利式爆发和熔岩喷泉闻名。"] },
+  { id: "stromboli", lon: 15.213, lat: 38.789, style: 1, wind: 1, slope: 300, elev: 924, period: 47, dur: 24, phase: 0.18, seed: 5.6,
+    name: ["Stromboli", "Stromboli", "Stromboli", "Stromboli", "Stromboli", "斯特龙博利火山"],
+    country: ["Italy", "Italia", "Itália", "Italie", "Italien", "意大利"],
+    fact: ["The 'Lighthouse of the Mediterranean' has burst with glowing lava every few minutes for some 2,000 years.", "El 'Faro del Mediterráneo' lanza lava incandescente cada pocos minutos desde hace unos 2.000 años.", "O 'Farol do Mediterrâneo' lança lava incandescente a cada poucos minutos há cerca de 2.000 anos.", "Le « phare de la Méditerranée » projette de la lave incandescente toutes les quelques minutes depuis environ 2 000 ans.", "Der „Leuchtturm des Mittelmeers“ schleudert seit etwa 2.000 Jahren alle paar Minuten glühende Lava.", "“地中海的灯塔”，约2000年来每隔几分钟就喷出一次炽热的熔岩。"] },
+  { id: "nyiragongo", lon: 29.250, lat: -1.522, style: 0, wind: -1, slope: 170, elev: 3470, period: 76, dur: 19, phase: 0.86, seed: 6.2,
+    name: ["Nyiragongo", "Nyiragongo", "Nyiragongo", "Nyiragongo", "Nyiragongo", "尼拉贡戈火山"],
+    country: ["DR Congo", "RD del Congo", "RD Congo", "RD Congo", "DR Kongo", "刚果民主共和国"],
+    fact: ["Holds one of the world's largest persistent lava lakes, and its extremely fluid lava can race downslope.", "Alberga uno de los mayores lagos de lava persistentes del mundo, y su lava muy fluida puede descender a gran velocidad.", "Abriga um dos maiores lagos de lava persistentes do mundo, e sua lava muito fluida pode descer as encostas rapidamente.", "Il abrite l'un des plus grands lacs de lave permanents du monde, et sa lave très fluide peut dévaler les pentes.", "Beherbergt einen der größten dauerhaften Lavaseen der Welt; seine sehr dünnflüssige Lava kann schnell hangabwärts rasen.", "拥有世界上最大的持久熔岩湖之一，其流动性极强的熔岩能沿山坡快速奔流。"] },
+  { id: "popocatepetl", lon: -98.622, lat: 19.023, style: 2, wind: 1, slope: 90, elev: 5393, period: 62, dur: 20, phase: 0.42, seed: 7.4,
+    name: ["Popocatépetl", "Popocatépetl", "Popocatépetl", "Popocatépetl", "Popocatépetl", "波波卡特佩特火山"],
+    country: ["Mexico", "México", "México", "Mexique", "Mexiko", "墨西哥"],
+    fact: ["The 'Smoking Mountain' towers over the Valley of Mexico and frequently puffs ash over nearby cities.", "La 'Montaña Humeante' domina el Valle de México y lanza con frecuencia ceniza sobre las ciudades cercanas.", "A 'Montanha Fumegante' domina o Vale do México e frequentemente lança cinzas sobre as cidades vizinhas.", "La « montagne fumante » domine la vallée de Mexico et projette souvent des cendres sur les villes voisines.", "Der „rauchende Berg“ thront über dem Tal von Mexiko und bläst häufig Asche über nahe Städte.", "“冒烟的山”耸立在墨西哥谷上方，经常向附近城市喷出火山灰。"] },
+  { id: "cotopaxi", lon: -78.436, lat: -0.680, style: 2, wind: -1, slope: 250, elev: 5897, period: 88, dur: 17, phase: 0.63, seed: 8.8,
+    name: ["Cotopaxi", "Cotopaxi", "Cotopaxi", "Cotopaxi", "Cotopaxi", "科托帕希火山"],
+    country: ["Ecuador", "Ecuador", "Equador", "Équateur", "Ecuador", "厄瓜多尔"],
+    fact: ["One of the world's highest active volcanoes, a near-perfect snow-capped cone in the Andes.", "Uno de los volcanes activos más altos del mundo, un cono casi perfecto coronado de nieve en los Andes.", "Um dos vulcões ativos mais altos do mundo, um cone quase perfeito coberto de neve nos Andes.", "L'un des plus hauts volcans actifs du monde, un cône presque parfait coiffé de neige dans les Andes.", "Einer der höchsten aktiven Vulkane der Welt, ein fast perfekter schneebedeckter Kegel in den Anden.", "世界上最高的活火山之一，安第斯山脉中一座近乎完美的雪顶锥形火山。"] },
+  { id: "sakurajima", lon: 130.657, lat: 31.585, style: 2, wind: 1, slope: 180, elev: 1117, period: 52, dur: 15, phase: 0.09, seed: 9.5,
+    name: ["Sakurajima", "Sakurajima", "Sakurajima", "Sakurajima", "Sakurajima", "樱岛火山"],
+    country: ["Japan", "Japón", "Japão", "Japon", "Japan", "日本"],
+    fact: ["One of Japan's most active volcanoes, erupting hundreds of times a year across the bay from Kagoshima.", "Uno de los volcanes más activos de Japón, con cientos de erupciones al año frente a Kagoshima.", "Um dos vulcões mais ativos do Japão, com centenas de erupções por ano em frente a Kagoshima.", "L'un des volcans les plus actifs du Japon, avec des centaines d'éruptions par an face à Kagoshima.", "Einer der aktivsten Vulkane Japans mit Hunderten Ausbrüchen pro Jahr, gegenüber von Kagoshima.", "日本最活跃的火山之一，每年喷发数百次，与鹿儿岛市隔湾相望。"] },
+  { id: "merapi", lon: 110.446, lat: -7.540, style: 2, wind: -1, slope: 210, elev: 2930, period: 69, dur: 18, phase: 0.27, seed: 10.1,
+    name: ["Mount Merapi", "Merapi", "Merapi", "Merapi", "Merapi", "默拉皮火山"],
+    country: ["Indonesia (Java)", "Indonesia (Java)", "Indonésia (Java)", "Indonésie (Java)", "Indonesien (Java)", "印度尼西亚（爪哇岛）"],
+    fact: ["Indonesia's most active volcano, known for growing lava domes that collapse into glowing pyroclastic flows.", "El volcán más activo de Indonesia, conocido por sus domos de lava que colapsan en flujos piroclásticos incandescentes.", "O vulcão mais ativo da Indonésia, conhecido por domos de lava que colapsam em fluxos piroclásticos incandescentes.", "Le volcan le plus actif d'Indonésie, connu pour ses dômes de lave qui s'effondrent en nuées ardentes.", "Indonesiens aktivster Vulkan, bekannt für Lavadome, die zu glühenden pyroklastischen Strömen zusammenbrechen.", "印度尼西亚最活跃的火山，以熔岩穹丘崩塌形成炽热的火山碎屑流而闻名。"] },
+  { id: "krakatau", lon: 105.423, lat: -6.102, style: 2, wind: -1, slope: 60, elev: 157, period: 79, dur: 21, phase: 0.48, seed: 11.7,
+    name: ["Anak Krakatau", "Anak Krakatau", "Anak Krakatau", "Anak Krakatau", "Anak Krakatau", "喀拉喀托之子火山"],
+    country: ["Indonesia", "Indonesia", "Indonésia", "Indonésie", "Indonesien", "印度尼西亚"],
+    fact: ["The 'Child of Krakatoa' grew from the sea after the catastrophic 1883 eruption of Krakatoa.", "El 'Hijo del Krakatoa' surgió del mar tras la catastrófica erupción del Krakatoa en 1883.", "O 'Filho do Krakatoa' surgiu do mar após a catastrófica erupção do Krakatoa em 1883.", "L'« enfant du Krakatoa » a émergé de la mer après l'éruption catastrophique du Krakatoa en 1883.", "Das „Kind des Krakatau“ wuchs nach dem katastrophalen Ausbruch des Krakatau 1883 aus dem Meer.", "“喀拉喀托之子”在1883年喀拉喀托火山灾难性喷发后从海中长出。"] },
+  { id: "yasur", lon: 169.447, lat: -19.532, style: 1, wind: -1, slope: 330, elev: 361, period: 55, dur: 23, phase: 0.68, seed: 12.3,
+    name: ["Mount Yasur", "Yasur", "Yasur", "Yasur", "Yasur", "亚苏尔火山"],
+    country: ["Vanuatu", "Vanuatu", "Vanuatu", "Vanuatu", "Vanuatu", "瓦努阿图"],
+    fact: ["A Strombolian volcano on Tanna Island that has been erupting almost continuously for hundreds of years.", "Un volcán estromboliano en la isla de Tanna que lleva siglos en erupción casi continua.", "Um vulcão estromboliano na ilha de Tanna que está em erupção quase contínua há séculos.", "Un volcan strombolien de l'île de Tanna en éruption presque continue depuis des siècles.", "Ein strombolianischer Vulkan auf der Insel Tanna, der seit Jahrhunderten fast ununterbrochen ausbricht.", "坦纳岛上的一座斯特龙博利式火山，数百年来几乎持续喷发。"] },
+  { id: "sthelens", lon: -122.194, lat: 46.191, style: 2, wind: 1, slope: 20, elev: 2549, period: 91, dur: 19, phase: 0.80, seed: 13.9,
+    name: ["Mount St. Helens", "Monte Santa Helena", "Monte Santa Helena", "Mont Saint Helens", "Mount St. Helens", "圣海伦斯火山"],
+    country: ["United States", "Estados Unidos", "Estados Unidos", "États-Unis", "USA", "美国"],
+    fact: ["Its May 1980 eruption was the most destructive in U.S. history, blasting away the volcano's north flank.", "Su erupción de mayo de 1980 fue la más destructiva de la historia de EE. UU. y arrasó el flanco norte del volcán.", "Sua erupção de maio de 1980 foi a mais destrutiva da história dos EUA e destruiu o flanco norte do vulcão.", "Son éruption de mai 1980, la plus destructrice de l'histoire des États-Unis, a soufflé le flanc nord du volcan.", "Sein Ausbruch im Mai 1980 war der zerstörerischste der US-Geschichte und sprengte die Nordflanke des Vulkans weg.", "1980年5月的喷发是美国历史上破坏最严重的一次，炸毁了火山的北侧山坡。"] },
+];
+const VOLCANO_VECS = VOLCANOES.map((v) => {
+  const P = lonLatVec(v.lon, v.lat);
+  const D2R = Math.PI / 180;
+  const lo = v.lon * D2R, la = v.lat * D2R;
+  const E: [number, number, number] = [Math.cos(lo), 0, -Math.sin(lo)];
+  const N: [number, number, number] = [-Math.sin(la) * Math.sin(lo), Math.cos(la), -Math.sin(la) * Math.cos(lo)];
+  const sb = v.slope * D2R;
+  const S: [number, number, number] = [E[0] * Math.sin(sb) + N[0] * Math.cos(sb), E[1] * Math.sin(sb) + N[1] * Math.cos(sb), E[2] * Math.sin(sb) + N[2] * Math.cos(sb)];
+  const X: [number, number, number] = [E[0] * Math.cos(sb) - N[0] * Math.sin(sb), E[1] * Math.cos(sb) - N[1] * Math.sin(sb), E[2] * Math.cos(sb) - N[2] * Math.sin(sb)];
+  return { P: P as [number, number, number], E, N, S, X };
+});
+// Test-only hook (never set in the published app): forces one volcano into eruption at a fixed progress.
+let VOLCANO_TEST: { id: string; u: number; t: number } | null = null;
+let VOLCANO_MARKS: { i: number; x: number; y: number; r: number }[] = [];
+
+const vhash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const vclamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const vsmooth = (a: number, b: number, x: number) => { const t = vclamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+// Eruption envelope 0..1 and progress u for volcano i at time t (seconds).
+function volcanoEruption(i: number, t: number): { env: number; u: number } {
+  const v = VOLCANOES[i];
+  if (VOLCANO_TEST) {
+    if (VOLCANO_TEST.id === v.id) {
+      const u = VOLCANO_TEST.u;
+      return { env: vsmooth(0, 0.12, u) * (1 - vsmooth(0.82, 1, u)), u };
+    }
+    return { env: 0, u: 0 };
+  }
+  const ph = ((t / v.period + v.phase) % 1 + 1) % 1;
+  const frac = v.dur / v.period;
+  if (ph >= frac) return { env: 0, u: 0 };
+  const u = ph / frac;
+  return { env: vsmooth(0, 0.14, u) * (1 - vsmooth(0.78, 1, u)), u };
+}
+
+// Draws all volcanoes. quizDim: 0 hidden (quiz), otherwise 1. Returns true if an eruption is animating on screen.
+function drawVolcanoes(
+  ctx: CanvasRenderingContext2D, M: GlobeRot, cx: number, cy: number, R: number, zoom: number,
+  sun: [number, number, number], dnOn: boolean, quizDim: number, tSec: number
+): boolean {
+  VOLCANO_MARKS = [];
+  if (quizDim <= 0) return false;
+  const t = VOLCANO_TEST ? VOLCANO_TEST.t : tSec;
+  let live = false;
+  // Characteristic size in px: visible at globe view, grows gently with zoom, capped at deep zoom.
+  const S = Math.min(30, Math.max(4.2, 4.6 * Math.pow(zoom, 0.36)));
+  const deepFade = 1 - 0.55 * vsmooth(150, 600, zoom);
+  type PP = { x: number; y: number; vis: boolean };
+  const proj = (wx: number, wy: number, wz: number): PP => {
+    const vx = M.m00 * wx + M.m01 * wy + M.m02 * wz;
+    const vy = M.m10 * wx + M.m11 * wy + M.m12 * wz;
+    const vz = M.m20 * wx + M.m21 * wy + M.m22 * wz;
+    return { x: cx + vx * R, y: cy - vy * R, vis: vz >= 0 || vx * vx + vy * vy >= 0.998 };
+  };
+  const puff = (x: number, y: number, r: number, c0: string, c1: string, a: number) => {
+    if (a <= 0.004 || r <= 0.2) return;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, c0);
+    g.addColorStop(0.55, c1);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = vclamp(a);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  };
+  for (let i = 0; i < VOLCANOES.length; i++) {
+    const v = VOLCANOES[i];
+    const F = VOLCANO_VECS[i];
+    const P = F.P;
+    const rz = M.m20 * P[0] + M.m21 * P[1] + M.m22 * P[2];
+    if (rz < -0.25) continue;
+    const base = proj(P[0], P[1], P[2]);
+    const sd = P[0] * sun[0] + P[1] * sun[1] + P[2] * sun[2];
+    const night = dnOn ? vsmooth(0.14, -0.22, sd) : 0;
+    const limb = vclamp((rz + 0.02) / 0.14);
+    const er = volcanoEruption(i, t);
+    const env = er.env, u = er.u;
+    if (env > 0.02 && rz > -0.1 && zoom < 150) live = true;
+    const glowK = (0.85 + 0.75 * night) * limb * deepFade * quizDim;
+    // Local tangent offsets expressed as fractions of S (px) converted to globe radii.
+    const px2r = 1 / R;
+    const at = (eOff: number, nOff: number, h: number): PP => {
+      const k = 1 + h;
+      const pp = proj(P[0] * k + F.E[0] * eOff + F.N[0] * nOff, P[1] * k + F.E[1] * eOff + F.N[1] * nOff, P[2] * k + F.E[2] * eOff + F.N[2] * nOff);
+      // Face-on views foreshorten radial altitude; lift the plume up the screen by the missing amount so columns still read as rising.
+      pp.y -= h * R * Math.max(0, rz) * 0.92;
+      return pp;
+    };
+    const slopeAt = (d: number, side: number): PP => proj(
+      P[0] + F.S[0] * d + F.X[0] * side, P[1] + F.S[1] * d + F.X[1] * side, P[2] + F.S[2] * d + F.X[2] * side);
+    ctx.save();
+    // ---- Idle: subtle crater glow + faint steam/gas plume
+    if (base.vis && limb > 0.01) {
+      const pulse = 0.8 + 0.2 * Math.sin(t * 1.7 + v.seed * 3.1);
+      const cr = S * (0.55 + 0.25 * env);
+      puff(base.x, base.y, cr * 2.4, "rgba(255,120,40," + (0.55 * glowK * pulse).toFixed(3) + ")", "rgba(220,60,20," + (0.22 * glowK).toFixed(3) + ")", 1);
+      ctx.globalAlpha = vclamp((0.75 + 0.25 * night) * limb * deepFade * quizDim);
+      ctx.fillStyle = night > 0.5 ? "#ffb347" : "#ff8a2a";
+      ctx.beginPath(); ctx.arc(base.x, base.y, Math.max(1.1, S * 0.26), 0, TAU); ctx.fill();
+      // steam
+      const steamA = (1 - 0.6 * env) * limb * deepFade * quizDim * (1 - 0.35 * night);
+      for (let k = 0; k < 4; k++) {
+        const life = ((t * 0.16 + k / 4 + v.seed * 0.37) % 1);
+        const hgt = life * S * 2.2 * px2r;
+        const drift = v.wind * life * life * S * 1.3 * px2r + (vhash(v.seed + k) - 0.5) * S * 0.4 * px2r;
+        const p = at(drift, 0, hgt);
+        if (!p.vis) continue;
+        const a = steamA * 0.26 * Math.sin(life * Math.PI);
+        puff(p.x, p.y, S * (0.28 + life * 0.55), "rgba(235,238,242,1)", "rgba(210,216,224,0.5)", a);
+      }
+      VOLCANO_MARKS.push({ i, x: base.x, y: base.y, r: Math.max(11, S * 1.5) });
+    }
+    if (env <= 0.01) { ctx.restore(); continue; }
+    const E = env;
+
+    if (v.style === 0) {
+      // ---- Hawaiian / Icelandic: lava fountain plus glowing flows creeping downslope
+      const fh = S * (2.6 + 1.2 * Math.sin(t * 2.3 + v.seed)) * (0.55 + 0.45 * E);
+      const N = 26;
+      for (let k = 0; k < N; k++) {
+        const life = ((t * 0.9 + k / N) % 1);
+        const side = (vhash(k * 3.7 + v.seed) - 0.5) * 1.6;
+        const hgt = fh * 4 * life * (1 - life) * px2r * (0.75 + 0.5 * vhash(k + v.seed));
+        const lat = side * S * life * 1.1 * px2r + v.wind * S * 0.3 * life * life * px2r;
+        const p = at(lat, (vhash(k * 1.3 + v.seed) - 0.5) * S * life * px2r, hgt);
+        if (!p.vis) continue;
+        const hot = 1 - life;
+        const rr = Math.max(0.7, S * (0.11 + 0.08 * vhash(k * 5.1)));
+        ctx.globalAlpha = vclamp(E * limb * deepFade * (0.55 + 0.45 * hot) * (0.8 + 0.2 * night));
+        ctx.fillStyle = hot > 0.7 ? "#fff1b0" : hot > 0.4 ? "#ffb13b" : "#ff5a1f";
+        ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.fill();
+      }
+      // fountain core glow
+      const core = at(0, 0, fh * 0.9 * px2r);
+      if (base.vis) puff(base.x, base.y - 0, S * 1.9, "rgba(255,190,80," + (0.7 * E * glowK).toFixed(3) + ")", "rgba(255,80,20," + (0.3 * E * glowK).toFixed(3) + ")", 1);
+      if (core.vis) puff(core.x, core.y, S * 0.9, "rgba(255,230,150," + (0.8 * E * glowK).toFixed(3) + ")", "rgba(255,120,30,0.35)", 1);
+      // lava flows: three tongues advancing downslope as the eruption progresses
+      const reach = S * 4.2 * vsmooth(0.05, 0.75, u) * px2r;
+      for (let f = 0; f < 3; f++) {
+        const ang = (f - 1) * 0.42;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const steps = 14;
+        const pts: PP[] = [];
+        for (let s = 0; s <= steps; s++) {
+          const d = (s / steps) * reach * (0.8 + 0.2 * f);
+          const wob = Math.sin(s * 0.9 + f * 2.1 + v.seed) * S * 0.18 * px2r * (s / steps);
+          const side = d * sa + wob, along = d * ca;
+          pts.push(proj(P[0] + F.S[0] * along + F.X[0] * side, P[1] + F.S[1] * along + F.X[1] * side, P[2] + F.S[2] * along + F.X[2] * side));
+        }
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        for (let pass = 0; pass < 2; pass++) {
+          ctx.beginPath();
+          let pen = false;
+          for (const p of pts) { if (!p.vis) { pen = false; continue; } if (!pen) { ctx.moveTo(p.x, p.y); pen = true; } else ctx.lineTo(p.x, p.y); }
+          ctx.globalAlpha = vclamp(E * limb * deepFade * (pass === 0 ? 0.35 + 0.3 * night : 0.95));
+          ctx.strokeStyle = pass === 0 ? "#ff3b0a" : "#ff8c1a";
+          ctx.lineWidth = pass === 0 ? Math.max(2.2, S * 0.75) : Math.max(1.0, S * 0.3);
+          ctx.stroke();
+        }
+        // bright advancing flow front
+        const head = pts[pts.length - 1];
+        if (head.vis) puff(head.x, head.y, S * 0.7, "rgba(255,220,120," + (0.9 * E * glowK).toFixed(3) + ")", "rgba(255,90,20,0.4)", 1);
+      }
+      void slopeAt;
+    } else if (v.style === 1) {
+      // ---- Strombolian: rhythmic bursts of incandescent bombs on ballistic arcs
+      const period = 1.35;
+      for (let b = 0; b < 3; b++) {
+        const tb = t - b * period * 0.0;
+        const cyc = Math.floor(tb / period) - b;
+        const bt = ((tb / period - b * 0.37) % 1 + 1) % 1; // 0..1 within this burst's flight
+        const strength = 0.6 + 0.4 * vhash(cyc * 1.7 + b * 5.3 + v.seed);
+        const nb = 9;
+        for (let k = 0; k < nb; k++) {
+          const az = vhash(k * 2.9 + b * 7.1 + Math.floor(tb / period) * 0.73 + v.seed) * TAU;
+          const spd = 0.55 + 0.45 * vhash(k * 4.3 + b + v.seed);
+          const life = bt;
+          if (life > 0.95) continue;
+          const hgt = S * 3.4 * strength * spd * 4 * life * (1 - life) * px2r;
+          const rad = S * 1.9 * spd * life * px2r;
+          const p = at(Math.cos(az) * rad + v.wind * S * 0.25 * life * px2r, Math.sin(az) * rad, hgt);
+          if (!p.vis) continue;
+          const fade = (1 - vsmooth(0.7, 0.95, life));
+          // short motion trail
+          const l2 = Math.max(0, life - 0.06);
+          const h2 = S * 3.4 * strength * spd * 4 * l2 * (1 - l2) * px2r;
+          const p2 = at(Math.cos(az) * S * 1.9 * spd * l2 * px2r + v.wind * S * 0.25 * l2 * px2r, Math.sin(az) * S * 1.9 * spd * l2 * px2r, h2);
+          ctx.globalAlpha = vclamp(E * limb * deepFade * fade * 0.55 * (0.8 + 0.4 * night));
+          ctx.strokeStyle = "#ff7a1f";
+          ctx.lineWidth = Math.max(0.6, S * 0.09);
+          if (p2.vis) { ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+          ctx.globalAlpha = vclamp(E * limb * deepFade * fade * (0.85 + 0.15 * night));
+          ctx.fillStyle = life < 0.35 ? "#fff0a8" : life < 0.7 ? "#ffae36" : "#f25a1c";
+          ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.9, S * 0.17), 0, TAU); ctx.fill();
+        }
+        // burst flash at the vent right after each burst starts
+        if (bt < 0.25 && base.vis) puff(base.x, base.y, S * (1.2 + bt * 4), "rgba(255,210,110," + (0.85 * E * glowK * (1 - bt * 4)).toFixed(3) + ")", "rgba(255,90,20,0.3)", 1);
+      }
+      // small dark ash/gas puff drifting from the vent
+      for (let k = 0; k < 4; k++) {
+        const life = ((t * 0.22 + k / 4 + v.seed) % 1);
+        const p = at(v.wind * life * S * 2.2 * px2r, 0, life * S * 2.6 * px2r);
+        if (!p.vis) continue;
+        puff(p.x, p.y, S * (0.35 + life * 0.7), "rgba(120,110,105,0.9)", "rgba(90,82,80,0.45)", E * 0.32 * limb * deepFade * Math.sin(life * Math.PI));
+      }
+    } else {
+      // ---- Explosive Plinian/Vulcanian: rising ash column, umbrella cloud drifting downwind, volcanic lightning
+      const H = S * 8.4 * (0.35 + 0.65 * vsmooth(0, 0.45, u));
+      const colW = S * 0.62;
+      const segs = 16;
+      // column
+      for (let s = 0; s <= segs; s++) {
+        const f = s / segs;
+        const rise = ((t * 0.35 + s * 0.13 + v.seed) % 1);
+        const wob = Math.sin(t * 1.3 + s * 0.8 + v.seed) * S * 0.12 * f;
+        const drift = v.wind * S * 0.9 * f * f * px2r;
+        const p = at(drift + wob * px2r, Math.cos(t * 0.9 + s + v.seed) * S * 0.08 * f * px2r, H * f * px2r);
+        if (!p.vis) continue;
+        const rad = colW * (0.7 + 1.1 * f) * (0.9 + 0.2 * rise);
+        const shade = 0.5 + 0.5 * vhash(s * 3.3 + Math.floor(t * 2) * 0.37 + v.seed);
+        const g0 = Math.round(150 + 60 * shade), g1 = Math.round(95 + 40 * shade);
+        puff(p.x, p.y + rad * 0.25, rad * 1.3, "rgba(" + (g1 - 30) + "," + (g1 - 36) + "," + (g1 - 38) + ",0.98)", "rgba(" + (g1 - 30) + "," + (g1 - 36) + "," + (g1 - 38) + ",0.6)", E * 0.8 * limb * deepFade);
+        puff(p.x - rad * 0.25, p.y - rad * 0.3, rad * 1.05, "rgba(" + g0 + "," + (g0 - 6) + "," + (g0 - 10) + ",0.98)", "rgba(" + g0 + "," + (g0 - 6) + "," + (g0 - 10) + ",0.6)", E * 0.9 * limb * deepFade);
+      }
+      // umbrella: spreads at the top and drifts downwind, with billowing lobes
+      const spread = vsmooth(0.2, 0.6, u);
+      const lobes = 11;
+      for (let k = 0; k < lobes; k++) {
+        const a = (k / lobes) * TAU + v.seed;
+        const rr = S * (1.2 + 2.6 * spread) * (0.55 + 0.45 * vhash(k * 1.9 + v.seed));
+        const driftPx = v.wind * S * (1.0 + 2.4 * spread) * (0.6 + 0.4 * u);
+        const lx = Math.cos(a) * rr * 0.9 + driftPx;
+        const ly = Math.sin(a) * rr * 0.45;
+        const bob = Math.sin(t * 0.8 + k * 1.7) * S * 0.15;
+        const p = at(lx * px2r, ly * px2r, (H + bob + S * 0.3) * px2r);
+        if (!p.vis) continue;
+        const tone = vhash(k * 5.7 + v.seed);
+        const top = Math.round(185 + 45 * tone), bot = Math.round(110 + 35 * tone);
+        const lr = S * (0.9 + 0.9 * spread) * (0.8 + 0.4 * tone);
+        puff(p.x, p.y + lr * 0.3, lr * 1.2, "rgba(" + bot + "," + (bot - 6) + "," + (bot - 10) + ",0.95)", "rgba(" + bot + "," + (bot - 6) + "," + (bot - 10) + ",0.5)", E * spread * 0.8 * limb * deepFade);
+        puff(p.x - lr * 0.2, p.y - lr * 0.25, lr, "rgba(" + top + "," + (top - 5) + "," + (top - 8) + ",0.95)", "rgba(" + top + "," + (top - 5) + "," + (top - 8) + ",0.5)", E * spread * 0.92 * limb * deepFade * (1 - 0.45 * night));
+      }
+      // incandescent base of the column
+      if (base.vis) {
+        puff(base.x, base.y, S * 1.6, "rgba(255,170,60," + (0.85 * E * glowK).toFixed(3) + ")", "rgba(255,70,15," + (0.35 * E * glowK).toFixed(3) + ")", 1);
+      }
+      // volcanic lightning inside the column and umbrella
+      const tick = Math.floor(t * 3.2 + v.seed);
+      if (vhash(tick * 1.31 + v.seed) > 0.55 && spread > 0.3) {
+        const fl = vhash(tick * 2.17 + v.seed * 3);
+        const f0 = 0.45 + 0.45 * fl;
+        const start = at(v.wind * S * 0.9 * f0 * f0 * px2r, 0, H * f0 * px2r);
+        if (start.vis) {
+          ctx.globalAlpha = vclamp(E * limb * deepFade * 0.95);
+          ctx.strokeStyle = "#eaf4ff";
+          ctx.lineWidth = Math.max(0.7, S * 0.08);
+          ctx.shadowColor = "rgba(170,210,255,0.9)"; ctx.shadowBlur = S * 0.6;
+          ctx.beginPath(); ctx.moveTo(start.x, start.y);
+          let lx = start.x, ly = start.y;
+          for (let s = 1; s <= 5; s++) {
+            lx += (vhash(tick * 3.1 + s) - 0.5) * S * 0.9;
+            ly += (vhash(tick * 4.7 + s * 2.3) - 0.35) * S * 0.7;
+            ctx.lineTo(lx, ly);
+          }
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          puff(start.x, start.y, S * 1.6, "rgba(210,230,255,0.55)", "rgba(170,200,255,0.2)", E * limb);
+        }
+      }
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  return live;
+}
+
+const VOLCANO_STYLE_LABEL: [string, string, string, string, string, string][] = [
+  ["Lava fountain", "Fuente de lava", "Fonte de lava", "Fontaine de lave", "Lavafontäne", "熔岩喷泉"],
+  ["Strombolian", "Estromboliana", "Estromboliana", "Strombolienne", "Strombolianisch", "斯特龙博利式"],
+  ["Explosive ash", "Explosiva (ceniza)", "Explosiva (cinzas)", "Explosive (cendres)", "Explosiv (Asche)", "爆发式火山灰"],
+];
+const VOLCANO_ELEV_LABEL = ["Elevation", "Altitud", "Altitude", "Altitude", "Höhe", "海拔"];
+
 const MIN_ZOOM = 0.85;
 const MAX_ZOOM = 2000;
 
@@ -4268,6 +4648,8 @@ export default function WorldMap() {
   const [clouds, setCloudsState] = useState<boolean>(loadClouds);
   const cloudsRef = useRef<boolean>(clouds);
   const cycloneLiveRef = useRef<boolean>(false);
+  const volcanoLiveRef = useRef<boolean>(false);
+  const riverLiveRef = useRef<boolean>(false);
   cloudsRef.current = clouds;
   const toggleClouds = () => { setCloudsState((c) => { const next = !c; cloudsRef.current = next; saveClouds(next); return next; }); };
   const [dayNight, setDayNightState] = useState<boolean>(loadDayNight);
@@ -4314,6 +4696,9 @@ export default function WorldMap() {
   const [selected, setSelected] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [selectedWater, setSelectedWater] = useState<number | null>(null);
+  const [selectedVolcano, setSelectedVolcano] = useState<number | null>(null);
+  const selectedVolcanoRef = useRef<number | null>(null);
+  selectedVolcanoRef.current = selectedVolcano;
   const [hoverWater, setHoverWater] = useState<number | null>(null);
   const [quizTipOpen, setQuizTipOpen] = useState(false);
   const waterName = (w: WaterFeature) => (lang === "en" ? w.name : w.i18n[li] || w.name);
@@ -5485,8 +5870,14 @@ export default function WorldMap() {
           ssc.style.display = "block";
           sctx = ssc.getContext("2d");
           if (sctx) { sctx.setTransform(sdpr, 0, 0, sdpr, 0, 0); sctx.clearRect(0, 0, W, H); }
-        } else if (ssc.style.display !== "none") {
-          ssc.style.display = "none"; ssc.width = 1; ssc.height = 1;
+        } else {
+          // v26: the crisp overlay layer is shared with the volcano effects.
+          const sdpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 4));
+          const sw = Math.max(1, Math.round(W * sdpr)), sh = Math.max(1, Math.round(H * sdpr));
+          if (ssc.width !== sw || ssc.height !== sh) { ssc.width = sw; ssc.height = sh; }
+          ssc.style.display = "block";
+          sctx = ssc.getContext("2d");
+          if (sctx) { sctx.setTransform(sdpr, 0, 0, sdpr, 0, 0); sctx.clearRect(0, 0, W, H); }
         }
       }
       const ctx = sctx || mainCtx;
@@ -5659,6 +6050,13 @@ export default function WorldMap() {
         }
       }
     }
+    // 11c. v26: animated volcanoes (idle glow + steam, intermittent eruptions), drawn on the crisp overlay layer.
+    {
+      const ssc = ssCanvasRef.current;
+      const vctx = (ssc && ssc.style.display !== "none" && ssc.getContext("2d")) || mainCtx;
+      const qzV = quizRef.current;
+      volcanoLiveRef.current = drawVolcanoes(vctx, M, cx, cy, R, g.zoom, sunVec, dnOn, qzV ? 0 : 1, performance.now() * 0.001);
+    }
 
     // 12. Crisp atmospheric sphere edge
     if (!fullCover) {
@@ -5671,6 +6069,7 @@ export default function WorldMap() {
 
     // 12b. Major Bodies of Water (Oceans, Seas & 3D Glowing Rivers) when Waters tab/quiz is active
     const wgActive = activeWaterGroup();
+    riverLiveRef.current = false;
     if (wgActive) {
       const wPool = WATER_POOLS[wgActive];
       const isWaterQuiz = !!qz && qz.mode.kind === "waters";
@@ -5721,6 +6120,61 @@ export default function WorldMap() {
                 : (dark ? "#54eaff" : "#0b7cb8");
           ctx.lineWidth = rw * (isSelW || isWrongW ? 1.35 : 0.95);
           ctx.stroke();
+          // v26: gentle current flowing from source to mouth (points are ordered source -> mouth).
+          if (!isWaterQuiz || true) {
+            const pts: { x: number; y: number; on: boolean }[] = [];
+            let anyOn = false;
+            for (let j = 0; j < n; j++) {
+              const i3 = j * 3;
+              const vx = arr[i3], vy = arr[i3 + 1], vz = arr[i3 + 2];
+              const z2 = M.m20 * vx + M.m21 * vy + M.m22 * vz;
+              const on = z2 > 0.035;
+              anyOn = anyOn || on;
+              pts.push({ x: cx + (M.m00 * vx + M.m01 * vy + M.m02 * vz) * R, y: cy - (M.m10 * vx + M.m11 * vy + M.m12 * vz) * R, on });
+            }
+            if (anyOn) {
+              riverLiveRef.current = true;
+              const cum = [0];
+              for (let j = 1; j < n; j++) cum.push(cum[j - 1] + (pts[j].on && pts[j - 1].on ? Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y) : 0));
+              const total = cum[n - 1];
+              const at = (d: number) => {
+                let lo = 0, hi = n - 1;
+                while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
+                const seg = cum[hi] - cum[lo];
+                const f = seg > 1e-6 ? (d - cum[lo]) / seg : 0;
+                return { x: pts[lo].x + (pts[hi].x - pts[lo].x) * f, y: pts[lo].y + (pts[hi].y - pts[lo].y) * f, on: pts[lo].on && pts[hi].on, f: lo / Math.max(1, n - 1) };
+              };
+              if (total > 6) {
+                const spacing = Math.max(11, rw * 5.5);
+                const speed = spacing * 0.42; // px per second, downstream
+                const phase = ((performance.now() * 0.001 * speed) % spacing);
+                const dashLen = spacing * 0.42;
+                ctx.save();
+                ctx.lineCap = "round";
+                for (let d = phase - spacing; d < total; d += spacing) {
+                  const a0 = Math.max(0, d), a1 = Math.min(total, d + dashLen);
+                  if (a1 - a0 < 0.8) continue;
+                  const steps = Math.max(1, Math.ceil((a1 - a0) / 3));
+                  const q0 = at(a0);
+                  const edge = Math.min(1, a0 / (spacing * 1.2), (total - a1) / (spacing * 1.2) + 0.15);
+                  ctx.beginPath();
+                  let pen = false;
+                  for (let s2 = 0; s2 <= steps; s2++) {
+                    const q = at(a0 + ((a1 - a0) * s2) / steps);
+                    if (!q.on) { pen = false; continue; }
+                    if (!pen) { ctx.moveTo(q.x, q.y); pen = true; } else ctx.lineTo(q.x, q.y);
+                  }
+                  const widen = 0.75 + 0.7 * q0.f; // widens toward the mouth
+                  ctx.globalAlpha = 0.85 * Math.max(0, edge);
+                  ctx.strokeStyle = isWrongW ? "#ffd0da" : isSelW ? "#fffbe6" : (dark ? "#e6fdff" : "#e8fbff");
+                  if (!dark && !isSelW && !isWrongW) ctx.strokeStyle = "#d8f6ff";
+                  ctx.lineWidth = rw * (isSelW ? 1.25 : 0.9) * widen;
+                  ctx.stroke();
+                }
+                ctx.restore();
+              }
+            }
+          }
         } else {
           const rz = M.m20 * w.vx + M.m21 * w.vy + M.m22 * w.vz;
           if (rz <= 0.08) continue;
@@ -5924,7 +6378,12 @@ export default function WorldMap() {
       let delay = 360;
       const idle = !document.hidden && pointers.current.size === 0 && globeAnimRef.current === null && globeInertiaRef.current === null && starshipRef.current === null;
       // Smooth cyclone animation: while clouds are on and a storm is visible, redraw at up to ~30 fps via rAF.
-      const smooth = idle && cloudsRef.current && cycloneLiveRef.current && globeRef.current.zoom < 14;
+      const zz = globeRef.current.zoom;
+      const smooth = idle && (
+        (cloudsRef.current && cycloneLiveRef.current && zz < 14) ||
+        (volcanoLiveRef.current && zz < 150) ||
+        (riverLiveRef.current && zz < 120)
+      );
       if (smooth) {
         const now = performance.now();
         if (now - lastSmooth >= 31) {
@@ -5939,7 +6398,7 @@ export default function WorldMap() {
         return;
       }
       // Nothing animates once zoomed deep, so the idle loop stops redrawing.
-      if (idle && globeRef.current.zoom < 40) {
+      if (idle && (globeRef.current.zoom < 40 || volcanoLiveRef.current || riverLiveRef.current)) {
         const t0 = performance.now();
         drawGlobeRef.current(0);
         const dt = performance.now() - t0;
@@ -6177,6 +6636,22 @@ export default function WorldMap() {
         setSelectedWater((cur) => (cur === wHit ? null : wHit));
       }
       return;
+    }
+    if (!q && !activeWaterGroup()) {
+      const lp = localPoint(e.clientX, e.clientY);
+      let vb = -1, vd = 1e9;
+      for (const m of VOLCANO_MARKS) {
+        const d = Math.hypot(lp.x - m.x, lp.y - m.y);
+        if (d <= m.r && d < vd) { vd = d; vb = m.i; }
+      }
+      if (vb >= 0) {
+        fireHaptic("tap", hapticsRef.current);
+        setSelected(null);
+        setSelectedWater(null);
+        setSelectedVolcano((cur) => (cur === vb ? null : vb));
+        return;
+      }
+      if (selectedVolcanoRef.current !== null) setSelectedVolcano(null);
     }
     const hit = hitGlobe(e.clientX, e.clientY);
     if (q) quizTap(hit);
@@ -6885,6 +7360,48 @@ export default function WorldMap() {
           style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "none", pointerEvents: "none" }}
         />
 
+        {selectedVolcano !== null && !quiz && (() => {
+          const vc = VOLCANOES[selectedVolcano];
+          const langIdx = lang === "en" ? 0 : (li ?? 0) + 1;
+          const styleLbl = VOLCANO_STYLE_LABEL[vc.style][langIdx];
+          const elevLbl = VOLCANO_ELEV_LABEL[langIdx];
+          const mUnit = lang === "zh" ? " 米" : " m";
+          return (
+          <div key={"vcard" + vc.id} data-volcano-card={vc.id} style={{
+            position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 76px)",
+            transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "none",
+            width: Math.min(size.w - 32, 420), display: "flex", alignItems: "center", gap: 12, padding: "12px 16px",
+            maxWidth: Math.max(250, Math.min(size.w - (size.h > size.w ? 28 : 170), 470)), boxSizing: "border-box",
+            background: dark ? "linear-gradient(180deg, rgba(48,22,14,0.95), rgba(20,10,12,0.95))" : P.pill, color: P.pillText,
+            border: "1px solid " + (dark ? "rgba(255,150,70,0.40)" : "rgba(210,90,20,0.32)"), borderRadius: 18,
+            boxShadow: "0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.10)",
+            backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+          }}>
+            <div style={{
+              width: 42, height: 42, borderRadius: 12, flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "center",
+              background: dark ? "rgba(255,120,40,0.16)" : "rgba(220,90,20,0.12)",
+              border: "1px solid " + (dark ? "rgba(255,150,70,0.36)" : "rgba(210,90,20,0.26)"),
+              color: dark ? "#ffb066" : "#c4500c",
+            }}>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 20 9.5 8l2.5 4 2.5-4L21 20Z" />
+                <path d="M10.5 6c0-1.5 1.5-1.5 1.5-3M13.5 6.5c.8-1 0-2 .8-3" />
+              </svg>
+            </div>
+            <div style={{ minWidth: 0, flex: "1 1 auto", textAlign: "left" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: -0.2, lineHeight: 1.18 }}>{vc.name[langIdx]}</span>
+                <span style={{ fontSize: 11, fontWeight: 750 as unknown as number, letterSpacing: 0.3, textTransform: "uppercase", padding: "2px 8px", borderRadius: 999,
+                  background: dark ? "rgba(255,120,40,0.20)" : "rgba(220,90,20,0.13)", color: dark ? "#ffb066" : "#c4500c" }}>
+                  {styleLbl}
+                </span>
+              </div>
+              <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 3 }}>{vc.country[langIdx]} · {elevLbl} {vc.elev.toLocaleString(lang === "zh" ? "zh-Hans" : lang)}{mUnit}</div>
+              <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3, lineHeight: 1.35 }}>{vc.fact[langIdx]}</div>
+            </div>
+          </div>
+          );
+        })()}
         {selWater && !quiz && (
           <div key={"wcard" + selWater.id} data-water-card={selWater.id} style={{
             position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
@@ -7044,7 +7561,7 @@ export default function WorldMap() {
 
       <div data-bottom-right-stack style={{
         position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)",
-        bottom: (sel || selWater || (quiz && quiz.phase !== "ask")) && size.w < 640
+        bottom: (sel || selWater || selectedVolcano !== null || (quiz && quiz.phase !== "ask")) && size.w < 640
           ? (sel && ISLAND_TIPS[sel.a3]
               ? "calc(env(safe-area-inset-bottom, 0px) + 196px)"
               : "calc(env(safe-area-inset-bottom, 0px) + 166px)")
