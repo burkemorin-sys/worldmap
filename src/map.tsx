@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v26, erupting volcanoes & flowing rivers; v24, deeper zoom, high-detail borders & richer shading; v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
+// Countries of the World — 3D Interactive Globe (v27, richer volcano detail and animation; v26, erupting volcanoes & flowing rivers; v24, deeper zoom, high-detail borders & richer shading; v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -2223,22 +2223,101 @@ const vhash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.545
 const vclamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const vsmooth = (a: number, b: number, x: number) => { const t = vclamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-// Eruption envelope 0..1 and progress u for volcano i at time t (seconds).
-function volcanoEruption(i: number, t: number): { env: number; u: number } {
+// ---------------------------------------------------------------------------
+// v27: richer volcano rendering. Lifecycle, shaded cones, layered fountains, branching flows,
+// strombolian barrages, billowing ash columns with umbrella, ash veil, pyroclastic flows and lightning.
+
+type VPhase = "idle" | "precursor" | "erupt" | "linger";
+type VState = { phase: VPhase; env: number; u: number; pre: number; linger: number; cyc: number; seed: number };
+const VOLCANO_PRE = 5.0;     // seconds of precursor before onset
+const VOLCANO_LINGER = 9.0;  // seconds of lingering plume after the eruption
+
+// Eruption lifecycle for volcano i at time t (seconds).
+function volcanoState(i: number, t: number): VState {
   const v = VOLCANOES[i];
   if (VOLCANO_TEST) {
-    if (VOLCANO_TEST.id === v.id) {
-      const u = VOLCANO_TEST.u;
-      return { env: vsmooth(0, 0.12, u) * (1 - vsmooth(0.82, 1, u)), u };
-    }
-    return { env: 0, u: 0 };
+    if (VOLCANO_TEST.id !== v.id) return { phase: "idle", env: 0, u: 0, pre: 0, linger: 0, cyc: 0, seed: v.seed };
+    const u = VOLCANO_TEST.u;
+    return { phase: "erupt", env: vsmooth(0, 0.10, u) * (1 - vsmooth(0.84, 1, u)), u, pre: 0, linger: 0, cyc: 0, seed: v.seed };
   }
+  const cyc = Math.floor(t / v.period + v.phase);
   const ph = ((t / v.period + v.phase) % 1 + 1) % 1;
-  const frac = v.dur / v.period;
-  if (ph >= frac) return { env: 0, u: 0 };
-  const u = ph / frac;
-  return { env: vsmooth(0, 0.14, u) * (1 - vsmooth(0.78, 1, u)), u };
+  const te = ph * v.period; // seconds since this cycle's onset
+  const seed = v.seed + cyc * 0.618;
+  if (te < v.dur) {
+    const u = te / v.dur;
+    return { phase: "erupt", env: vsmooth(0, 0.10, u) * (1 - vsmooth(0.84, 1, u)), u, pre: 0, linger: 0, cyc, seed };
+  }
+  if (te < v.dur + VOLCANO_LINGER) {
+    const l = (te - v.dur) / VOLCANO_LINGER;
+    return { phase: "linger", env: 0, u: 1, pre: 0, linger: 1 - vsmooth(0, 1, l), cyc, seed };
+  }
+  if (te > v.period - VOLCANO_PRE) {
+    const p = (te - (v.period - VOLCANO_PRE)) / VOLCANO_PRE;
+    return { phase: "precursor", env: 0, u: 0, pre: vsmooth(0, 1, p), linger: 0, cyc, seed };
+  }
+  return { phase: "idle", env: 0, u: 0, pre: 0, linger: 0, cyc, seed };
 }
+
+// Cached soft sprites (white-cored radial gradients) tinted by drawing them scaled; avoids per-puff gradient creation.
+const VSPRITE = new Map<string, HTMLCanvasElement>();
+function vsprite(rgb: string): HTMLCanvasElement | null {
+  let c = VSPRITE.get(rgb);
+  if (c) return c;
+  if (typeof document === "undefined") return null;
+  c = document.createElement("canvas");
+  c.width = 64; c.height = 64;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, "rgba(" + rgb + ",1)");
+  grd.addColorStop(0.45, "rgba(" + rgb + ",0.62)");
+  grd.addColorStop(0.8, "rgba(" + rgb + ",0.16)");
+  grd.addColorStop(1, "rgba(" + rgb + ",0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  VSPRITE.set(rgb, c);
+  return c;
+}
+
+// Firmer-edged sprite for ash billows, so individual puffs read as rounded lobes instead of merging into a haze.
+const VSPRITE_FIRM = new Map<string, HTMLCanvasElement>();
+function vspriteFirm(rgb: string): HTMLCanvasElement | null {
+  let c = VSPRITE_FIRM.get(rgb);
+  if (c) return c;
+  if (typeof document === "undefined") return null;
+  c = document.createElement("canvas");
+  c.width = 64; c.height = 64;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, "rgba(" + rgb + ",1)");
+  grd.addColorStop(0.62, "rgba(" + rgb + ",0.96)");
+  grd.addColorStop(0.84, "rgba(" + rgb + ",0.55)");
+  grd.addColorStop(1, "rgba(" + rgb + ",0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  VSPRITE_FIRM.set(rgb, c);
+  return c;
+}
+
+const VOLCANO_SNOW = new Set(["cotopaxi", "popocatepetl", "sthelens", "etna", "villarrica"]);
+// Cone proportions (height relative to base radius) and tone per volcano.
+const VOLCANO_CONE: Record<string, { h: number; tone: [number, number, number]; shield?: boolean }> = {
+  kilauea: { h: 0.28, tone: [92, 78, 62], shield: true },
+  maunaloa: { h: 0.34, tone: [96, 80, 64], shield: true },
+  fagradalsfjall: { h: 0.42, tone: [78, 74, 70] },
+  etna: { h: 0.62, tone: [88, 76, 66] },
+  stromboli: { h: 0.95, tone: [80, 72, 66] },
+  nyiragongo: { h: 0.7, tone: [84, 78, 62] },
+  popocatepetl: { h: 0.8, tone: [104, 94, 84] },
+  cotopaxi: { h: 0.92, tone: [110, 102, 94] },
+  sakurajima: { h: 0.72, tone: [92, 86, 78] },
+  merapi: { h: 0.85, tone: [86, 84, 70] },
+  krakatau: { h: 0.7, tone: [80, 78, 70] },
+  yasur: { h: 0.6, tone: [74, 68, 62] },
+  sthelens: { h: 0.78, tone: [108, 102, 96] },
+};
 
 // Draws all volcanoes. quizDim: 0 hidden (quiz), otherwise 1. Returns true if an eruption is animating on screen.
 function drawVolcanoes(
@@ -2250,8 +2329,11 @@ function drawVolcanoes(
   const t = VOLCANO_TEST ? VOLCANO_TEST.t : tSec;
   let live = false;
   // Characteristic size in px: visible at globe view, grows gently with zoom, capped at deep zoom.
-  const S = Math.min(30, Math.max(4.2, 4.6 * Math.pow(zoom, 0.36)));
+  const S = Math.min(34, Math.max(4.2, 4.6 * Math.pow(zoom, 0.38)));
   const deepFade = 1 - 0.55 * vsmooth(150, 600, zoom);
+  // Detail level: 0 at globe view, 1 when zoomed in.
+  const det = vsmooth(1.3, 5.0, zoom);
+  const fine = vsmooth(4.0, 12.0, zoom);
   type PP = { x: number; y: number; vis: boolean };
   const proj = (wx: number, wy: number, wz: number): PP => {
     const vx = M.m00 * wx + M.m01 * wy + M.m02 * wz;
@@ -2259,16 +2341,29 @@ function drawVolcanoes(
     const vz = M.m20 * wx + M.m21 * wy + M.m22 * wz;
     return { x: cx + vx * R, y: cy - vy * R, vis: vz >= 0 || vx * vx + vy * vy >= 0.998 };
   };
-  const puff = (x: number, y: number, r: number, c0: string, c1: string, a: number) => {
+  const puff = (x: number, y: number, r: number, rgb: string, a: number) => {
     if (a <= 0.004 || r <= 0.2) return;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, c0);
-    g.addColorStop(0.55, c1);
-    g.addColorStop(1, "rgba(0,0,0,0)");
+    const sp = vsprite(rgb);
     ctx.globalAlpha = vclamp(a);
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    if (sp) ctx.drawImage(sp, x - r, y - r, r * 2, r * 2);
   };
+  const apuff = (x: number, y: number, r: number, rgb: string, a: number) => {
+    if (a <= 0.004 || r <= 0.2) return;
+    const sp = vspriteFirm(rgb);
+    ctx.globalAlpha = vclamp(a);
+    if (sp) ctx.drawImage(sp, x - r, y - r, r * 2, r * 2);
+  };
+  // Count erupting volcanoes on the visible hemisphere to scale particle budgets.
+  let erupting = 0;
+  const states: VState[] = [];
+  for (let i = 0; i < VOLCANOES.length; i++) {
+    const st = volcanoState(i, t);
+    states.push(st);
+    if (st.phase === "erupt" && st.env > 0.02) erupting++;
+  }
+  const budget = erupting >= 5 ? 0.55 : erupting >= 3 ? 0.75 : 1;
+  const lod = (0.45 + 0.55 * det) * budget;
+
   for (let i = 0; i < VOLCANOES.length; i++) {
     const v = VOLCANOES[i];
     const F = VOLCANO_VECS[i];
@@ -2279,11 +2374,16 @@ function drawVolcanoes(
     const sd = P[0] * sun[0] + P[1] * sun[1] + P[2] * sun[2];
     const night = dnOn ? vsmooth(0.14, -0.22, sd) : 0;
     const limb = vclamp((rz + 0.02) / 0.14);
-    const er = volcanoEruption(i, t);
-    const env = er.env, u = er.u;
-    if (env > 0.02 && rz > -0.1 && zoom < 150) live = true;
-    const glowK = (0.85 + 0.75 * night) * limb * deepFade * quizDim;
-    // Local tangent offsets expressed as fractions of S (px) converted to globe radii.
+    const stt = states[i];
+    const env = stt.env, u = stt.u;
+    const seed = stt.seed;
+    const active = stt.phase === "erupt" && env > 0.01;
+    const lingering = stt.phase === "linger" && stt.linger > 0.02;
+    const precursor = stt.phase === "precursor" ? stt.pre : 0;
+    if ((active || lingering || precursor > 0.05) && rz > -0.1 && zoom < 150) live = true;
+    const hazePre = 0.45 + 0.55 * vsmooth(0.02, 0.42, rz);
+    const glowK = (0.85 + 0.75 * night) * limb * deepFade * quizDim * hazePre;
+    const visK = limb * deepFade * quizDim * hazePre;
     const px2r = 1 / R;
     const at = (eOff: number, nOff: number, h: number): PP => {
       const k = 1 + h;
@@ -2292,185 +2392,680 @@ function drawVolcanoes(
       pp.y -= h * R * Math.max(0, rz) * 0.92;
       return pp;
     };
-    const slopeAt = (d: number, side: number): PP => proj(
-      P[0] + F.S[0] * d + F.X[0] * side, P[1] + F.S[1] * d + F.X[1] * side, P[2] + F.S[2] * d + F.X[2] * side);
+    // Ground point offset by (east, north) in globe radii.
+    const gnd = (e: number, n: number): PP => proj(
+      P[0] + F.E[0] * e + F.N[0] * n, P[1] + F.E[1] * e + F.N[1] * n, P[2] + F.E[2] * e + F.N[2] * n);
+    if (!base.vis && rz < 0) {
+      // backside: only tall plumes might peek over the limb; skip for simplicity unless erupting
+      if (!active) continue;
+    }
     ctx.save();
-    // ---- Idle: subtle crater glow + faint steam/gas plume
+
+    // Screen-space frame: "up" direction of altitude and a perpendicular.
+    const upP = at(0, 0, 0.01);
+    let ux = upP.x - base.x, uy = upP.y - base.y;
+    const ul = Math.hypot(ux, uy);
+    if (ul < 1e-4) { ux = 0; uy = -1; } else { ux /= ul; uy /= ul; }
+    // perpendicular, oriented so that it points roughly screen-right
+    let rx = -uy, ry = ux;
+    if (rx < 0) { rx = -rx; ry = -ry; }
+    // Sun direction in screen space (for cone lighting): project sun vector onto local east/north.
+    const sunE = sun[0] * F.E[0] + sun[1] * F.E[1] + sun[2] * F.E[2];
+    const sunN = sun[0] * F.N[0] + sun[1] * F.N[1] + sun[2] * F.N[2];
+    const eP = gnd(0.01, 0), nP = gnd(0, 0.01);
+    let lsx = (eP.x - base.x) * sunE + (nP.x - base.x) * sunN;
+    let lsy = (eP.y - base.y) * sunE + (nP.y - base.y) * sunN;
+    const lsl = Math.hypot(lsx, lsy);
+    if (lsl < 1e-6) { lsx = -0.6; lsy = -0.5; } else { lsx /= lsl; lsy /= lsl; }
+    // lit side along the cone's right axis: +1 means the +r side is lit
+    const litSide = lsx * rx + lsy * ry;
+
+    const coneInfo = VOLCANO_CONE[v.id] || { h: 0.7, tone: [90, 82, 74] as [number, number, number] };
+    const coneR = S * (coneInfo.shield ? 2.6 : 2.0);
+    const coneH = coneR * coneInfo.h * 0.95;
+    const snow = VOLCANO_SNOW.has(v.id);
+
+    // ---- 3D cone / shield relief with sun lighting, crater rim, optional snow cap.
+    // Seen from above (volcano near the middle of the disc) the cone is drawn as its footprint on the ground,
+    // projected through the globe so it foreshortens toward the limb; seen obliquely near the limb it becomes a
+    // side silhouette. The two blend, and the foot of the cone fades into the terrain instead of ending in a hard edge.
+    const sideK = 1 - 0.82 * vsmooth(0.30, 0.80, rz); // from above the cone is its ground footprint; the side silhouette only takes over toward the limb
+    const topK = 1 - sideK;
+    const hazeK = 0.45 + 0.55 * vsmooth(0.02, 0.42, rz); // atmospheric haze toward the limb
+    const tone = coneInfo.tone;
+    const shade = (k: number, a: number) => "rgba(" + Math.round(vclamp(tone[0] * k, 0, 255)) + "," + Math.round(vclamp(tone[1] * k, 0, 255)) + "," + Math.round(vclamp(tone[2] * k, 0, 255)) + "," + a + ")";
+    const dayLight = 1 - 0.55 * night;
+    // ground-plane basis in screen space (pixels per cone radius)
+    const eB = gnd(coneR * px2r, 0), nB = gnd(0, coneR * px2r);
+    const exx = eB.x - base.x, exy = eB.y - base.y, nxx = nB.x - base.x, nxy = nB.y - base.y;
+    const footPath = (scale: number, ox: number, oy: number) => {
+      ctx.beginPath();
+      const NP = 28;
+      for (let k = 0; k <= NP; k++) {
+        const a = (k / NP) * TAU;
+        const ce = Math.cos(a) * scale, cn = Math.sin(a) * scale;
+        const x = base.x + exx * ce + nxx * cn + ox, y = base.y + exy * ce + nxy * cn + oy;
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    };
+    // sun elevation: short shadows at noon, long shadows near the terminator
+    const sunEl = vclamp(sd, 0, 1);
+    const shadowLen = coneR * (0.35 + 1.3 * (1 - sunEl));
+    if (base.vis && limb > 0.01 && S > 3) {
+      // cast shadow of the cone on the ground, opposite the sun, soft-edged
+      if (night < 0.9) {
+        const shx = -lsx * shadowLen * 0.55, shy = -lsy * shadowLen * 0.55;
+        ctx.save();
+        ctx.globalAlpha = 0.30 * visK * (1 - night) * hazeK;
+        ctx.filter = "blur(" + Math.max(1, S * 0.18).toFixed(1) + "px)";
+        ctx.fillStyle = "rgba(12,10,14,1)";
+        if (topK > 0.01) {
+          ctx.globalAlpha = 0.30 * visK * (1 - night) * hazeK * topK;
+          footPath(1.0, shx, shy);
+          ctx.fill();
+        }
+        if (sideK > 0.01) {
+          ctx.globalAlpha = 0.26 * visK * (1 - night) * hazeK * sideK;
+          ctx.beginPath();
+          ctx.ellipse(base.x - ux * coneH * 0.9 + shx * 0.6, base.y - uy * coneH * 0.9 + shy * 0.6, coneR * 1.05, coneR * 0.40, Math.atan2(ry, rx), 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      // top-down footprint: radial shading lit from the sun side, soft edge blending into the terrain
+      if (topK > 0.01) {
+        const lx = lsx * coneR * 0.45, ly = lsy * coneR * 0.45;
+        const ext = Math.max(coneR, Math.hypot(exx, exy), Math.hypot(nxx, nxy)) * 1.25;
+        const g = ctx.createRadialGradient(base.x + lx, base.y + ly, coneR * 0.08, base.x + lx * 0.3, base.y + ly * 0.3, ext);
+        g.addColorStop(0, shade(1.55 * dayLight + 0.12, 0.80));
+        g.addColorStop(0.45, shade(1.12 * dayLight + 0.06, 0.66));
+        g.addColorStop(0.78, shade(0.72 * dayLight + 0.04, 0.40));
+        g.addColorStop(1, shade(0.62 * dayLight + 0.04, 0));
+        ctx.globalAlpha = topK * visK * hazeK;
+        ctx.fillStyle = g;
+        footPath(1.22, 0, 0);
+        ctx.fill();
+        // radial gullies on the flanks
+        if (det > 0.05) {
+          const nr = 5 + Math.round(fine * 4);
+          ctx.lineWidth = Math.max(0.5, S * 0.045);
+          for (let k = 0; k < nr; k++) {
+            const a = (k / nr) * TAU + vhash(k + v.seed) * 0.5;
+            const c0 = 0.42, c1 = 0.95 + 0.1 * vhash(k * 2.3 + v.seed);
+            const x0 = base.x + (exx * Math.cos(a) + nxx * Math.sin(a)) * c0, y0 = base.y + (exy * Math.cos(a) + nxy * Math.sin(a)) * c0;
+            const x1 = base.x + (exx * Math.cos(a) + nxx * Math.sin(a)) * c1, y1 = base.y + (exy * Math.cos(a) + nxy * Math.sin(a)) * c1;
+            const facing = Math.cos(a) * (lsx * (exx) + lsy * exy) + Math.sin(a) * (lsx * nxx + lsy * nxy);
+            ctx.globalAlpha = (0.16 + 0.14 * det) * visK * topK * hazeK;
+            ctx.strokeStyle = facing < 0 ? "rgba(20,14,10,1)" : "rgba(255,240,220,0.7)";
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          }
+        }
+        // snow: ring around the summit, shaded on the side away from the sun
+        if (snow) {
+          const sr = v.id === "cotopaxi" ? 0.62 : 0.5;
+          const sg = ctx.createRadialGradient(base.x, base.y, coneR * 0.15, base.x, base.y, Math.max(coneR * sr, 1));
+          sg.addColorStop(0, "rgba(244,248,251,0.92)");
+          sg.addColorStop(0.7, "rgba(236,242,247,0.75)");
+          sg.addColorStop(1, "rgba(226,236,244,0)");
+          ctx.globalAlpha = topK * visK * hazeK * (1 - 0.45 * night);
+          ctx.fillStyle = sg;
+          footPath(sr, 0, 0);
+          ctx.fill();
+          ctx.globalAlpha = 0.28 * topK * visK;
+          ctx.fillStyle = "#8fa6bc";
+          ctx.beginPath();
+          ctx.ellipse(base.x - lsx * coneR * 0.22, base.y - lsy * coneR * 0.22, coneR * sr * 0.55, coneR * sr * 0.4, 0, 0, TAU);
+          ctx.fill();
+        }
+      }
+      // oblique side silhouette near the limb
+      if (sideK > 0.01) {
+        const apexX = base.x, apexY = base.y;
+        const bcx = base.x - ux * coneH, bcy = base.y - uy * coneH;
+        const blx = bcx - rx * coneR, bly = bcy - ry * coneR;
+        const brx = bcx + rx * coneR, bry = bcy + ry * coneR;
+        const g = ctx.createLinearGradient(bcx - rx * coneR, bcy - ry * coneR, bcx + rx * coneR, bcy + ry * coneR);
+        const litL = litSide < 0;
+        const cLit = shade(1.75 * dayLight + 0.15, 0.94), cMid = shade(1.15 * dayLight + 0.08, 0.92), cDark = shade(0.55 * dayLight + 0.05, 0.94);
+        if (litL) { g.addColorStop(0, cLit); g.addColorStop(0.5, cMid); g.addColorStop(1, cDark); }
+        else { g.addColorStop(0, cDark); g.addColorStop(0.5, cMid); g.addColorStop(1, cLit); }
+        ctx.save();
+        ctx.globalAlpha = 0.86 * visK * sideK * hazeK;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(blx, bly);
+        ctx.quadraticCurveTo(bcx - ux * coneR * 0.34, bcy - uy * coneR * 0.34, brx, bry);
+        ctx.closePath();
+        ctx.fill();
+        if (det > 0.05) {
+          const nr = 3 + Math.round(fine * 3);
+          ctx.lineWidth = Math.max(0.5, S * 0.05);
+          for (let k = 0; k < nr; k++) {
+            const f = -0.8 + (1.6 * k) / Math.max(1, nr - 1) + (vhash(k + v.seed) - 0.5) * 0.15;
+            const ex = bcx + rx * coneR * f - ux * coneR * 0.12 * (1 - Math.abs(f));
+            const ey = bcy + ry * coneR * f - uy * coneR * 0.12 * (1 - Math.abs(f));
+            ctx.globalAlpha = (0.22 + 0.18 * det) * visK * sideK;
+            ctx.strokeStyle = f * (litL ? -1 : 1) > 0 ? "rgba(20,14,10,1)" : "rgba(255,240,220,0.7)";
+            ctx.beginPath(); ctx.moveTo(apexX, apexY + 1); ctx.lineTo(ex, ey); ctx.stroke();
+          }
+        }
+        if (snow) {
+          const sf = v.id === "cotopaxi" ? 0.55 : 0.42;
+          const sx1 = apexX - ux * coneH * sf, sy1 = apexY - uy * coneH * sf;
+          const w = coneR * sf;
+          ctx.globalAlpha = 0.9 * visK * sideK * (1 - 0.5 * night);
+          ctx.fillStyle = "#f4f8fb";
+          ctx.beginPath();
+          ctx.moveTo(apexX, apexY);
+          ctx.lineTo(sx1 - rx * w, sy1 - ry * w);
+          const teeth = 4;
+          for (let k = 1; k <= teeth; k++) {
+            const f = -1 + (2 * k) / teeth;
+            const jag = (k % 2 === 0 ? 0.12 : -0.08) * coneH;
+            ctx.lineTo(sx1 + rx * w * f - ux * jag, sy1 + ry * w * f - uy * jag);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+        // fade the foot of the silhouette into the terrain
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        ctx.moveTo(apexX, apexY);
+        ctx.lineTo(blx, bly);
+        ctx.quadraticCurveTo(bcx - ux * coneR * 0.34, bcy - uy * coneR * 0.34, brx, bry);
+        ctx.closePath();
+        ctx.clip();
+        const fg = ctx.createLinearGradient(apexX, apexY, bcx - ux * coneR * 0.36, bcy - uy * coneR * 0.36);
+        fg.addColorStop(0, "rgba(0,0,0,0)");
+        fg.addColorStop(0.45, "rgba(0,0,0,0)");
+        fg.addColorStop(1, "rgba(0,0,0,1)");
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = fg;
+        ctx.fillRect(Math.min(blx, brx, apexX) - coneR, Math.min(bly, bry, apexY) - coneR, coneR * 4 + Math.abs(brx - blx), coneR * 4 + Math.abs(bcy - apexY));
+        ctx.restore();
+      }
+      // crater rim
+      const rimR = Math.max(1.2, S * (v.id === "nyiragongo" ? 0.55 : 0.38));
+      ctx.globalAlpha = 0.85 * visK * hazeK;
+      ctx.fillStyle = "rgba(38,28,24,0.95)";
+      ctx.beginPath();
+      if (topK > 0.5) footPath(rimR / coneR * 1.1, 0, 0);
+      else ctx.ellipse(base.x, base.y, rimR * 1.25, rimR * 0.7, Math.atan2(ry, rx), 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = shade(1.6, 0.8);
+      ctx.lineWidth = Math.max(0.6, S * 0.07);
+      ctx.stroke();
+    }
+    // limb haze also softens everything drawn afterwards for this volcano
+    const hazeFade = hazeK;
+
+    // ---- Idle / precursor glow + steam
+    const lakePulse = v.id === "nyiragongo" ? 0.75 + 0.25 * Math.sin(t * 0.9 + v.seed) * Math.sin(t * 0.37) : 1;
     if (base.vis && limb > 0.01) {
       const pulse = 0.8 + 0.2 * Math.sin(t * 1.7 + v.seed * 3.1);
-      const cr = S * (0.55 + 0.25 * env);
-      puff(base.x, base.y, cr * 2.4, "rgba(255,120,40," + (0.55 * glowK * pulse).toFixed(3) + ")", "rgba(220,60,20," + (0.22 * glowK).toFixed(3) + ")", 1);
-      ctx.globalAlpha = vclamp((0.75 + 0.25 * night) * limb * deepFade * quizDim);
-      ctx.fillStyle = night > 0.5 ? "#ffb347" : "#ff8a2a";
-      ctx.beginPath(); ctx.arc(base.x, base.y, Math.max(1.1, S * 0.26), 0, TAU); ctx.fill();
-      // steam
-      const steamA = (1 - 0.6 * env) * limb * deepFade * quizDim * (1 - 0.35 * night);
-      for (let k = 0; k < 4; k++) {
-        const life = ((t * 0.16 + k / 4 + v.seed * 0.37) % 1);
-        const hgt = life * S * 2.2 * px2r;
-        const drift = v.wind * life * life * S * 1.3 * px2r + (vhash(v.seed + k) - 0.5) * S * 0.4 * px2r;
-        const p = at(drift, 0, hgt);
+      const swell = precursor * 0.9;
+      const cr = S * (0.55 + 0.25 * env + 0.25 * swell);
+      const idleGlow = (v.id === "nyiragongo" ? 0.85 * lakePulse : 0.55) * pulse;
+      puff(base.x, base.y, cr * 2.4, "255,120,40", (idleGlow + 0.45 * swell) * glowK);
+      if (v.id === "nyiragongo") {
+        // lava lake: pulsing incandescent pool with crust cracks
+        const lr = Math.max(1.4, S * 0.5);
+        puff(base.x, base.y, lr * 2.2, "255,90,20", 0.55 * lakePulse * glowK);
+        ctx.globalAlpha = vclamp((0.85 + 0.15 * night) * visK);
+        ctx.fillStyle = lakePulse > 0.85 ? "#ffd27a" : "#ff8a2a";
+        ctx.beginPath(); ctx.ellipse(base.x, base.y, lr, lr * 0.58, Math.atan2(ry, rx), 0, TAU); ctx.fill();
+        if (det > 0.2) {
+          ctx.strokeStyle = "rgba(60,20,10,0.8)"; ctx.lineWidth = Math.max(0.5, S * 0.05);
+          for (let k = 0; k < 3; k++) {
+            const a0 = k * 2.1 + t * 0.05;
+            ctx.beginPath(); ctx.moveTo(base.x + Math.cos(a0) * lr * 0.2, base.y + Math.sin(a0) * lr * 0.12);
+            ctx.lineTo(base.x + Math.cos(a0 + 0.4) * lr * 0.85, base.y + Math.sin(a0 + 0.4) * lr * 0.5); ctx.stroke();
+          }
+        }
+      } else {
+        ctx.globalAlpha = vclamp((0.75 + 0.25 * night) * visK);
+        ctx.fillStyle = night > 0.5 ? "#ffb347" : "#ff8a2a";
+        ctx.beginPath(); ctx.arc(base.x, base.y, Math.max(1.0, S * 0.22), 0, TAU); ctx.fill();
+      }
+      // steam: gentle when idle, stronger during precursor and lingering
+      const steamBoost = 1 + precursor * 1.6 + stt.linger * 0.8;
+      const steamA = (1 - 0.5 * env) * visK * (1 - 0.35 * night);
+      const ns = 4 + Math.round(det * 3) + (precursor > 0 ? 2 : 0);
+      for (let k = 0; k < ns; k++) {
+        const life = ((t * (0.16 + 0.1 * precursor) + k / ns + v.seed * 0.37) % 1);
+        const hgt = life * S * 2.2 * steamBoost * px2r;
+        const drift = v.wind * life * life * S * 1.3 * px2r + (vhash(v.seed + k) - 0.5) * S * 0.5 * life * px2r;
+        const p = at(drift, (vhash(k * 2.3 + v.seed) - 0.5) * S * 0.3 * life * px2r, hgt);
         if (!p.vis) continue;
-        const a = steamA * 0.26 * Math.sin(life * Math.PI);
-        puff(p.x, p.y, S * (0.28 + life * 0.55), "rgba(235,238,242,1)", "rgba(210,216,224,0.5)", a);
+        puff(p.x, p.y, S * (0.26 + life * 0.6) * (1 + 0.3 * precursor), "232,236,240", steamA * 0.3 * Math.sin(life * Math.PI) * (0.8 + 0.4 * precursor));
       }
       VOLCANO_MARKS.push({ i, x: base.x, y: base.y, r: Math.max(11, S * 1.5) });
     }
-    if (env <= 0.01) { ctx.restore(); continue; }
+
+    if (!active && !lingering) { ctx.restore(); continue; }
+
+    // Lingering plume after the eruption: drifting steam/ash wisps.
+    if (lingering) {
+      const L = stt.linger;
+      const n = 5 + Math.round(det * 4);
+      for (let k = 0; k < n; k++) {
+        const life = ((t * 0.12 + k / n + seed * 0.31) % 1);
+        const hh = (S * 2.0 + life * S * (v.style === 2 ? 5.0 : 2.5)) * px2r;
+        const p = at((v.wind * (life * S * 3.5 + (1 - L) * S * 2) + (vhash(k + seed) - 0.5) * S * 1.2 * life) * px2r, (vhash(k * 3 + seed) - 0.5) * S * life * px2r, hh);
+        if (!p.vis) continue;
+        puff(p.x, p.y, S * (0.5 + life * 1.1), v.style === 2 ? "170,164,158" : "214,214,214", L * 0.42 * visK * Math.sin(life * Math.PI));
+      }
+      if (v.style === 0) {
+        // cooling flows remain faintly glowing
+        ctx.globalAlpha = 0.5 * L * visK;
+      }
+      if (!active) { ctx.restore(); continue; }
+    }
+
     const E = env;
+    // Lifecycle sub-phases: onset burst (u ~0.05-0.2), sustained, waning.
+    const onset = vsmooth(0.02, 0.08, u) * (1 - vsmooth(0.16, 0.3, u));
+    const sustain = vsmooth(0.08, 0.22, u) * (1 - vsmooth(0.7, 0.95, u));
+    const vary = 0.8 + 0.4 * vhash(seed * 7.7); // per-eruption variation
+
+    // Ground integration: lava and vent glow light the nearby terrain (additive, strongest at night);
+    // ash columns and umbrella clouds cast a soft shadow on the ground, offset away from the sun.
+    if (base.vis && limb > 0.01) {
+      if (v.style !== 2) {
+        const flick = 0.9 + 0.1 * Math.sin(t * 5.3 + seed);
+        const lr = S * (v.style === 0 ? 6.5 : 5.0) * (0.8 + 0.2 * E);
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const lg = ctx.createRadialGradient(base.x, base.y, 0, base.x, base.y, lr);
+        const la = vclamp((0.16 + 0.30 * night) * E * flick * visK);
+        lg.addColorStop(0, "rgba(255,150,60," + la.toFixed(3) + ")");
+        lg.addColorStop(0.45, "rgba(255,100,30," + (la * 0.45).toFixed(3) + ")");
+        lg.addColorStop(1, "rgba(255,80,20,0)");
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = lg;
+        ctx.beginPath(); ctx.arc(base.x, base.y, lr, 0, TAU); ctx.fill();
+        ctx.restore();
+      } else {
+        const spreadS = vsmooth(0.18, 0.6, u);
+        const sunEl2 = vclamp(sd, 0, 1);
+        const off = S * (2.2 + 3.0 * (1 - sunEl2));
+        const driftS = v.wind * S * (1.0 + 2.6 * spreadS) * (0.6 + 0.4 * u);
+        ctx.save();
+        ctx.filter = "blur(" + Math.max(1.5, S * 0.35).toFixed(1) + "px)";
+        ctx.fillStyle = "rgba(18,16,22,1)";
+        // shadow of the umbrella, on the ground beneath and beyond it, away from the sun
+        if (spreadS > 0.05) {
+          const ux0 = base.x + driftS * 0.8 - lsx * off, uy0 = base.y - lsy * off;
+          ctx.globalAlpha = 0.40 * E * spreadS * visK * (1 - 0.7 * night);
+          ctx.beginPath();
+          ctx.ellipse(ux0, uy0, S * (1.8 + 3.0 * spreadS), S * (1.2 + 1.8 * spreadS), 0, 0, TAU);
+          ctx.fill();
+        }
+        // shadow of the column itself, a soft streak from the vent away from the sun
+        const cl = S * (3.5 + 4.0 * (1 - sunEl2));
+        ctx.globalAlpha = 0.30 * E * visK * (1 - 0.7 * night);
+        ctx.beginPath();
+        ctx.ellipse(base.x - lsx * cl * 0.5, base.y - lsy * cl * 0.5, cl * 0.55, S * 0.9, Math.atan2(-lsy, -lsx), 0, TAU);
+        ctx.fill();
+        ctx.restore();
+        // warm glow at the vent lighting the slopes, stronger at night
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const gr = S * 3.6;
+        const gg = ctx.createRadialGradient(base.x, base.y, 0, base.x, base.y, gr);
+        const ga = vclamp((0.10 + 0.32 * night) * E * visK);
+        gg.addColorStop(0, "rgba(255,140,50," + ga.toFixed(3) + ")");
+        gg.addColorStop(1, "rgba(255,90,20,0)");
+        ctx.fillStyle = gg;
+        ctx.beginPath(); ctx.arc(base.x, base.y, gr, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+    }
 
     if (v.style === 0) {
-      // ---- Hawaiian / Icelandic: lava fountain plus glowing flows creeping downslope
-      const fh = S * (2.6 + 1.2 * Math.sin(t * 2.3 + v.seed)) * (0.55 + 0.45 * E);
-      const N = 26;
+      // ---- Hawaiian / Icelandic: layered lava fountain, sprays on ballistic arcs, branching flows
+      const fh = S * (3.8 + 1.1 * Math.sin(t * 2.3 + seed)) * (0.5 + 0.5 * E) * vary * (1 + 0.35 * onset);
+      // heat haze / glow halo, stronger at night
+      if (base.vis) {
+        puff(base.x, base.y, S * 3.2, "255,110,30", (0.28 + 0.32 * night) * E * glowK);
+        puff(base.x, base.y, S * 1.8, "255,190,80", 0.75 * E * glowK);
+      }
+      // core jet: stacked bright blobs rising and flickering
+      const nj = 7;
+      for (let k = 0; k < nj; k++) {
+        const f = k / nj;
+        const flick = 0.85 + 0.15 * Math.sin(t * 9 + k * 1.7 + seed);
+        const p = at((vhash(k + seed) - 0.5) * S * 0.2 * f * px2r, 0, fh * f * flick * px2r);
+        if (!p.vis) continue;
+        puff(p.x, p.y, S * (0.42 - 0.2 * f), k < 3 ? "255,244,200" : "255,190,80", E * visK * (0.95 - 0.4 * f));
+      }
+      // sprays: particles on ballistic arcs, cooling white-yellow -> orange -> red -> dark crust
+      const N = Math.round((34 + 40 * det + 30 * fine) * lod);
       for (let k = 0; k < N; k++) {
-        const life = ((t * 0.9 + k / N) % 1);
-        const side = (vhash(k * 3.7 + v.seed) - 0.5) * 1.6;
-        const hgt = fh * 4 * life * (1 - life) * px2r * (0.75 + 0.5 * vhash(k + v.seed));
-        const lat = side * S * life * 1.1 * px2r + v.wind * S * 0.3 * life * life * px2r;
-        const p = at(lat, (vhash(k * 1.3 + v.seed) - 0.5) * S * life * px2r, hgt);
+        const spd = 0.7 + 0.3 * vhash(k * 1.7 + seed);
+        const life = ((t * (0.75 + 0.2 * vhash(k * 3.1 + seed)) + k / N) % 1);
+        const side = (vhash(k * 3.7 + seed) - 0.5) * 2.0;
+        const side2 = (vhash(k * 1.3 + seed) - 0.5) * 1.2;
+        const hgt = fh * 4 * life * (1 - life) * spd * px2r;
+        const lat = side * S * life * 1.3 * px2r + v.wind * S * 0.3 * life * life * px2r;
+        const p = at(lat, side2 * S * life * px2r, hgt);
         if (!p.vis) continue;
         const hot = 1 - life;
-        const rr = Math.max(0.7, S * (0.11 + 0.08 * vhash(k * 5.1)));
-        ctx.globalAlpha = vclamp(E * limb * deepFade * (0.55 + 0.45 * hot) * (0.8 + 0.2 * night));
-        ctx.fillStyle = hot > 0.7 ? "#fff1b0" : hot > 0.4 ? "#ffb13b" : "#ff5a1f";
+        const rr = Math.max(0.8, S * (0.11 + 0.11 * vhash(k * 5.1 + seed)) * (0.85 + 0.35 * det));
+        ctx.globalAlpha = vclamp(E * visK * (0.5 + 0.5 * hot) * (0.8 + 0.2 * night));
+        ctx.fillStyle = hot > 0.78 ? "#fff6cc" : hot > 0.55 ? "#ffc24a" : hot > 0.32 ? "#ff7a22" : hot > 0.15 ? "#d8401a" : "#6e2416";
         ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.fill();
       }
-      // fountain core glow
-      const core = at(0, 0, fh * 0.9 * px2r);
-      if (base.vis) puff(base.x, base.y - 0, S * 1.9, "rgba(255,190,80," + (0.7 * E * glowK).toFixed(3) + ")", "rgba(255,80,20," + (0.3 * E * glowK).toFixed(3) + ")", 1);
-      if (core.vis) puff(core.x, core.y, S * 0.9, "rgba(255,230,150," + (0.8 * E * glowK).toFixed(3) + ")", "rgba(255,120,30,0.35)", 1);
-      // lava flows: three tongues advancing downslope as the eruption progresses
-      const reach = S * 4.2 * vsmooth(0.05, 0.75, u) * px2r;
-      for (let f = 0; f < 3; f++) {
-        const ang = (f - 1) * 0.42;
-        const ca = Math.cos(ang), sa = Math.sin(ang);
-        const steps = 14;
-        const pts: PP[] = [];
-        for (let s = 0; s <= steps; s++) {
-          const d = (s / steps) * reach * (0.8 + 0.2 * f);
-          const wob = Math.sin(s * 0.9 + f * 2.1 + v.seed) * S * 0.18 * px2r * (s / steps);
-          const side = d * sa + wob, along = d * ca;
-          pts.push(proj(P[0] + F.S[0] * along + F.X[0] * side, P[1] + F.S[1] * along + F.X[1] * side, P[2] + F.S[2] * along + F.X[2] * side));
-        }
-        ctx.lineCap = "round"; ctx.lineJoin = "round";
-        for (let pass = 0; pass < 2; pass++) {
-          ctx.beginPath();
-          let pen = false;
-          for (const p of pts) { if (!p.vis) { pen = false; continue; } if (!pen) { ctx.moveTo(p.x, p.y); pen = true; } else ctx.lineTo(p.x, p.y); }
-          ctx.globalAlpha = vclamp(E * limb * deepFade * (pass === 0 ? 0.35 + 0.3 * night : 0.95));
-          ctx.strokeStyle = pass === 0 ? "#ff3b0a" : "#ff8c1a";
-          ctx.lineWidth = pass === 0 ? Math.max(2.2, S * 0.75) : Math.max(1.0, S * 0.3);
-          ctx.stroke();
-        }
-        // bright advancing flow front
-        const head = pts[pts.length - 1];
-        if (head.vis) puff(head.x, head.y, S * 0.7, "rgba(255,220,120," + (0.9 * E * glowK).toFixed(3) + ")", "rgba(255,90,20,0.4)", 1);
-      }
-      void slopeAt;
-    } else if (v.style === 1) {
-      // ---- Strombolian: rhythmic bursts of incandescent bombs on ballistic arcs
-      const period = 1.35;
-      for (let b = 0; b < 3; b++) {
-        const tb = t - b * period * 0.0;
-        const cyc = Math.floor(tb / period) - b;
-        const bt = ((tb / period - b * 0.37) % 1 + 1) % 1; // 0..1 within this burst's flight
-        const strength = 0.6 + 0.4 * vhash(cyc * 1.7 + b * 5.3 + v.seed);
-        const nb = 9;
-        for (let k = 0; k < nb; k++) {
-          const az = vhash(k * 2.9 + b * 7.1 + Math.floor(tb / period) * 0.73 + v.seed) * TAU;
-          const spd = 0.55 + 0.45 * vhash(k * 4.3 + b + v.seed);
-          const life = bt;
-          if (life > 0.95) continue;
-          const hgt = S * 3.4 * strength * spd * 4 * life * (1 - life) * px2r;
-          const rad = S * 1.9 * spd * life * px2r;
-          const p = at(Math.cos(az) * rad + v.wind * S * 0.25 * life * px2r, Math.sin(az) * rad, hgt);
+      // fine incandescent spray at high zoom
+      if (fine > 0.05) {
+        const NF = Math.round(40 * fine * budget);
+        for (let k = 0; k < NF; k++) {
+          const life = ((t * 1.3 + k / NF + 0.37) % 1);
+          const ang = vhash(k * 9.1 + seed) * TAU;
+          const rr2 = S * 1.6 * life * vhash(k * 2.2 + seed);
+          const hgt = fh * 1.25 * 4 * life * (1 - life) * px2r;
+          const p = at(Math.cos(ang) * rr2 * px2r, Math.sin(ang) * rr2 * px2r, hgt);
           if (!p.vis) continue;
-          const fade = (1 - vsmooth(0.7, 0.95, life));
-          // short motion trail
-          const l2 = Math.max(0, life - 0.06);
-          const h2 = S * 3.4 * strength * spd * 4 * l2 * (1 - l2) * px2r;
-          const p2 = at(Math.cos(az) * S * 1.9 * spd * l2 * px2r + v.wind * S * 0.25 * l2 * px2r, Math.sin(az) * S * 1.9 * spd * l2 * px2r, h2);
-          ctx.globalAlpha = vclamp(E * limb * deepFade * fade * 0.55 * (0.8 + 0.4 * night));
-          ctx.strokeStyle = "#ff7a1f";
-          ctx.lineWidth = Math.max(0.6, S * 0.09);
-          if (p2.vis) { ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
-          ctx.globalAlpha = vclamp(E * limb * deepFade * fade * (0.85 + 0.15 * night));
-          ctx.fillStyle = life < 0.35 ? "#fff0a8" : life < 0.7 ? "#ffae36" : "#f25a1c";
-          ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.9, S * 0.17), 0, TAU); ctx.fill();
+          ctx.globalAlpha = vclamp(E * visK * (1 - life) * 0.8);
+          ctx.fillStyle = life < 0.4 ? "#ffe9a0" : "#ff8c2a";
+          ctx.fillRect(p.x, p.y, Math.max(0.6, S * 0.05), Math.max(0.6, S * 0.05));
         }
-        // burst flash at the vent right after each burst starts
-        if (bt < 0.25 && base.vis) puff(base.x, base.y, S * (1.2 + bt * 4), "rgba(255,210,110," + (0.85 * E * glowK * (1 - bt * 4)).toFixed(3) + ")", "rgba(255,90,20,0.3)", 1);
       }
-      // small dark ash/gas puff drifting from the vent
-      for (let k = 0; k < 4; k++) {
-        const life = ((t * 0.22 + k / 4 + v.seed) % 1);
-        const p = at(v.wind * life * S * 2.2 * px2r, 0, life * S * 2.6 * px2r);
+      const core = at(0, 0, fh * 0.95 * px2r);
+      if (core.vis) puff(core.x, core.y, S * 0.8, "255,236,170", 0.8 * E * glowK);
+
+      // branching lava flows advancing downhill, glowing front, crust forming behind
+      const adv = vsmooth(0.04, 0.8, u);
+      const reach = S * 5.4 * adv * vary * px2r;
+      const nMain = 2 + (vhash(seed * 3.3) > 0.5 ? 1 : 0);
+      type FP = { p: PP; f: number };
+      // Each flow is a narrow ribbon: dark crust banks, a cooling orange body and a thin molten core,
+      // tapering from the vent toward a small bright advancing front.
+      const drawFlow = (pts: FP[], widthK: number, alphaK: number) => {
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        const seg = (a: FP, b: FP, w: number, col: string, al: number) => {
+          if (!a.p.vis || !b.p.vis || w <= 0) return;
+          ctx.globalAlpha = vclamp(al);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = w;
+          ctx.beginPath(); ctx.moveTo(a.p.x, a.p.y); ctx.lineTo(b.p.x, b.p.y); ctx.stroke();
+        };
+        const baseW = Math.max(1.1, S * 0.34 * widthK);
+        for (let s = 1; s < pts.length; s++) {
+          const a = pts[s - 1], b = pts[s];
+          const f = b.f;
+          const taper = 1.0 - 0.35 * f;
+          const w = baseW * taper;
+          // crust banks (dark, slightly wider)
+          seg(a, b, w * 1.55, "#3a1a12", E * visK * 0.75 * alphaK);
+        }
+        for (let s = 1; s < pts.length; s++) {
+          const a = pts[s - 1], b = pts[s];
+          const f = b.f;
+          const taper = 1.0 - 0.35 * f;
+          const w = baseW * taper;
+          // cooling: upstream older lava crusts over, the advancing front stays hot
+          const age = vsmooth(0.15, 0.85, u) * (1 - f);
+          const front = vsmooth(0.8, 1.0, f);
+          const heat = vclamp(0.9 - 0.6 * age + 0.3 * front + 0.15 * night);
+          const body = heat > 0.78 ? "#ff9a2e" : heat > 0.58 ? "#f26a1e" : heat > 0.4 ? "#c8431a" : "#8a2c16";
+          seg(a, b, w, body, E * visK * alphaK * (0.85 + 0.15 * night));
+          if (heat > 0.45) {
+            const core = heat > 0.75 ? "#ffe08a" : "#ffb347";
+            seg(a, b, Math.max(0.5, w * 0.38), core, E * visK * alphaK * 0.95);
+          }
+        }
+        const head = pts[pts.length - 1];
+        if (head && head.p.vis && adv < 0.98) puff(head.p.x, head.p.y, Math.max(1.2, baseW * 1.1), "255,196,90", 0.85 * E * glowK * alphaK);
+      };
+      for (let f = 0; f < nMain; f++) {
+        const ang = (f - (nMain - 1) / 2) * 0.42 + (vhash(f + seed) - 0.5) * 0.18;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const steps = 14 + Math.round(det * 10);
+        const pts: FP[] = [];
+        const len = 0.82 + 0.3 * vhash(f * 2.1 + seed);
+        const meander = 0.6 + 0.8 * vhash(f * 4.7 + seed);
+        for (let s = 0; s <= steps; s++) {
+          const fr = s / steps;
+          const d = fr * reach * len;
+          const wob = (Math.sin(fr * 7.0 * meander + f * 2.1 + seed * 3) * 0.7 + Math.sin(fr * 15 + seed) * 0.3) * S * 0.34 * px2r * fr;
+          const side = d * sa + wob, along = d * ca;
+          pts.push({ p: proj(P[0] + F.S[0] * along + F.X[0] * side, P[1] + F.S[1] * along + F.X[1] * side, P[2] + F.S[2] * along + F.X[2] * side), f: fr });
+        }
+        drawFlow(pts, 1, 1);
+        // branches splitting off midway and later, shorter and thinner
+        const nb = 1 + (det > 0.3 ? 1 : 0) + (fine > 0.4 ? 1 : 0);
+        for (let b = 0; b < nb; b++) {
+          const at0 = 0.3 + 0.22 * b + 0.08 * vhash(b + f + seed);
+          const dir = (b % 2 === 0 ? 1 : -1) * (0.6 + 0.35 * vhash(b * 3 + f + seed));
+          const blen = reach * (0.42 - 0.06 * b) * vsmooth(at0, Math.min(1, at0 + 0.3), adv + 0.02);
+          if (blen <= 0) continue;
+          const bpts: FP[] = [];
+          const bs = 8;
+          const d0 = at0 * reach * len;
+          const wob0 = (Math.sin(at0 * 7.0 * meander + f * 2.1 + seed * 3) * 0.7 + Math.sin(at0 * 15 + seed) * 0.3) * S * 0.34 * px2r * at0;
+          const s0 = d0 * sa + wob0, a0 = d0 * ca;
+          for (let s = 0; s <= bs; s++) {
+            const fr = s / bs;
+            const side = s0 + dir * blen * fr + Math.sin(fr * 5 + b + seed) * S * 0.1 * px2r * fr;
+            const along = a0 + blen * fr * 0.75;
+            bpts.push({ p: proj(P[0] + F.S[0] * along + F.X[0] * side, P[1] + F.S[1] * along + F.X[1] * side, P[2] + F.S[2] * along + F.X[2] * side), f: fr });
+          }
+          drawFlow(bpts, 0.62, 0.92);
+        }
+      }
+    } else if (v.style === 1) {
+      // ---- Strombolian: barrages of bombs with trails, varied sizes, landing and glowing on the flanks, ash puffs
+      const period = 1.25;
+      const burstIdx = Math.floor(t / period);
+      if (base.vis) puff(base.x, base.y, S * 2.2, "255,120,40", (0.22 + 0.38 * night) * E * glowK);
+      const nb = Math.round((12 + 12 * det + 8 * fine) * lod);
+      // active bursts: current and previous two
+      for (let b = 0; b < 3; b++) {
+        const bi = burstIdx - b;
+        const t0 = (bi + vhash(bi * 1.3 + seed) * 0.25) * period;
+        const age = (t - t0) / 1.6; // 0..1 flight
+        if (age < 0 || age > 1) continue;
+        const strength = (0.6 + 0.4 * vhash(bi * 1.7 + seed)) * vary * (0.7 + 0.3 * sustain + 0.4 * onset);
+        for (let k = 0; k < nb; k++) {
+          const h1 = vhash(k * 2.9 + bi * 7.1 + seed);
+          const az = h1 * TAU;
+          const spd = 0.5 + 0.5 * vhash(k * 4.3 + bi * 0.7 + seed);
+          const size = 0.6 + 0.9 * vhash(k * 6.7 + bi + seed);
+          const life = age;
+          const hgt = S * 4.6 * strength * spd * 4 * life * (1 - life) * px2r;
+          const rad = S * 2.6 * spd * life * px2r;
+          const ex = Math.cos(az) * rad, ny = Math.sin(az) * rad * 0.8;
+          const p = at(ex + v.wind * S * 0.25 * life * px2r, ny, hgt);
+          if (!p.vis) continue;
+          const fade = 1 - vsmooth(0.75, 1.0, life);
+          const l2 = Math.max(0, life - 0.16);
+          const h2 = S * 4.6 * strength * spd * 4 * l2 * (1 - l2) * px2r;
+          const p2 = at(Math.cos(az) * S * 2.6 * spd * l2 * px2r + v.wind * S * 0.25 * l2 * px2r, Math.sin(az) * S * 2.6 * spd * l2 * 0.8 * px2r, h2);
+          ctx.globalAlpha = vclamp(E * visK * fade * 0.75 * (0.8 + 0.4 * night));
+          ctx.strokeStyle = "#ff9a36";
+          ctx.lineWidth = Math.max(0.5, S * 0.07 * size);
+          if (p2.vis) { ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+          ctx.globalAlpha = vclamp(E * visK * fade * (0.85 + 0.15 * night));
+          ctx.fillStyle = life < 0.3 ? "#fff2b8" : life < 0.6 ? "#ffb23a" : life < 0.85 ? "#f2641c" : "#b8361a";
+          ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.0, S * 0.24 * size), 0, TAU); ctx.fill();
+          if (size > 1.1 && life < 0.7) { ctx.globalAlpha = vclamp(E * visK * fade * 0.9); ctx.fillStyle = "#fff4c8"; ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.5, S * 0.09 * size), 0, TAU); ctx.fill(); }
+        }
+        if (age < 0.22 && base.vis) puff(base.x, base.y, S * (0.8 + age * 3.2), "255,214,120", 0.7 * E * glowK * (1 - age / 0.22));
+      }
+      // landed bombs glowing on the flanks and cooling
+      const nl = Math.round((8 + 8 * det) * lod);
+      for (let k = 0; k < nl; k++) {
+        const bi = burstIdx - 1 - (k % 3);
+        const cool = vclamp((t - (bi + 1) * period) / 6);
+        if (cool >= 1) continue;
+        const az = vhash(k * 3.3 + bi * 1.9 + seed) * TAU;
+        const rr = S * (1.2 + 1.6 * vhash(k * 5.9 + bi + seed));
+        const p = gnd(Math.cos(az) * rr * px2r, Math.sin(az) * rr * 0.7 * px2r - coneH * 0.25 * px2r);
         if (!p.vis) continue;
-        puff(p.x, p.y, S * (0.35 + life * 0.7), "rgba(120,110,105,0.9)", "rgba(90,82,80,0.45)", E * 0.32 * limb * deepFade * Math.sin(life * Math.PI));
+        const hot = 1 - cool;
+        puff(p.x, p.y, S * 0.45, "255,110,30", hot * 0.5 * E * glowK);
+        ctx.globalAlpha = vclamp(E * visK * (0.4 + 0.6 * hot));
+        ctx.fillStyle = hot > 0.6 ? "#ff9a30" : hot > 0.3 ? "#c8441c" : "#5a2218";
+        ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.6, S * 0.1), 0, TAU); ctx.fill();
+      }
+      // ash / gas puffs from each burst, drifting downwind
+      const np = 5 + Math.round(det * 4);
+      for (let k = 0; k < np; k++) {
+        const life = ((t * 0.25 + k / np + seed) % 1);
+        const p = at((v.wind * life * S * 2.6 + (vhash(k + seed) - 0.5) * S * 0.8 * life) * px2r, (vhash(k * 2 + seed) - 0.5) * S * 0.6 * life * px2r, life * S * 3.0 * px2r);
+        if (!p.vis) continue;
+        const tone = Math.round(110 + 50 * vhash(k * 1.7 + seed));
+        puff(p.x + S * 0.1, p.y + S * 0.12, S * (0.4 + life * 0.9), "70,64,62", E * 0.35 * visK * Math.sin(life * Math.PI));
+        puff(p.x, p.y, S * (0.36 + life * 0.8), tone + "," + (tone - 6) + "," + (tone - 10), E * 0.45 * visK * Math.sin(life * Math.PI) * (1 - 0.4 * night));
       }
     } else {
-      // ---- Explosive Plinian/Vulcanian: rising ash column, umbrella cloud drifting downwind, volcanic lightning
-      const H = S * 8.4 * (0.35 + 0.65 * vsmooth(0, 0.45, u));
-      const colW = S * 0.62;
-      const segs = 16;
-      // column
+      // ---- Explosive: billowing convective column, umbrella with wind drift, ash veil, pyroclastic flows, branching lightning
+      const H = S * 8.6 * (0.3 + 0.7 * vsmooth(0, 0.4, u)) * vary * (1 + 0.12 * onset);
+      const colW = S * 0.95;
+      const segs = 12 + Math.round(det * 8);
+      // column of billowing puffs rising turbulently
       for (let s = 0; s <= segs; s++) {
         const f = s / segs;
-        const rise = ((t * 0.35 + s * 0.13 + v.seed) % 1);
-        const wob = Math.sin(t * 1.3 + s * 0.8 + v.seed) * S * 0.12 * f;
+        const rise = ((t * 0.32 + s * 0.11 + seed) % 1);
+        const turb = Math.sin(t * 1.3 + s * 0.8 + seed) * 0.6 + Math.sin(t * 2.7 + s * 1.9 + seed * 2) * 0.4;
+        const wob = turb * S * 0.16 * (0.3 + f);
         const drift = v.wind * S * 0.9 * f * f * px2r;
-        const p = at(drift + wob * px2r, Math.cos(t * 0.9 + s + v.seed) * S * 0.08 * f * px2r, H * f * px2r);
+        const p = at(drift + wob * px2r, Math.cos(t * 0.9 + s + seed) * S * 0.1 * f * px2r, H * f * px2r);
         if (!p.vis) continue;
-        const rad = colW * (0.7 + 1.1 * f) * (0.9 + 0.2 * rise);
-        const shade = 0.5 + 0.5 * vhash(s * 3.3 + Math.floor(t * 2) * 0.37 + v.seed);
-        const g0 = Math.round(150 + 60 * shade), g1 = Math.round(95 + 40 * shade);
-        puff(p.x, p.y + rad * 0.25, rad * 1.3, "rgba(" + (g1 - 30) + "," + (g1 - 36) + "," + (g1 - 38) + ",0.98)", "rgba(" + (g1 - 30) + "," + (g1 - 36) + "," + (g1 - 38) + ",0.6)", E * 0.8 * limb * deepFade);
-        puff(p.x - rad * 0.25, p.y - rad * 0.3, rad * 1.05, "rgba(" + g0 + "," + (g0 - 6) + "," + (g0 - 10) + ",0.98)", "rgba(" + g0 + "," + (g0 - 6) + "," + (g0 - 10) + ",0.6)", E * 0.9 * limb * deepFade);
+        const rad = colW * (0.75 + 1.15 * f) * (0.88 + 0.24 * rise) * (1 + 0.15 * onset * (1 - f));
+        const shade = vhash(s * 3.3 + Math.floor(t * 1.5) * 0.37 + seed);
+        const g0 = Math.round(176 + 50 * shade), g1 = Math.round(62 + 26 * shade);
+        // shadowed underside
+        apuff(p.x + rx * rad * 0.12 - lsx * rad * 0.2, p.y + rad * 0.36 - lsy * rad * 0.15, rad * 1.25, g1 + "," + (g1 - 4) + "," + (g1 - 6), E * 0.9 * visK);
+        // body
+        apuff(p.x, p.y, rad * 1.02, Math.round(g0 * 0.74) + "," + Math.round(g0 * 0.72) + "," + Math.round(g0 * 0.7), E * 0.92 * visK);
+        // sunlit top
+        apuff(p.x + lsx * rad * 0.32, p.y + lsy * rad * 0.3 - rad * 0.26, rad * 0.72, g0 + "," + (g0 - 4) + "," + (g0 - 8), E * 0.92 * visK * (1 - 0.5 * night));
+        // billowing rim lobes on both sides, rolling upward with time
+        {
+          const roll = (t * 0.55 + s * 0.37 + seed) % 1;
+          const lobeR = rad * (0.42 + 0.22 * vhash(s * 1.7 + seed));
+          const side = (s % 2 === 0 ? 1 : -1);
+          apuff(p.x + rx * side * rad * 0.85, p.y + ry * side * rad * 0.85 - rad * 0.1 + roll * rad * 0.2, lobeR * 1.15, (g1 + 30) + "," + (g1 + 26) + "," + (g1 + 24), E * 0.8 * visK);
+          apuff(p.x + rx * side * rad * 0.8 + lsx * lobeR * 0.3, p.y + ry * side * rad * 0.8 - lobeR * 0.35, lobeR * 0.8, (g0 + 8) + "," + (g0 + 4) + "," + g0, E * 0.75 * visK * (1 - 0.45 * night));
+          apuff(p.x - rx * side * rad * 0.8, p.y - ry * side * rad * 0.8 + rad * 0.15, lobeR, (g1 + 14) + "," + (g1 + 10) + "," + (g1 + 8), E * 0.7 * visK);
+        }
+        // small turbulent lobes
+        if (det > 0.3) {
+          const la = t * 0.7 + s * 2.3 + seed;
+          apuff(p.x + Math.cos(la) * rad * 0.7, p.y + Math.sin(la) * rad * 0.4, rad * 0.55, (g0 - 10) + "," + (g0 - 14) + "," + (g0 - 18), E * 0.6 * visK * det);
+        }
       }
-      // umbrella: spreads at the top and drifts downwind, with billowing lobes
-      const spread = vsmooth(0.2, 0.6, u);
-      const lobes = 11;
+      // umbrella: spreads at the top and drifts downwind, billowing lobes
+      const spread = vsmooth(0.18, 0.6, u);
+      const lobes = 9 + Math.round(det * 6);
+      const driftPx = v.wind * S * (1.0 + 2.6 * spread) * (0.6 + 0.4 * u);
       for (let k = 0; k < lobes; k++) {
-        const a = (k / lobes) * TAU + v.seed;
-        const rr = S * (1.2 + 2.6 * spread) * (0.55 + 0.45 * vhash(k * 1.9 + v.seed));
-        const driftPx = v.wind * S * (1.0 + 2.4 * spread) * (0.6 + 0.4 * u);
-        const lx = Math.cos(a) * rr * 0.9 + driftPx;
+        const a = (k / lobes) * TAU + seed;
+        const rr = S * (1.2 + 2.8 * spread) * (0.55 + 0.45 * vhash(k * 1.9 + seed));
+        const lx = Math.cos(a) * rr * 0.95 + driftPx;
         const ly = Math.sin(a) * rr * 0.45;
         const bob = Math.sin(t * 0.8 + k * 1.7) * S * 0.15;
         const p = at(lx * px2r, ly * px2r, (H + bob + S * 0.3) * px2r);
         if (!p.vis) continue;
-        const tone = vhash(k * 5.7 + v.seed);
-        const top = Math.round(185 + 45 * tone), bot = Math.round(110 + 35 * tone);
-        const lr = S * (0.9 + 0.9 * spread) * (0.8 + 0.4 * tone);
-        puff(p.x, p.y + lr * 0.3, lr * 1.2, "rgba(" + bot + "," + (bot - 6) + "," + (bot - 10) + ",0.95)", "rgba(" + bot + "," + (bot - 6) + "," + (bot - 10) + ",0.5)", E * spread * 0.8 * limb * deepFade);
-        puff(p.x - lr * 0.2, p.y - lr * 0.25, lr, "rgba(" + top + "," + (top - 5) + "," + (top - 8) + ",0.95)", "rgba(" + top + "," + (top - 5) + "," + (top - 8) + ",0.5)", E * spread * 0.92 * limb * deepFade * (1 - 0.45 * night));
+        const tone = vhash(k * 5.7 + seed);
+        const top = Math.round(196 + 44 * tone), bot = Math.round(96 + 30 * tone);
+        const lr = S * (0.9 + 1.0 * spread) * (0.8 + 0.4 * tone);
+        apuff(p.x, p.y + lr * 0.34, lr * 1.22, bot + "," + (bot - 6) + "," + (bot - 8), E * spread * 0.82 * visK);
+        apuff(p.x + lsx * lr * 0.22, p.y - lr * 0.26 + lsy * lr * 0.15, lr * 0.98, top + "," + (top - 4) + "," + (top - 8), E * spread * 0.92 * visK * (1 - 0.45 * night));
       }
-      // incandescent base of the column
-      if (base.vis) {
-        puff(base.x, base.y, S * 1.6, "rgba(255,170,60," + (0.85 * E * glowK).toFixed(3) + ")", "rgba(255,70,15," + (0.35 * E * glowK).toFixed(3) + ")", 1);
+      // cauliflower top center
+      {
+        const p = at(driftPx * 0.6 * px2r, 0, (H + S * 0.9) * px2r);
+        if (p.vis) apuff(p.x, p.y, S * (1.1 + 0.8 * spread), "226,222,216", E * spread * 0.7 * visK * (1 - 0.4 * night));
       }
-      // volcanic lightning inside the column and umbrella
-      const tick = Math.floor(t * 3.2 + v.seed);
-      if (vhash(tick * 1.31 + v.seed) > 0.55 && spread > 0.3) {
-        const fl = vhash(tick * 2.17 + v.seed * 3);
-        const f0 = 0.45 + 0.45 * fl;
-        const start = at(v.wind * S * 0.9 * f0 * f0 * px2r, 0, H * f0 * px2r);
-        if (start.vis) {
-          ctx.globalAlpha = vclamp(E * limb * deepFade * 0.95);
-          ctx.strokeStyle = "#eaf4ff";
-          ctx.lineWidth = Math.max(0.7, S * 0.08);
-          ctx.shadowColor = "rgba(170,210,255,0.9)"; ctx.shadowBlur = S * 0.6;
-          ctx.beginPath(); ctx.moveTo(start.x, start.y);
-          let lx = start.x, ly = start.y;
-          for (let s = 1; s <= 5; s++) {
-            lx += (vhash(tick * 3.1 + s) - 0.5) * S * 0.9;
-            ly += (vhash(tick * 4.7 + s * 2.3) - 0.35) * S * 0.7;
-            ctx.lineTo(lx, ly);
+      // ash veil: gray fallout curtain below the umbrella, drifting downwind
+      if (spread > 0.25) {
+        const nv = 6 + Math.round(det * 6);
+        for (let k = 0; k < nv; k++) {
+          const fx = (k / (nv - 1) - 0.5) * 2;
+          const fall = ((t * 0.18 + k * 0.37 + seed) % 1);
+          const lx = driftPx + fx * S * (1.4 + 2.2 * spread) + v.wind * fall * S * 0.8;
+          const hh = H * (0.92 - fall * 0.75);
+          const p = at(lx * px2r, (vhash(k + seed) - 0.5) * S * 0.6 * px2r, hh * px2r);
+          if (!p.vis) continue;
+          const a = E * spread * 0.22 * visK * Math.sin(fall * Math.PI) * (1 - 0.3 * Math.abs(fx));
+          ctx.globalAlpha = vclamp(a);
+          ctx.fillStyle = "rgba(120,114,110,1)";
+          const w = Math.max(0.8, S * 0.22);
+          ctx.fillRect(p.x - w / 2, p.y, w, S * (0.8 + 0.6 * det));
+        }
+      }
+      // pyroclastic flows: sometimes roll down the flanks
+      const pyro = vhash(seed * 5.1) > 0.35;
+      if (pyro && u > 0.25) {
+        const pf = vsmooth(0.25, 0.7, u);
+        const nP = 2;
+        for (let b = 0; b < nP; b++) {
+          const dir = b === 0 ? 1 : -1;
+          const n = 6;
+          for (let k = 0; k < n; k++) {
+            const f = k / (n - 1);
+            const d = pf * f * S * 3.6 * px2r;
+            const ang = dir * (0.9 + 0.3 * b) + 1.2;
+            const ee = Math.sin(ang) * d + (vhash(k + b + seed) - 0.5) * S * 0.3 * px2r;
+            const nn = -Math.cos(ang) * d * 0.6 - coneH * f * 0.5 * px2r;
+            const p = at(ee, nn, (1 - f) * S * 0.5 * px2r);
+            if (!p.vis) continue;
+            apuff(p.x, p.y + S * 0.1, S * (0.5 + f * 0.7), "84,74,68", E * 0.55 * visK * (1 - f * 0.3));
+            apuff(p.x - S * 0.08, p.y - S * 0.12, S * (0.38 + f * 0.55), "176,166,156", E * 0.55 * visK * (1 - 0.45 * night));
+            if (night > 0.2 && f < 0.5) puff(p.x, p.y, S * 0.4, "255,110,40", E * night * 0.35 * visK);
           }
-          ctx.stroke();
+        }
+      }
+      // incandescent base of the column, orange underglow at night
+      if (base.vis) {
+        puff(base.x, base.y, S * (2.2 + 0.6 * night), "255,120,40", (0.36 + 0.3 * night) * E * glowK);
+        puff(base.x, base.y, S * 1.4, "255,190,90", 0.85 * E * glowK);
+      }
+      {
+        const pb = at(v.wind * S * 0.2 * px2r, 0, S * 1.2 * px2r);
+        if (pb.vis) puff(pb.x, pb.y, S * 1.0, "255,150,60", (0.35 + 0.45 * night) * E * visK);
+      }
+      // branching volcanic lightning
+      const tick = Math.floor(t * 2.6 + seed);
+      if (vhash(tick * 1.31 + seed) > 0.38 && spread > 0.25) {
+        const fl = vhash(tick * 2.17 + seed * 3);
+        const f0 = 0.5 + 0.45 * fl;
+        const start = at((v.wind * S * 0.9 * f0 * f0 + driftPx * 0.3) * px2r, 0, H * f0 * px2r);
+        if (start.vis) {
+          const flick = 0.7 + 0.3 * Math.sin(t * 40);
+          ctx.globalAlpha = vclamp(E * visK * 0.95 * flick);
+          ctx.strokeStyle = "#eef6ff";
+          ctx.shadowColor = "rgba(170,210,255,0.95)"; ctx.shadowBlur = S * 0.7;
+          const bolt = (x0: number, y0: number, dx: number, dy: number, n: number, w: number, sd: number, depth: number) => {
+            ctx.lineWidth = Math.max(0.5, w);
+            ctx.beginPath(); ctx.moveTo(x0, y0);
+            let x = x0, y = y0;
+            const ptsB: [number, number][] = [[x, y]];
+            for (let s = 1; s <= n; s++) {
+              x += dx / n + (vhash(sd + s * 1.7) - 0.5) * S * 0.55;
+              y += dy / n + (vhash(sd + s * 2.9 + 5) - 0.5) * S * 0.35;
+              ctx.lineTo(x, y);
+              ptsB.push([x, y]);
+            }
+            ctx.stroke();
+            if (depth > 0) {
+              for (let s = 1; s < ptsB.length - 1; s++) {
+                if (vhash(sd + s * 4.1) > 0.5) {
+                  const side = vhash(sd + s * 5.3) > 0.5 ? 1 : -1;
+                  bolt(ptsB[s][0], ptsB[s][1], side * S * (0.8 + vhash(sd + s) * 0.8), S * (0.5 + vhash(sd + s * 1.1) * 0.8), 3, w * 0.6, sd + s * 7.7, depth - 1);
+                }
+              }
+            }
+          };
+          const dirL = vhash(tick * 3.7 + seed) > 0.5 ? 1 : -1;
+          bolt(start.x, start.y, dirL * S * 1.6, S * 2.2, 6, S * 0.09, tick * 0.37 + seed, det > 0.3 ? 2 : 1);
           ctx.shadowBlur = 0;
-          puff(start.x, start.y, S * 1.6, "rgba(210,230,255,0.55)", "rgba(170,200,255,0.2)", E * limb);
+          puff(start.x, start.y, S * 2.0, "200,222,255", E * visK * 0.45 * flick);
         }
       }
     }
