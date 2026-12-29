@@ -1299,6 +1299,8 @@ const SURFACE_FS = [
   "uniform vec4 uB0;",
   "uniform vec2 uB1;",
   "uniform mat2 uRot;",
+  "uniform float uTime;",
+  "uniform float uWater;",
   "float iHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
   "float iNoise(vec2 p) {",
   "  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);",
@@ -1319,6 +1321,17 @@ const SURFACE_FS = [
   "  vec3 r = nD(base + (uRot * rel) * fq); r.yz = r.yz * uRot; return r;",
   "}",
   "void over(inout vec3 c, inout float a, vec3 k, float w) { c = k * w + c * (1.0 - w); a = w + a * (1.0 - w); }",
+  "// v28: one octave of travelling swell. Returns (height, d/dx, d/dy) in the rotated domain.",
+  "vec3 swellOct(vec2 q, float t, float ph) {",
+  "  float wa = sin(q.y * 0.31 + q.x * 0.17 + ph + t * 0.21) * 1.6 + sin(q.x * 0.53 - q.y * 0.41 + ph * 2.0) * 0.8;",
+  "  vec2 d1 = vec2(0.92, 0.39), d2 = vec2(0.55, -0.83), d3 = vec2(1.31, 0.12);",
+  "  float p1 = dot(q, d1) * 3.1 - t * 1.5 + wa;",
+  "  float p2 = dot(q, d2) * 3.7 - t * 1.2 - wa * 0.8 + ph;",
+  "  float p3 = dot(q, d3) * 4.3 - t * 1.9 + wa * 1.3;",
+  "  float h = sin(p1) * 0.5 + sin(p2) * 0.32 + sin(p3) * 0.18;",
+  "  vec2 g = d1 * cos(p1) * 0.5 + d2 * cos(p2) * 0.36 + d3 * cos(p3) * 0.2;",
+  "  return vec3(h, g);",
+  "}",
   "void main(){",
   "  float sx = uOrigin.x + gl_FragCoord.x / uDpr;",
   "  float sy = uOrigin.y + (uGlH - gl_FragCoord.y) / uDpr;",
@@ -1333,7 +1346,7 @@ const SURFACE_FS = [
   "  float lat = asin(clamp(w.y, -1.0, 1.0));",
   "  vec2 uv = vec2(fract(lon / 6.28318530718 + 0.5), clamp(0.5 - lat / 3.14159265359, 0.0002, 0.9998));",
   "  vec2 rel = vec2(0.0);",
-  "  if (uDeep > 0.0) {",
+  "  if (uDeep > 0.0 || uWater > 0.0) {",
   "    // centre-relative offsets keep precision at deep zoom",
   "    vec3 C = uInv * vec3(0.0, 0.0, 1.0);",
   "    vec3 dw = uInv * vec3(x, y, -rr / (1.0 + z));",
@@ -1479,6 +1492,76 @@ const SURFACE_FS = [
   "    float spA = clamp((specTight * (uDark > 0.5 ? 0.38 : 0.48) + specBroad * (uDark > 0.5 ? 0.16 : 0.22)) * sunMask, 0.0, 0.62);",
   "    vec3 spC = uDark > 0.5 ? mix(vec3(0.72, 0.92, 1.0), vec3(1.0, 0.97, 0.90), specTight) : vec3(1.0, 0.995, 0.98);",
   "    oc = spC * spA + oc * (1.0 - spA); oa = spA + oa * (1.0 - spA);",
+  "// v28: living ocean. Moving swell on the sphere, sun glint on the sunlit side, coastal surf when zoomed in,",
+  "    // calm darker water at night. Written into the ocean layer so sea ice and the terminator sit on top.",
+  "    if (uWater > 0.001) {",
+  "      float zt = uTime;",
+  "      float sunD = dot(w, uSun);",
+  "      float dayL = uDayNight > 0.5 ? smoothstep(-0.10, 0.30, sunD) : 1.0;",
+  "      float limbW = smoothstep(0.05, 0.45, z) * uWater;",
+  "      float detW = smoothstep(1.2, 8.0, uZoom);",
+  "      float iceK = 1.0 - smoothstep(1.28, 1.40, lat);",
+  "      float amp = limbW * iceK * poleFade;",
+  "      if (dayL > 0.01 && amp > 0.01) {",
+  "        // two fixed octaves cross-faded by zoom, so waves never swim while zooming",
+  "        float f0 = uLod.x;",
+  "        vec2 rq = uRot * vec2(rel.x * max(length((uInv * vec3(0.0, 0.0, 1.0)).xz), 0.02), rel.y);",
+  "        vec2 q0 = uB0.xy * 0.5 + rq * f0 * 0.5;",
+  "        vec2 q1 = uB0.zw * 0.5 + rq * f0;",
+  "        vec3 nz0 = nD(uB0.xy + rq * f0 * 0.7);",
+  "        vec2 warp = nz0.yz * 0.35;",
+  "        vec3 s0 = swellOct(q0 + warp, zt, 0.0);",
+  "        vec3 s1 = swellOct(q1 - warp, zt * 1.1, 2.1);",
+  "        vec3 s2 = swellOct(uB1 * 0.5 + rq * f0 * 2.0 + warp, zt * 1.3, 4.0);",
+  "        float lf = uLod.y;",
+  "        vec3 sw = s0 * (1.0 - lf) * 0.8 + s1 * 0.75 + s2 * (0.25 + 0.55 * lf);",
+  "        vec3 nz = nD(uB0.xy + rq * f0 * 0.5 + vec2(zt * 0.35, zt * 0.12));",
+  "        float gust = 0.35 + 1.0 * nz.x;",
+  "        vec2 g = ((sw.yz * gust + nz.yz * 0.5) * uRot);",
+  "        vec3 Nwave = normalize((w + (Te * g.x + Bn * g.y) * (0.16 + 0.08 * detW)) * uInv);",
+  "        // soft light and shade on the wave faces, from the same key light as the relief",
+  "        float face = dot(Nwave, L) - ndl0;",
+  "        float k = amp * (0.12 + 0.88 * dayL) * (0.55 + 0.65 * detW);",
+  "        float fa = clamp(abs(face) * 0.42, 0.0, 0.11) * k;",
+  "        over(oc, oa, face > 0.0 ? (dk ? vec3(0.50, 0.82, 0.96) : vec3(0.95, 0.99, 1.0)) : (dk ? vec3(0.0, 0.05, 0.16) : vec3(0.18, 0.42, 0.66)), fa);",
+  "        // faint crests",
+  "        float cr = smoothstep(0.6, 1.2, sw.x * gust) * 0.05 * k;",
+  "        over(oc, oa, dk ? vec3(0.70, 0.90, 1.0) : vec3(1.0), cr);",
+  "        // sun glint gathered around the globe's own highlight; sparse sparkle across sunlit water up close",
+  "        float lobe = pow(max(0.0, dot(Ns, H)), 10.0);",
+  "        float sp = pow(max(0.0, dot(Nwave, H)), 90.0);",
+  "        vec2 gq = uB1 + rq * f0 * 4.0;",
+  "        vec2 gi = floor(gq); float gh = h2(mod(gi, 4096.0));",
+  "        vec2 gc2 = fract(gq) - 0.5 - (vec2(gh, fract(gh * 7.31)) - 0.5) * 0.5;",
+  "float tw = sin(zt * (1.5 + gh * 2.0) + gh * 60.0);",
+  "        float spark = (1.0 - smoothstep(0.04, 0.2, length(gc2))) * smoothstep(0.55, 1.0, tw) * step(0.6, fract(gh * 13.7)) * (0.4 + 0.6 * smoothstep(-0.2, 0.6, sw.x));",
+  "        float gA = (sp * 0.4 * lobe * (1.0 - detW) + spark * (0.08 + 0.6 * lobe + 0.4 * detW)) * dayL * amp * (0.6 + 0.4 * detW);",
+  "        over(oc, oa, vec3(1.0, 0.97, 0.90), clamp(gA, 0.0, 0.6));",
+  "        // coastal swell rolling shoreward and broken surf foam",
+  "        float coastZ = smoothstep(3.0, 7.0, uZoom) * uDeep;",
+  "        if (coastZ > 0.01) {",
+  "          vec2 mu = (vec2(sx, sy) - uMaskXf.xy) * uMaskXf.zw;",
+  "          vec2 mo = uMaskXf.zw * 2.5;",
+  "          float prox = (texture2D(uMask, mu).g * 2.0 + texture2D(uMask, mu + mo).g + texture2D(uMask, mu - mo).g + texture2D(uMask, mu + vec2(mo.x, -mo.y)).g + texture2D(uMask, mu + vec2(-mo.x, mo.y)).g) / 6.0;",
+  "          if (prox > 0.01) {",
+  "            float ph = prox * 15.0 - zt * 1.7 + nz.x * 3.0;",
+  "            float wv = fract(ph / 6.2832);",
+  "            float crest = smoothstep(0.55, 0.92, wv) * (1.0 - smoothstep(0.92, 1.0, wv));",
+  "            float trough = smoothstep(0.1, 0.5, wv) * (1.0 - smoothstep(0.5, 0.75, wv));",
+  "            float band = smoothstep(0.04, 0.35, prox) * (1.0 - smoothstep(0.75, 0.95, prox));",
+  "            float brk = smoothstep(0.3, 0.7, nz.x + 0.2 * s1.x);",
+  "            float ck = coastZ * amp * (0.15 + 0.85 * dayL);",
+  "            over(oc, oa, dk ? vec3(0.0, 0.08, 0.2) : vec3(0.2, 0.45, 0.68), trough * band * 0.10 * ck);",
+  "            over(oc, oa, vec3(0.86, 0.97, 1.0), crest * band * (0.12 + 0.88 * brk) * (0.16 + 0.3 * prox) * ck);",
+  "            float wash = 0.70 + 0.08 * sin(zt * 1.7 + nz.x * 4.0);",
+  "            float foam = smoothstep(wash, wash + 0.22, prox + (nz.x - 0.5) * 0.12) * (0.4 + 0.6 * brk);",
+  "            over(oc, oa, vec3(0.95, 0.99, 1.0), foam * 0.5 * ck);",
+  "          }",
+  "        }",
+  "      }",
+  "      // night side: calm, darker water",
+  "      over(oc, oa, vec3(0.0, 0.02, 0.08), (1.0 - dayL) * 0.16 * uWater * iceK);",
+  "    }",
   // Ultra-fine lacquer grain on ocean
   "if (uDeep > 0.0) over(oc, oa, micro.x > 0.0 ? ohC : osC, clamp(abs(micro.x) * 0.07, 0.0, 0.04));",
   "    float oga = abs(grain) * 2.0 * (uDark > 0.5 ? 0.014 : 0.012) * grainAmt;",
@@ -1847,7 +1930,7 @@ function reliefInit(): ReliefGL | null {
     }
 
     const uS: Record<string, WebGLUniformLocation | null> = {};
-    for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uSun", "uDayNight", "uMask", "uMaskXf", "uDeep", "uTexel", "uCtr", "uLod", "uB0", "uB1", "uRot"]) uS[k] = gl.getUniformLocation(progSurface, k);
+    for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uSun", "uDayNight", "uMask", "uMaskXf", "uDeep", "uTexel", "uCtr", "uLod", "uB0", "uB1", "uRot", "uTime", "uWater"]) uS[k] = gl.getUniformLocation(progSurface, k);
     const uA: Record<string, WebGLUniformLocation | null> = {};
     for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase", "uCyclones", "uCycTime", "uCycAge", "uCycPeak", "uSun", "uDayNight"]) uA[k] = gl.getUniformLocation(progAtmo, k);
 
@@ -1890,6 +1973,7 @@ function reliefInit(): ReliefGL | null {
   }
 }
 
+let MASK_KEY = "", MASK_AGE = 0;
 function drawSurfaceOnGlobe(
   ctx: CanvasRenderingContext2D,
   dpr: number, W: number, H: number,
@@ -1927,6 +2011,9 @@ function drawSurfaceOnGlobe(
   gl.uniform1f(st.uS.uZoom, zoom);
   gl.uniform3f(st.uS.uSun, sun[0], sun[1], sun[2]);
   gl.uniform1f(st.uS.uDayNight, dayNight ? 1 : 0);
+  const waveK = waterWaveK(zoom);
+  gl.uniform1f(st.uS.uTime, waterClock() % 3600);
+  gl.uniform1f(st.uS.uWater, waveK);
   // v24: at depth the vector coastline, not the raster, decides land vs water.
   let deep = landPath ? Math.max(0, Math.min(1, (R - 450) / 450)) : 0;
   gl.activeTexture(gl.TEXTURE1);
@@ -1935,6 +2022,14 @@ function drawSurfaceOnGlobe(
     const ms = Math.min(1.5, gdpr);
     const mw = Math.max(1, Math.round((gw / gdpr) * ms)), mh = Math.max(1, Math.round((gh / gdpr) * ms));
     const mc = st.maskCv;
+    const surf = waveK > 0 && zoom > 3;
+    const key = [M.m00, M.m11, M.m20, M.m21, R, cx, cy, mw, mh, surf ? 1 : 0, DETAIL_STATE].join();
+    // Reuse the mask while the view is still (idle animation frames).
+    if (key === MASK_KEY && MASK_AGE < 45) {
+      MASK_AGE++;
+      gl.uniform4f(st.uS.uMaskXf, x0 / gdpr, y0 / gdpr, gdpr / gw, gdpr / gh);
+    } else {
+    MASK_KEY = key; MASK_AGE = 0;
     if (mc.width !== mw || mc.height !== mh) { mc.width = mw; mc.height = mh; }
     const mctx = mc.getContext("2d");
     if (mctx) {
@@ -1942,20 +2037,31 @@ function drawSurfaceOnGlobe(
       mctx.fillStyle = "#000"; mctx.fillRect(0, 0, mw, mh);
       const kx = (mw * gdpr) / gw, ky = (mh * gdpr) / gh;
       mctx.setTransform(kx, 0, 0, ky, (-x0 / gdpr) * kx, (-y0 / gdpr) * ky);
+      if (surf) {
+        // Green channel: soft distance-to-shore ramp for the surf (stacked strokes; Safari has no canvas blur).
+        mctx.lineJoin = "round";
+        const reachPx = Math.min(24, 12 + zoom * 0.6);
+        for (let i = 6; i >= 1; i--) {
+          mctx.strokeStyle = "rgb(0," + Math.round(255 * (1 - (i - 1) / 6.5)) + ",0)";
+          mctx.lineWidth = (reachPx * 2 * i) / 6;
+          mctx.stroke(landPath);
+        }
+      }
       mctx.fillStyle = "#fff"; mctx.fill(landPath, "nonzero");
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mc);
       gl.uniform4f(st.uS.uMaskXf, x0 / gdpr, y0 / gdpr, gdpr / gw, gdpr / gh);
-    } else deep = 0;
+    } else { deep = 0; MASK_KEY = ""; }
+    }
   }
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1i(st.uS.uMask, 1);
   gl.uniform1f(st.uS.uDeep, deep);
   const tx = Math.max(1 / RELIEF_TEXW, 1 / 4096);
   gl.uniform2f(st.uS.uTexel, tx, tx * 2);
-  if (deep > 0) {
+  if (deep > 0 || waveK > 0) {
     const clon = Math.atan2(M.m20, M.m22), clat = Math.asin(Math.max(-1, Math.min(1, M.m21)));
     gl.uniform4f(st.uS.uCtr, clon / TAU + 0.5, 0.5 - clat / Math.PI, clon, clat);
-    const lv = Math.log2(Math.max(64, R / 22));
+    const lv = Math.log2(Math.max(deep > 0 ? 64 : 16, R / 22));
     const f0 = Math.pow(2, Math.floor(lv));
     gl.uniform3f(st.uS.uLod, f0, lv - Math.floor(lv), deep);
     const wrap = (v: number) => ((v % 4096) + 4096) % 4096;
@@ -2776,85 +2882,67 @@ function drawVolcanoes(
       const core = at(0, 0, fh * 0.95 * px2r);
       if (core.vis) puff(core.x, core.y, S * 0.8, "255,236,170", 0.8 * E * glowK);
 
-      // branching lava flows advancing downhill, glowing front, crust forming behind
+      // v28: broad, lobed lava field. All lobes share one crust and one body layer so they merge organically.
       const adv = vsmooth(0.04, 0.8, u);
-      const reach = S * 5.4 * adv * vary * px2r;
+      const reach = S * 5.0 * adv * vary * px2r;
       const nMain = 2 + (vhash(seed * 3.3) > 0.5 ? 1 : 0);
-      type FP = { p: PP; f: number };
-      // Each flow is a narrow ribbon: dark crust banks, a cooling orange body and a thin molten core,
-      // tapering from the vent toward a small bright advancing front.
-      const drawFlow = (pts: FP[], widthK: number, alphaK: number) => {
-        ctx.lineCap = "round"; ctx.lineJoin = "round";
-        const seg = (a: FP, b: FP, w: number, col: string, al: number) => {
-          if (!a.p.vis || !b.p.vis || w <= 0) return;
-          ctx.globalAlpha = vclamp(al);
-          ctx.strokeStyle = col;
-          ctx.lineWidth = w;
-          ctx.beginPath(); ctx.moveTo(a.p.x, a.p.y); ctx.lineTo(b.p.x, b.p.y); ctx.stroke();
-        };
-        const baseW = Math.max(1.1, S * 0.34 * widthK);
-        for (let s = 1; s < pts.length; s++) {
-          const a = pts[s - 1], b = pts[s];
-          const f = b.f;
-          const taper = 1.0 - 0.35 * f;
-          const w = baseW * taper;
-          // crust banks (dark, slightly wider)
-          seg(a, b, w * 1.55, "#3a1a12", E * visK * 0.75 * alphaK);
-        }
-        for (let s = 1; s < pts.length; s++) {
-          const a = pts[s - 1], b = pts[s];
-          const f = b.f;
-          const taper = 1.0 - 0.35 * f;
-          const w = baseW * taper;
-          // cooling: upstream older lava crusts over, the advancing front stays hot
-          const age = vsmooth(0.15, 0.85, u) * (1 - f);
-          const front = vsmooth(0.8, 1.0, f);
-          const heat = vclamp(0.9 - 0.6 * age + 0.3 * front + 0.15 * night);
-          const body = heat > 0.78 ? "#ff9a2e" : heat > 0.58 ? "#f26a1e" : heat > 0.4 ? "#c8431a" : "#8a2c16";
-          seg(a, b, w, body, E * visK * alphaK * (0.85 + 0.15 * night));
-          if (heat > 0.45) {
-            const core = heat > 0.75 ? "#ffe08a" : "#ffb347";
-            seg(a, b, Math.max(0.5, w * 0.38), core, E * visK * alphaK * 0.95);
-          }
-        }
-        const head = pts[pts.length - 1];
-        if (head && head.p.vis && adv < 0.98) puff(head.p.x, head.p.y, Math.max(1.2, baseW * 1.1), "255,196,90", 0.85 * E * glowK * alphaK);
+      type LB = { x: number; y: number; r: number; f: number; h: number };
+      const lobes: LB[] = [];
+      const gp = (along: number, side: number) => proj(P[0] + F.S[0] * along + F.X[0] * side, P[1] + F.S[1] * along + F.X[1] * side, P[2] + F.S[2] * along + F.X[2] * side);
+      const addLobe = (along: number, side: number, r: number, f: number, h: number) => {
+        const p = gp(along, side);
+        if (p.vis) lobes.push({ x: p.x, y: p.y, r: Math.max(0.9, r), f, h });
       };
+      const steps = 9 + Math.round(det * 7);
       for (let f = 0; f < nMain; f++) {
-        const ang = (f - (nMain - 1) / 2) * 0.42 + (vhash(f + seed) - 0.5) * 0.18;
+        const ang = (f - (nMain - 1) / 2) * 0.5 + (vhash(f + seed) - 0.5) * 0.16;
         const ca = Math.cos(ang), sa = Math.sin(ang);
-        const steps = 14 + Math.round(det * 10);
-        const pts: FP[] = [];
-        const len = 0.82 + 0.3 * vhash(f * 2.1 + seed);
-        const meander = 0.6 + 0.8 * vhash(f * 4.7 + seed);
+        const len = 0.7 + 0.4 * vhash(f * 2.1 + seed);
         for (let s = 0; s <= steps; s++) {
           const fr = s / steps;
           const d = fr * reach * len;
-          const wob = (Math.sin(fr * 7.0 * meander + f * 2.1 + seed * 3) * 0.7 + Math.sin(fr * 15 + seed) * 0.3) * S * 0.34 * px2r * fr;
-          const side = d * sa + wob, along = d * ca;
-          pts.push({ p: proj(P[0] + F.S[0] * along + F.X[0] * side, P[1] + F.S[1] * along + F.X[1] * side, P[2] + F.S[2] * along + F.X[2] * side), f: fr });
-        }
-        drawFlow(pts, 1, 1);
-        // branches splitting off midway and later, shorter and thinner
-        const nb = 1 + (det > 0.3 ? 1 : 0) + (fine > 0.4 ? 1 : 0);
-        for (let b = 0; b < nb; b++) {
-          const at0 = 0.3 + 0.22 * b + 0.08 * vhash(b + f + seed);
-          const dir = (b % 2 === 0 ? 1 : -1) * (0.6 + 0.35 * vhash(b * 3 + f + seed));
-          const blen = reach * (0.42 - 0.06 * b) * vsmooth(at0, Math.min(1, at0 + 0.3), adv + 0.02);
-          if (blen <= 0) continue;
-          const bpts: FP[] = [];
-          const bs = 8;
-          const d0 = at0 * reach * len;
-          const wob0 = (Math.sin(at0 * 7.0 * meander + f * 2.1 + seed * 3) * 0.7 + Math.sin(at0 * 15 + seed) * 0.3) * S * 0.34 * px2r * at0;
-          const s0 = d0 * sa + wob0, a0 = d0 * ca;
-          for (let s = 0; s <= bs; s++) {
-            const fr = s / bs;
-            const side = s0 + dir * blen * fr + Math.sin(fr * 5 + b + seed) * S * 0.1 * px2r * fr;
-            const along = a0 + blen * fr * 0.75;
-            bpts.push({ p: proj(P[0] + F.S[0] * along + F.X[0] * side, P[1] + F.S[1] * along + F.X[1] * side, P[2] + F.S[2] * along + F.X[2] * side), f: fr });
+          const wob = Math.sin(fr * 4.0 + f * 2.1 + seed * 3) * S * 0.3 * px2r * fr;
+          const h = vhash(s * 1.9 + f * 7 + seed);
+          // widens as it spreads, with irregular bulges and a rounded toe
+          const r = S * (0.26 + 0.3 * vsmooth(0, 0.8, fr) + 0.12 * vsmooth(0.8, 1, fr)) * (0.8 + 0.4 * h) * (0.6 + 0.4 * adv);
+          const al = d * ca, sd0 = d * sa + wob;
+          addLobe(al, sd0, r, fr, h);
+          if (det > 0.25 && s % 3 === 1 && fr > 0.25) {
+            const sgn = h > 0.5 ? 1 : -1;
+            addLobe(al + r * 0.4 * px2r, sd0 + sgn * r * 0.75 * px2r, r * 0.72, fr, 1 - h);
           }
-          drawFlow(bpts, 0.62, 0.92);
         }
+      }
+      if (lobes.length) {
+        const A = vclamp(E * visK);
+        const cool = vsmooth(0.2, 0.95, u);
+        const layer = (k: number, col: string, a: number, pick?: (l: LB) => number) => {
+          ctx.beginPath();
+          for (const l of lobes) {
+            const rr = l.r * k * (pick ? pick(l) : 1);
+            if (rr < 0.3) continue;
+            ctx.moveTo(l.x + rr, l.y); ctx.arc(l.x, l.y, rr, 0, TAU);
+          }
+          ctx.globalAlpha = vclamp(a); ctx.fillStyle = col; ctx.fill();
+        };
+        for (let i = 0; i < lobes.length; i += 4) puff(lobes[i].x, lobes[i].y, lobes[i].r * 2.6, "255,110,30", (0.14 + 0.2 * night) * E * glowK);
+        layer(1.45, "#2a1610", A * 0.18);
+        layer(1.22, "#3a1c14", A * 0.55);
+        layer(1.0, "#a8361a", A * 0.95);
+        layer(0.82, "#ee6a1e", A * (0.95 - 0.3 * cool));
+        layer(0.45, "#ffa63a", A * 0.85, (l) => 1 - 0.45 * cool * (1 - l.f));
+        // dark crust rafts riding on the flow
+        if (det > 0.2) {
+          ctx.beginPath();
+          for (let i = 1; i < lobes.length; i += 2) {
+            const l = lobes[i];
+            const rr = l.r * (0.18 + 0.22 * l.h + 0.15 * cool);
+            const ox = (l.h - 0.5) * l.r * 0.9, oy = (vhash(i + seed) - 0.5) * l.r * 0.9;
+            ctx.moveTo(l.x + ox + rr, l.y + oy); ctx.ellipse(l.x + ox, l.y + oy, rr, rr * 0.7, l.h * 3, 0, TAU);
+          }
+          ctx.globalAlpha = A * 0.3 * det; ctx.fillStyle = "#6a2414"; ctx.fill();
+        }
+        for (const l of lobes) if (l.f >= 1) puff(l.x, l.y, l.r * 1.1, "255,214,120", 0.7 * E * glowK * (1 - 0.4 * cool));
       }
     } else if (v.style === 1) {
       // ---- Strombolian: barrages of bombs with trails, varied sizes, landing and glowing on the flanks, ash puffs
@@ -2931,15 +3019,16 @@ function drawVolcanoes(
         const f = s / segs;
         const rise = ((t * 0.32 + s * 0.11 + seed) % 1);
         const turb = Math.sin(t * 1.3 + s * 0.8 + seed) * 0.6 + Math.sin(t * 2.7 + s * 1.9 + seed * 2) * 0.4;
-        const wob = turb * S * 0.16 * (0.3 + f);
+        const lowK = 1 - vsmooth(0.1, 0.7, f); // lower stem: lighter and more turbulent
+        const wob = turb * S * (0.16 * (0.3 + f) + 0.22 * lowK);
         const drift = v.wind * S * 0.9 * f * f * px2r;
         const p = at(drift + wob * px2r, Math.cos(t * 0.9 + s + seed) * S * 0.1 * f * px2r, H * f * px2r);
         if (!p.vis) continue;
-        const rad = colW * (0.75 + 1.15 * f) * (0.88 + 0.24 * rise) * (1 + 0.15 * onset * (1 - f));
+        const rad = colW * (0.95 + 0.95 * f) * (0.88 + 0.24 * rise) * (1 + 0.15 * onset * (1 - f));
         const shade = vhash(s * 3.3 + Math.floor(t * 1.5) * 0.37 + seed);
-        const g0 = Math.round(176 + 50 * shade), g1 = Math.round(62 + 26 * shade);
+        const g0 = Math.min(240, Math.round((176 + 50 * shade + 20 * lowK) / 4) * 4), g1 = Math.round((80 + 26 * shade + 70 * lowK) / 4) * 4;
         // shadowed underside
-        apuff(p.x + rx * rad * 0.12 - lsx * rad * 0.2, p.y + rad * 0.36 - lsy * rad * 0.15, rad * 1.25, g1 + "," + (g1 - 4) + "," + (g1 - 6), E * 0.9 * visK);
+        apuff(p.x + rx * rad * 0.12 - lsx * rad * 0.2, p.y + rad * 0.36 - lsy * rad * 0.15, rad * 1.2, g1 + "," + (g1 - 4) + "," + (g1 - 6), E * (0.85 - 0.35 * lowK) * visK);
         // body
         apuff(p.x, p.y, rad * 1.02, Math.round(g0 * 0.74) + "," + Math.round(g0 * 0.72) + "," + Math.round(g0 * 0.7), E * 0.92 * visK);
         // sunlit top
@@ -2952,6 +3041,16 @@ function drawVolcanoes(
           apuff(p.x + rx * side * rad * 0.85, p.y + ry * side * rad * 0.85 - rad * 0.1 + roll * rad * 0.2, lobeR * 1.15, (g1 + 30) + "," + (g1 + 26) + "," + (g1 + 24), E * 0.8 * visK);
           apuff(p.x + rx * side * rad * 0.8 + lsx * lobeR * 0.3, p.y + ry * side * rad * 0.8 - lobeR * 0.35, lobeR * 0.8, (g0 + 8) + "," + (g0 + 4) + "," + g0, E * 0.75 * visK * (1 - 0.45 * night));
           apuff(p.x - rx * side * rad * 0.8, p.y - ry * side * rad * 0.8 + rad * 0.15, lobeR, (g1 + 14) + "," + (g1 + 10) + "," + (g1 + 8), E * 0.7 * visK);
+        }
+        // rolling eddies climbing the lower stem
+        if (lowK > 0.2 && s % 2 === 0) {
+          const ph = (t * 0.8 + s * 0.29 + seed) % 1;
+          const ang = ph * 3.2 + s;
+          const er = rad * (0.35 + 0.3 * ph);
+          const ex = p.x + rx * Math.cos(ang) * rad * 0.95, ey = p.y - ph * rad * 0.9;
+          const ea = Math.sin(ph * Math.PI) * E * visK * lowK;
+          apuff(ex, ey, er, (g1 + 20) + "," + (g1 + 16) + "," + (g1 + 12), ea * 0.8);
+          apuff(ex + lsx * er * 0.3, ey + lsy * er * 0.3, er * 0.65, g0 + "," + (g0 - 4) + "," + (g0 - 8), ea * 0.8 * (1 - 0.5 * night));
         }
         // small turbulent lobes
         if (det > 0.3) {
@@ -3015,7 +3114,7 @@ function drawVolcanoes(
             const nn = -Math.cos(ang) * d * 0.6 - coneH * f * 0.5 * px2r;
             const p = at(ee, nn, (1 - f) * S * 0.5 * px2r);
             if (!p.vis) continue;
-            apuff(p.x, p.y + S * 0.1, S * (0.5 + f * 0.7), "84,74,68", E * 0.55 * visK * (1 - f * 0.3));
+            apuff(p.x, p.y + S * 0.1, S * (0.5 + f * 0.7), "128,118,110", E * 0.45 * visK * (1 - f * 0.3));
             apuff(p.x - S * 0.08, p.y - S * 0.12, S * (0.38 + f * 0.55), "176,166,156", E * 0.55 * visK * (1 - 0.45 * night));
             if (night > 0.2 && f < 0.5) puff(p.x, p.y, S * 0.4, "255,110,40", E * night * 0.35 * visK);
           }
@@ -3124,20 +3223,522 @@ const CITY_VECS = CITY_CLUSTERS.map(([lo, la, w], idx) => ({
   }),
 }));
 
-const OCEAN_CURRENTS: { warm: boolean; pts: [number, number, number][] }[] = ([
-  { warm: true, ll: [[-80,25],[-75,32],[-65,38],[-48,43],[-30,49],[-14,56]] },
-  { warm: true, ll: [[124,22],[131,29],[140,35],[152,38],[168,40],[-175,41]] },
-  { warm: true, ll: [[-110,12],[-135,12],[-165,11],[165,12],[138,14]] },
-  { warm: true, ll: [[-24,10],[-42,10],[-58,13],[-74,17]] },
-  { warm: false, ll: [[-74,-44],[-76,-32],[-78,-20],[-83,-8]] },
-  { warm: false, ll: [[14,-34],[11,-24],[9,-14],[4,-5]] },
-  { warm: true, ll: [[42,-16],[36,-26],[26,-35],[18,-39]] },
-  { warm: false, ll: [[-128,44],[-124,35],[-118,26],[-112,18]] },
-  { warm: false, ll: [[-60,-58],[-20,-56],[25,-54],[75,-55],[130,-56],[175,-57],[-135,-58],[-95,-58]] },
-] as { warm: boolean; ll: [number, number][] }[]).map((c) => ({
-  warm: c.warm,
-  pts: c.ll.map(([lo, la]) => lonLatVec(lo, la)),
-}));
+// v28: single gate for the living-water animation (river flow, currents, waves). v29's Terra Viva toggle will drive this.
+let WATER_ANIM = true;
+// Waves stop animating (and fade out) beyond this zoom; rivers keep flowing a little deeper.
+const WATER_MAX_ZOOM = 60, RIVER_MAX_ZOOM = 120;
+const waterClock = () => (WATER_ANIM ? performance.now() * 0.001 : 0);
+const waterWaveK = (zoom: number) => (WATER_ANIM ? 1 - vsmooth(WATER_MAX_ZOOM * 0.7, WATER_MAX_ZOOM, zoom) : 0);
+type RGB = [number, number, number];
+const rgbS = (c: number[], k = 1, a = 1) => "rgba(" + Math.min(255, Math.round(c[0] * k)) + "," + Math.min(255, Math.round(c[1] * k)) + "," + Math.min(255, Math.round(c[2] * k)) + "," + a.toFixed(3) + ")";
+const mix3 = (a: number[], b: number[], t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const blob = (ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, ang: number, rgb: string, a: number) => {
+  if (a <= 0.004 || rx <= 0.2 || ry <= 0.2) return;
+  const sp = vsprite(rgb);
+  if (!sp) return;
+  ctx.globalAlpha = Math.min(1, a);
+  if (ang === 0) { ctx.drawImage(sp, x - rx, y - ry, rx * 2, ry * 2); return; }
+  const c = Math.cos(ang), s = Math.sin(ang);
+  ctx.transform(c, s, -s, c, x, y);
+  ctx.drawImage(sp, -rx, -ry, rx * 2, ry * 2);
+  ctx.transform(c, -s, s, c, -(c * x + s * y), -(-s * x + c * y));
+};
+
+// Smooth Catmull-Rom curve through lon/lat points, resampled evenly along its length on the sphere.
+type SpherePath = { p: Float32Array; n: Float32Array; cnt: number; len: number; cx: number; cy: number; cz: number; cosR: number };
+function spherePath(ll: number[][], perDeg: number, closed = false, wiggle = 0, seed = 0): SpherePath {
+  const V = ll.map(([lo, la]) => lonLatVec(lo, la));
+  const N = V.length;
+  const get = (i: number) => closed ? V[((i % N) + N) % N] : V[Math.max(0, Math.min(N - 1, i))];
+  const dense: number[][] = [];
+  const segs = closed ? N : N - 1;
+  for (let i = 0; i < segs; i++) {
+    const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+    const sub = 24;
+    for (let s = 0; s < sub; s++) {
+      const t = s / sub, t2 = t * t, t3 = t2 * t;
+      const q = [0, 1, 2].map((j) => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t3));
+      const l = Math.hypot(q[0], q[1], q[2]);
+      dense.push([q[0] / l, q[1] / l, q[2] / l]);
+    }
+  }
+  dense.push(closed ? V[0] : V[N - 1]);
+  const cum = [0];
+  for (let i = 1; i < dense.length; i++) cum.push(cum[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1], dense[i][2] - dense[i - 1][2]));
+  const len = cum[cum.length - 1];
+  const cnt = Math.max(8, Math.ceil((len * 57.3) * perDeg)) + 1;
+  const p = new Float32Array(cnt * 3), n = new Float32Array(cnt * 3);
+  let j = 0;
+  for (let k = 0; k < cnt; k++) {
+    const d = (len * k) / (cnt - 1);
+    while (j < dense.length - 2 && cum[j + 1] < d) j++;
+    const f = vclamp((d - cum[j]) / Math.max(1e-9, cum[j + 1] - cum[j]));
+    for (let c = 0; c < 3; c++) p[k * 3 + c] = dense[j][c] + (dense[j + 1][c] - dense[j][c]) * f;
+  }
+  let mx = 0, my = 0, mz = 0;
+  for (let k = 0; k < cnt; k++) {
+    const a = Math.max(0, k - 1) * 3, b = Math.min(cnt - 1, k + 1) * 3, i = k * 3;
+    const tx = p[b] - p[a], ty = p[b + 1] - p[a + 1], tz = p[b + 2] - p[a + 2];
+    const nx = p[i + 1] * tz - p[i + 2] * ty, ny = p[i + 2] * tx - p[i] * tz, nz = p[i] * ty - p[i + 1] * tx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    n[i] = nx / l; n[i + 1] = ny / l; n[i + 2] = nz / l;
+    mx += p[i]; my += p[i + 1]; mz += p[i + 2];
+  }
+  if (wiggle > 0) {
+    for (let k = 0; k < cnt; k++) {
+      const deg = (len * 57.3 * k) / (cnt - 1), f = k / (cnt - 1);
+      const env = Math.sin(Math.PI * f);
+      const o = (wiggle / 57.3) * env * (Math.sin(deg * 1.9 + seed) * 0.55 + Math.sin(deg * 4.3 + seed * 2.1) * 0.3 + Math.sin(deg * 9.1 + seed * 0.7) * 0.15);
+      for (let c = 0; c < 3; c++) p[k * 3 + c] += n[k * 3 + c] * o;
+    }
+  }
+  const ml = Math.hypot(mx, my, mz) || 1;
+  mx /= ml; my /= ml; mz /= ml;
+  let cosR = 1;
+  for (let k = 0; k < cnt; k++) cosR = Math.min(cosR, p[k * 3] * mx + p[k * 3 + 1] * my + p[k * 3 + 2] * mz);
+  return { p, n, cnt, len, cx: mx, cy: my, cz: mz, cosR: closed ? -1 : cosR };
+}
+// Cheap rejection of a path that lies wholly off screen.
+function pathOnScreen(sp: SpherePath, M: GlobeRot, cx: number, cy: number, R: number, W: number, H: number, pad: number) {
+  const rad = Math.acos(vclamp(sp.cosR, -1, 1));
+  const z = M.m20 * sp.cx + M.m21 * sp.cy + M.m22 * sp.cz;
+  if (z < -Math.sin(Math.min(Math.PI / 2, rad))) return false;
+  const x = cx + (M.m00 * sp.cx + M.m01 * sp.cy + M.m02 * sp.cz) * R, y = cy - (M.m10 * sp.cx + M.m11 * sp.cy + M.m12 * sp.cz) * R;
+  const r = rad * R + pad;
+  return x > -r && y > -r && x < W + r && y < H + r;
+}
+
+// ---- Rivers ----
+// [sediment colour, strength, plume size, delta?, big?]
+type RiverLook = { sed: RGB; k: number; plume: number; delta: boolean; big: number };
+const RL = (sed: RGB, k: number, plume: number, delta: boolean, big: number): RiverLook => ({ sed, k, plume, delta, big });
+const RIVER_LOOK: Record<string, RiverLook> = {
+  yellow_river: RL([206, 152, 62], 0.92, 1.25, true, 0.9),
+  amazon: RL([190, 152, 100], 0.72, 1.4, false, 1.3),
+  mississippi: RL([176, 144, 100], 0.78, 1.25, true, 1.15),
+  missouri: RL([170, 142, 100], 0.6, 0, false, 0.85),
+  ganges: RL([172, 146, 106], 0.62, 1.4, true, 1.15),
+  mekong: RL([168, 138, 98], 0.6, 1.15, true, 1.0),
+  yangtze: RL([160, 142, 108], 0.5, 1.25, false, 1.15),
+  indus: RL([168, 146, 108], 0.5, 1.0, true, 0.9),
+  parana: RL([168, 142, 104], 0.55, 1.2, true, 1.1),
+  orinoco: RL([160, 142, 108], 0.45, 1.2, true, 1.05),
+  nile: RL([140, 150, 120], 0.18, 1.0, true, 1.0),
+  niger: RL([150, 140, 108], 0.35, 1.0, true, 0.95),
+  danube: RL([150, 146, 116], 0.25, 0.95, true, 0.9),
+  volga: RL([140, 146, 120], 0.2, 0.95, true, 0.95),
+  mackenzie: RL([160, 146, 116], 0.45, 1.1, true, 1.0),
+  yukon: RL([164, 150, 124], 0.45, 1.05, true, 0.9),
+  zambezi: RL([150, 140, 110], 0.3, 0.95, true, 0.95),
+  congo: RL([120, 120, 96], 0.25, 1.3, false, 1.25),
+  rhine: RL([140, 146, 124], 0.15, 0.85, false, 0.85),
+  euphrates: RL([160, 146, 112], 0.35, 0.9, false, 0.85),
+  tigris: RL([160, 146, 112], 0.35, 0, false, 0.8),
+  murray: RL([150, 140, 112], 0.3, 0.8, false, 0.8),
+};
+type RiverGeo = { id: string; look: RiverLook; path: SpherePath; seed: number; dir: RGB };
+const RIVER_GEO: Record<number, RiverGeo> = {};
+function riverGeo(idx: number): RiverGeo | null {
+  if (RIVER_GEO[idx]) return RIVER_GEO[idx];
+  const w = WATER_FEATURES[idx];
+  if (!w || !w.pts) return null;
+  const seed = idx * 1.37;
+  const path = spherePath(w.pts, 9, false, 0.16, seed);
+  const e = (path.cnt - 1) * 3, b = Math.max(0, path.cnt - 12) * 3;
+  let dx = path.p[e] - path.p[b], dy = path.p[e + 1] - path.p[b + 1], dz = path.p[e + 2] - path.p[b + 2];
+  const l = Math.hypot(dx, dy, dz) || 1;
+  return (RIVER_GEO[idx] = { id: w.id, look: RIVER_LOOK[w.id] || RL([140, 146, 124], 0.15, 1, false, 1), path, seed, dir: [dx / l, dy / l, dz / l] });
+}
+// Full channel width in px at the mouth: legible at globe view, capped at deep zoom.
+const riverMouthW = (look: RiverLook, zoom: number) => Math.min(20, 3.6 + 2.4 * Math.log2(1 + zoom)) * look.big;
+const riverNight = (x: number, y: number, z: number, sun: RGB, dn: boolean) => (dn ? vsmooth(0.14, -0.22, x * sun[0] + y * sun[1] + z * sun[2]) : 0);
+
+// Sediment plumes, drawn on the sea before land is filled so the coastline trims them and the terminator shades them.
+function drawRiverPlumes(ctx: CanvasRenderingContext2D, pool: number[], M: GlobeRot, cx: number, cy: number, R: number, W: number, H: number, zoom: number, dark: boolean) {
+  const t = waterClock();
+  ctx.save();
+  for (const idx of pool) {
+    if (WATER_FEATURES[idx].kind !== "river") continue;
+    const g = riverGeo(idx);
+    if (!g || g.look.plume <= 0) continue;
+    const e = (g.path.cnt - 1) * 3, P = g.path.p, Nn = g.path.n;
+    const x = P[e], y = P[e + 1], z = P[e + 2];
+    const rz = M.m20 * x + M.m21 * y + M.m22 * z;
+    if (rz < 0.05) continue;
+    const sx = cx + (M.m00 * x + M.m01 * y + M.m02 * z) * R, sy = cy - (M.m10 * x + M.m11 * y + M.m12 * z) * R;
+    const size = Math.min(110, (riverMouthW(g.look, zoom) * 2.6 + R * 0.006) * g.look.plume);
+    if (sx < -size * 2 || sy < -size * 2 || sx > W + size * 2 || sy > H + size * 2) continue;
+    // Local tangent frame projected to screen, so the plume lies flat on the globe.
+    const ax = M.m00 * g.dir[0] + M.m01 * g.dir[1] + M.m02 * g.dir[2], ay = -(M.m10 * g.dir[0] + M.m11 * g.dir[1] + M.m12 * g.dir[2]);
+    const bx = M.m00 * Nn[e] + M.m01 * Nn[e + 1] + M.m02 * Nn[e + 2], by = -(M.m10 * Nn[e] + M.m11 * Nn[e + 1] + M.m12 * Nn[e + 2]);
+    const sea: RGB = dark ? [70, 170, 160] : [150, 205, 190];
+    const inner = mix3(sea, g.look.sed, Math.min(1, g.look.k * 1.25 + 0.1)).map((v) => Math.round(v / 4) * 4).join(",");
+    const outer = mix3(sea, g.look.sed, g.look.k * 0.45).map((v) => Math.round(v / 4) * 4).join(",");
+    const a = (0.4 + 0.35 * g.look.k) * vsmooth(0.05, 0.4, rz);
+    const bend = (vhash(g.seed) - 0.5) * 0.9;
+    ctx.save();
+    ctx.transform(ax * size, ay * size, bx * size, by * size, sx, sy);
+    blob(ctx, 0.6, bend * 0.6, 1.3, 1.35, 0, outer, a * 0.6);
+    blob(ctx, 0.4, bend * 0.3, 0.95, 0.9, 0, inner, a * 0.75);
+    blob(ctx, 0.2, 0, 0.6, 0.42, 0, inner, a);
+    if (WATER_ANIM && zoom > 2.5) {
+      for (let i = 0; i < 5; i++) {
+        const life = (t * 0.07 + i / 5 + g.seed) % 1;
+        const side = (vhash(i + g.seed) - 0.5) * (0.3 + life) + bend * life * 0.7;
+        blob(ctx, 0.1 + life * 1.2, side, 0.25 + life * 0.45, 0.16 + life * 0.3, 0, inner, a * 0.45 * Math.sin(life * Math.PI));
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// Draws one river. state: 0 normal, 1 hover, 2 selected, 3 correct, 4 wrong. Returns true if it is animating on screen.
+function drawRiver(ctx: CanvasRenderingContext2D, idx: number, M: GlobeRot, cx: number, cy: number, R: number, W: number, H: number, zoom: number, dark: boolean, sun: RGB, dn: boolean, state: number, land: Path2D | null): boolean {
+  const g = riverGeo(idx);
+  if (!g) return false;
+  const { path, look, seed } = g;
+  const wM = riverMouthW(look, zoom);
+  const pad = wM * 3 + 20;
+  if (!pathOnScreen(path, M, cx, cy, R, W, H, pad)) return false;
+  const P = path.p, cnt = path.cnt;
+  const pxLen = path.len * R;
+  const spacingPx = pxLen / (cnt - 1);
+  // Find the visible window.
+  const stride = Math.max(1, Math.floor(Math.max(2.2, wM * 0.45) / spacingPx));
+  let k0 = -1, k1 = -1;
+  const scan = Math.max(stride, Math.floor(cnt / 200));
+  for (let k = 0; ; k += scan) {
+    const kk = Math.min(cnt - 1, k), i = kk * 3;
+    const rz = M.m20 * P[i] + M.m21 * P[i + 1] + M.m22 * P[i + 2];
+    if (rz > -0.02) {
+      const x = cx + (M.m00 * P[i] + M.m01 * P[i + 1] + M.m02 * P[i + 2]) * R, y = cy - (M.m10 * P[i] + M.m11 * P[i + 1] + M.m12 * P[i + 2]) * R;
+      const m = pad + spacingPx * scan;
+      if (x > -m && y > -m && x < W + m && y < H + m) { if (k0 < 0) k0 = kk; k1 = kk; }
+    }
+    if (kk === cnt - 1) break;
+  }
+  if (k0 < 0) return false;
+  k0 = Math.max(0, Math.floor((k0 - scan) / stride) * stride); k1 = Math.min(cnt - 1, k1 + scan);
+  // Sample: subdivide further at deep zoom.
+  const stepK = Math.max(stride, (k1 - k0) / 320);
+  const sub = spacingPx > 8 ? Math.min(12, Math.ceil(spacingPx / 6)) : 1;
+  const dk = sub > 1 ? Math.max(1 / sub, (k1 - k0) / 320) : stepK;
+  const X: number[] = [], Y: number[] = [], HW: number[] = [], F: number[] = [], Z: number[] = [], NI: number[] = [];
+  const wS = Math.max(1.3, wM * 0.3);
+  const isMouth = look.plume > 0;
+  for (let kf = k0; ; kf += dk) {
+    const kq = Math.min(k1, kf);
+    const ka = Math.min(cnt - 2, Math.floor(kq)), fr = kq - ka, i = ka * 3;
+    const vx = P[i] + (P[i + 3] - P[i]) * fr, vy = P[i + 1] + (P[i + 4] - P[i + 1]) * fr, vz = P[i + 2] + (P[i + 5] - P[i + 2]) * fr;
+    const rz = M.m20 * vx + M.m21 * vy + M.m22 * vz;
+    if (rz > 0.01) {
+      const f = kq / (cnt - 1);
+      let wid = wS + (wM - wS) * Math.pow(f, 1.25);
+      wid *= 1 + 0.08 * Math.sin(f * 60 + seed) * vsmooth(3, 8, zoom);
+      wid *= 0.35 + 0.65 * vsmooth(0, 0.03, f);
+      if (isMouth && !look.delta) wid *= 1 + 0.7 * vsmooth(0.95, 1, f);
+      if (look.delta) wid *= 1 - 0.35 * vsmooth(0.93, 1, f) * vsmooth(2.5, 5, zoom);
+      X.push(cx + (M.m00 * vx + M.m01 * vy + M.m02 * vz) * R);
+      Y.push(cy - (M.m10 * vx + M.m11 * vy + M.m12 * vz) * R);
+      HW.push(wid * 0.5 * (0.5 + 0.5 * Math.min(1, rz / 0.7)));
+      F.push(f); Z.push(rz); NI.push(riverNight(vx, vy, vz, sun, dn));
+    }
+    if (kq >= k1) break;
+  }
+  const m = X.length;
+  if (m < 2) return false;
+  const NX: number[] = [], NY: number[] = [];
+  for (let k = 0; k < m; k++) {
+    const a = Math.max(0, k - 1), b = Math.min(m - 1, k + 1);
+    const tx = X[b] - X[a], ty = Y[b] - Y[a], tl = Math.hypot(tx, ty) || 1;
+    NX.push(-ty / tl); NY.push(tx / tl);
+  }
+  const ribbon = (scale: number, extra: number, off = 0) => {
+    const pth = new Path2D();
+    for (let k = 0; k < m; k++) {
+      const o = HW[k] * (scale + off) + extra;
+      if (k === 0) pth.moveTo(X[k] + NX[k] * o, Y[k] + NY[k] * o); else pth.lineTo(X[k] + NX[k] * o, Y[k] + NY[k] * o);
+    }
+    for (let k = m - 1; k >= 0; k--) {
+      const o = HW[k] * (off - scale) - extra;
+      pth.lineTo(X[k] + NX[k] * o, Y[k] + NY[k] * o);
+    }
+    pth.closePath();
+    return pth;
+  };
+  const mid = m >> 1;
+  const haze = 0.3 + 0.7 * vsmooth(0.02, 0.45, Z[mid]);
+  const night = (NI[0] + NI[mid] + NI[m - 1]) / 3;
+  const det = vsmooth(3, 9, zoom);
+  const base: RGB = dark ? [52, 150, 196] : [38, 122, 178];
+  const nightC: RGB = dark ? [8, 16, 40] : [16, 28, 64];
+  const lit = (c: number[], ni: number, k = 1): RGB => mix3([c[0] * k, c[1] * k, c[2] * k], nightC, ni * (dark ? 0.55 : 0.4));
+  // Sediment builds up downstream.
+  const colAt = (k: number, kk = 1) => lit(mix3(base, look.sed, look.k * (0.35 + 0.65 * vsmooth(0.05, 0.6, F[k]))), NI[k], kk);
+  const chord = Math.hypot(X[m - 1] - X[0], Y[m - 1] - Y[0]);
+  const fillFor = (kk: number, a: number): string | CanvasGradient => {
+    if (chord < 30) return rgbS(colAt(mid, kk), 1, a);
+    const gr = ctx.createLinearGradient(X[0], Y[0], X[m - 1], Y[m - 1]);
+    gr.addColorStop(0, rgbS(colAt(0, kk), 1, a));
+    gr.addColorStop(0.5, rgbS(colAt(mid, kk), 1, a));
+    gr.addColorStop(1, rgbS(colAt(m - 1, kk), 1, isMouth && k1 === cnt - 1 ? a * 0.55 : a));
+    return gr;
+  };
+  const stateCol = state === 4 ? "255,85,119" : state === 3 ? "125,255,171" : state === 2 ? "255,226,130" : state === 1 ? "170,240,255" : "";
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  const body = ribbon(1, 0);
+  // Soft banks: damp ground fading into the terrain.
+  const bank = dark ? "#06141c" : "#1e3c4a";
+  ctx.fillStyle = bank;
+  ctx.globalAlpha = 0.08 * haze; ctx.fill(ribbon(1.25, 1.6 + wM * 0.35));
+  ctx.globalAlpha = 0.12 * haze; ctx.fill(ribbon(1.12, 0.9 + wM * 0.18));
+  ctx.globalAlpha = 0.2 * haze; ctx.fill(ribbon(1.04, 0.5 + wM * 0.06));
+  if (stateCol) {
+    ctx.strokeStyle = "rgb(" + stateCol + ")";
+    ctx.globalAlpha = state === 1 ? 0.25 : 0.35; ctx.lineWidth = state === 1 ? 5 : 8; ctx.stroke(body);
+    ctx.globalAlpha = state === 1 ? 0.4 : 0.6; ctx.lineWidth = state === 1 ? 2.5 : 4; ctx.stroke(body);
+  }
+  // Delta distributaries fan out over land before the mouth.
+  if (look.delta && det > 0.05 && k1 === cnt - 1) {
+    const reachPx = Math.min(wM * 5, pxLen * 0.1);
+    let ka = m - 1, acc = 0;
+    while (ka > 0 && acc < reachPx) { acc += Math.hypot(X[ka] - X[ka - 1], Y[ka] - Y[ka - 1]); ka--; }
+    const ex = X[m - 1], ey = Y[m - 1];
+    let dx = ex - X[ka], dy = ey - Y[ka];
+    const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+    const col = rgbS(colAt(m - 1, 0.95), 1, 1);
+    const nb = 4;
+    ctx.save();
+    if (land) ctx.clip(land);
+    for (let b = 0; b < nb; b++) {
+      const s = (b < 2 ? -1 : 1) * (b % 2 === 0 ? 0.32 : 0.62) * (0.85 + 0.3 * vhash(b + seed));
+      const st = Math.min(m - 1, ka + Math.round((m - 1 - ka) * (b % 2 === 0 ? 0.35 : 0.05)));
+      const sx = X[st], sy = Y[st];
+      const tx = ex - dy * s * dl - dx * dl * Math.abs(s) * 0.25, ty = ey + dx * s * dl - dy * dl * Math.abs(s) * 0.25;
+      const qx = sx + dx * dl * 0.45 - dy * s * dl * 0.25, qy = sy + dy * dl * 0.45 + dx * s * dl * 0.25;
+      const bw = Math.max(0.9, HW[ka] * 1.0);
+      const pts: number[][] = [];
+      for (let q = 0; q <= 10; q++) {
+        const v = q / 10, iv = 1 - v;
+        const wig = Math.sin(v * 7 + b * 2 + seed) * dl * 0.035 * Math.sin(v * Math.PI);
+        pts.push([iv * iv * sx + 2 * iv * v * qx + v * v * tx - dy * wig, iv * iv * sy + 2 * iv * v * qy + v * v * ty + dx * wig]);
+      }
+      const pth = new Path2D();
+      for (let q = 0; q <= 10; q++) { const o = bw * (0.75 - 0.4 * q / 10); pth.lineTo(pts[q][0] - dy * o, pts[q][1] + dx * o); }
+      for (let q = 10; q >= 0; q--) { const o = bw * (0.75 - 0.4 * q / 10); pth.lineTo(pts[q][0] + dy * o, pts[q][1] - dx * o); }
+      pth.closePath();
+      ctx.strokeStyle = bank; ctx.globalAlpha = 0.14 * det * haze; ctx.lineWidth = 2.5; ctx.stroke(pth);
+      ctx.fillStyle = col; ctx.globalAlpha = 0.9 * det * haze; ctx.fill(pth);
+      if (WATER_ANIM && zoom < RIVER_MAX_ZOOM) {
+        ctx.beginPath();
+        for (const p of pts) ctx.lineTo(p[0], p[1]);
+        ctx.setLineDash([bw * 2.5, bw * 9]); ctx.lineDashOffset = -(waterClock() * 10 + b * 5);
+        ctx.strokeStyle = dark ? "#fff4dc" : "#ffffff"; ctx.globalAlpha = 0.2 * det * haze * (1 - night); ctx.lineWidth = Math.max(0.5, bw * 0.35); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 0.93 * haze;
+  ctx.fillStyle = fillFor(0.86, 1);
+  ctx.fill(body);
+  ctx.globalAlpha = 0.75 * haze;
+  ctx.fillStyle = fillFor(1.05, 1);
+  ctx.fill(ribbon(0.68, 0));
+  // Sky reflection along the channel.
+  ctx.globalAlpha = (0.16 - 0.06 * det) * haze * (1 - 0.7 * night);
+  ctx.fillStyle = look.k > 0.5 ? "#fff0d0" : "#d8f4ff";
+  ctx.fill(ribbon(0.3, 0, 0.12));
+  if (det > 0.05) {
+    // Lit bank on one side at high zoom.
+    ctx.globalAlpha = 0.22 * det * haze * (1 - 0.7 * night);
+    ctx.strokeStyle = dark ? "#f0e2c0" : "#fffaf0"; ctx.lineWidth = Math.max(0.6, wM * 0.07);
+    ctx.beginPath();
+    for (let k = 0; k < m; k++) { const o = HW[k] + 0.4; if (k === 0) ctx.moveTo(X[k] - NX[k] * o, Y[k] - NY[k] * o); else ctx.lineTo(X[k] - NX[k] * o, Y[k] - NY[k] * o); }
+    ctx.stroke();
+  }
+
+  // Downstream flow: streaks anchored along the river, each with a stable lane, length and speed.
+  const live = WATER_ANIM && zoom < RIVER_MAX_ZOOM;
+  if (live) {
+    const t = waterClock();
+    const f0 = F[0], f1 = F[m - 1];
+    const at = (f: number) => {
+      const u = vclamp((f - f0) / Math.max(1e-9, f1 - f0)) * (m - 1);
+      const k = Math.min(m - 2, Math.floor(u)), r = u - k;
+      return k + r;
+    };
+    const lerp = (A: number[], u: number) => { const k = Math.min(m - 2, Math.floor(u)); return A[k] + (A[k + 1] - A[k]) * (u - k); };
+    // Spacing in world units, chosen per octave of zoom so streaks stay put while panning.
+    const gapPx = Math.max(9, wM * 2.6);
+    const cells = Math.pow(2, Math.round(Math.log2(Math.max(4, pxLen / gapPx))));
+    const speed = (14 + wM * 1.3) / pxLen; // fraction of river per second
+    const lanes = det > 0.3 ? 3 : 1;
+    const lightC = look.k > 0.5 ? "#fff1d6" : "#dcf5ff";
+    const darkC = look.k > 0.5 ? "#5a3c1c" : "#0a3a60";
+    const groups: Path2D[] = [new Path2D(), new Path2D(), new Path2D()];
+    const glints = new Path2D();
+    let anyG = false;
+    for (let ln = 0; ln < lanes; ln++) {
+      const shift = t * speed * (1 + ln * 0.18) * cells + ln * 0.37;
+      const c0 = Math.floor(f0 * cells - shift) - 1, c1 = Math.ceil(f1 * cells - shift);
+      for (let c = Math.max(c0, c1 - 160); c <= c1; c++) {
+        const h = vhash(c * 1.13 + ln * 7.1 + seed), h2 = vhash(c * 2.71 + ln * 3.3 + seed);
+        const fa = (c + shift + h * 0.6) / cells;
+        const fb = fa + (0.35 + 0.45 * h2) / cells;
+        if (fb < f0 || fa > f1) continue;
+        const ua = at(fa), ub = at(fb);
+        const kk = Math.round(ua);
+        if (NI[kk] > 0.6) continue;
+        const lane = (h2 - 0.5) * 1.0;
+        const grp = groups[h < 0.3 ? 2 : h < 0.65 ? 1 : 0];
+        const nseg = det > 0.3 ? 3 : 1;
+        for (let s = 0; s <= nseg; s++) {
+          const u = ua + ((ub - ua) * s) / nseg, o = lerp(HW, u) * lane;
+          const x = lerp(X, u) + lerp(NX, u) * o, y = lerp(Y, u) + lerp(NY, u) * o;
+          if (s === 0) grp.moveTo(x, y); else grp.lineTo(x, y);
+        }
+        if (h > 0.55 && NI[kk] < 0.3) {
+          const tw = Math.sin(t * 2.6 + h2 * 40);
+          if (tw > 0.3) {
+            const u = (ua + ub) / 2, hw = lerp(HW, u), o = -hw * lane * 0.8;
+            const x = lerp(X, u) + lerp(NX, u) * o, y = lerp(Y, u) + lerp(NY, u) * o;
+            const r = Math.max(0.55, Math.min(1.8, hw * 0.22)) * tw;
+            glints.moveTo(x + r, y); glints.arc(x, y, r, 0, TAU); anyG = true;
+          }
+        }
+      }
+    }
+    const lw = Math.max(0.6, Math.min(2.6, lerp(HW, mid) * (lanes > 1 ? 0.22 : 0.5)));
+    const fa = haze * (1 - 0.7 * night);
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = lightC; ctx.globalAlpha = 0.42 * fa; ctx.stroke(groups[0]);
+    ctx.globalAlpha = 0.24 * fa; ctx.lineWidth = lw * 1.5; ctx.stroke(groups[1]);
+    ctx.strokeStyle = darkC; ctx.globalAlpha = 0.22 * fa; ctx.lineWidth = lw * 1.3; ctx.stroke(groups[2]);
+    if (anyG) { ctx.fillStyle = "#fffbea"; ctx.globalAlpha = 0.8 * fa; ctx.fill(glints); }
+  }
+  // Where the river meets the sea, a soft blend over the channel end.
+  if (isMouth && k1 === cnt - 1) {
+    const c = mix3(colAt(m - 1), dark ? [70, 170, 160] : [150, 205, 190], 0.35).map((v) => Math.round(v / 8) * 8).join(",");
+    const r = HW[m - 1] * 3.2;
+    blob(ctx, X[m - 1], Y[m - 1], r, r, 0, c, 0.6 * haze);
+  }
+  if (stateCol) {
+    ctx.globalAlpha = state === 1 ? 0.35 : 0.6;
+    ctx.fillStyle = "rgb(" + stateCol + ")";
+    ctx.fill(body);
+  }
+  ctx.restore();
+  return live;
+}
+
+// ---- Ocean currents (points run in the direction of flow) ----
+type CurDef = { warm: boolean; wide?: boolean; loop?: boolean; ll: [number, number][] };
+const OCEAN_CURRENTS = ([
+  { warm: true, ll: [[-81,24],[-79.5,28],[-75,33],[-66,38],[-50,42],[-32,48],[-16,55],[-4,60],[4,64]] }, // Gulf Stream -> North Atlantic Drift
+  { warm: true, ll: [[124,20],[129,28],[136,32],[143,35],[156,38],[172,40],[-165,42],[-145,44],[-130,46]] }, // Kuroshio -> North Pacific
+  { warm: true, wide: true, ll: [[-108,13],[-135,13],[-165,12],[165,13],[136,15]] }, // N Equatorial Pacific
+  { warm: true, ll: [[-22,14],[-40,13],[-57,14],[-72,16],[-84,21]] }, // N Equatorial Atlantic -> Caribbean
+  { warm: false, ll: [[-77,-44],[-76,-32],[-79,-20],[-84,-8],[-88,-2]] }, // Humboldt
+  { warm: false, ll: [[15,-34],[11,-25],[9,-16],[3,-8]] }, // Benguela
+  { warm: true, ll: [[41,-15],[37,-25],[28,-34],[19,-38]] }, // Agulhas
+  { warm: false, ll: [[-128,45],[-125,36],[-120,27],[-113,19]] }, // California
+  { warm: false, wide: true, loop: true, ll: [[-62,-58],[-25,-55],[20,-52],[70,-53],[120,-55],[170,-57],[-135,-58],[-95,-59]] }, // Antarctic Circumpolar
+  { warm: false, ll: [[-12,42],[-13,36],[-17,29],[-20,22],[-23,16]] }, // Canary
+  { warm: false, ll: [[162,53],[155,47],[147,41]] }, // Oyashio
+  { warm: false, ll: [[-60,58],[-54,52],[-49,45]] }, // Labrador
+  { warm: true, ll: [[-33,-9],[-37,-17],[-43,-25],[-50,-33],[-53,-38]] }, // Brazil
+  { warm: true, ll: [[152,-18],[155,-26],[154,-32],[152,-38]] }, // East Australian
+  { warm: true, ll: [[8,-6],[-8,-5],[-22,-5],[-32,-6]] }, // S Equatorial Atlantic
+  { warm: true, ll: [[105,-12],[85,-12],[65,-12],[51,-12]] }, // S Equatorial Indian
+  { warm: true, wide: true, ll: [[-90,-4],[-115,-5],[-145,-6],[-172,-7],[165,-8]] }, // S Equatorial Pacific
+  { warm: true, ll: [[140,6],[165,6],[-170,6],[-140,6],[-108,6]] }, // Equatorial Countercurrent
+  { warm: false, ll: [[100,-36],[108,-28],[110,-20]] }, // West Australian
+] as CurDef[]).map((c, i) => ({ ...c, i, path: spherePath(c.ll, 0.8, !!c.loop, c.loop ? 0 : 0.5, i * 2.3) }));
+
+function drawCurrents(ctx: CanvasRenderingContext2D, M: GlobeRot, cx: number, cy: number, R: number, W: number, H: number, zoom: number, dark: boolean, boost: number) {
+  const zFade = (1 - 0.6 * vsmooth(5, 14, zoom)) * (1 - vsmooth(14, 24, zoom));
+  if (zFade <= 0.01) return;
+  const t = waterClock();
+  const A = boost * zFade;
+  // Half-width of a current on the sphere (radians), easing down as we zoom in.
+  const half = 0.05 / Math.pow(Math.max(1, zoom), 0.45);
+  ctx.save();
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const cur of OCEAN_CURRENTS) {
+    const sp = cur.path;
+    if (!pathOnScreen(sp, M, cx, cy, R, W, H, half * R * 2)) continue;
+    const hw = half * (cur.wide ? 1.5 : 1);
+    const P = sp.p, N = sp.n, cnt = sp.cnt;
+    const tint = cur.warm ? (dark ? "255,150,110" : "245,130,80") : (dark ? "120,220,255" : "30,110,200");
+    const streak = cur.warm ? (dark ? "#ffd2b0" : "#f59a68") : (dark ? "#c8f2ff" : "#f2fbff");
+    const pos = (u: number, off: number, out: number[]) => {
+      const q = (cur.loop ? ((u % 1) + 1) % 1 : vclamp(u)) * (cnt - 1);
+      const k = Math.min(cnt - 2, Math.floor(q)), r = q - k, i = k * 3;
+      const x = P[i] + (P[i + 3] - P[i]) * r + N[i] * off, y = P[i + 1] + (P[i + 4] - P[i + 1]) * r + N[i + 1] * off, z = P[i + 2] + (P[i + 5] - P[i + 2]) * r + N[i + 2] * off;
+      out[0] = cx + (M.m00 * x + M.m01 * y + M.m02 * z) * R;
+      out[1] = cy - (M.m10 * x + M.m11 * y + M.m12 * z) * R;
+      out[2] = M.m20 * x + M.m21 * y + M.m22 * z;
+      return out;
+    };
+    const env = (u: number, z: number) => (cur.loop ? 1 : vsmooth(0, 0.18, u) * vsmooth(1, 0.78, u)) * vsmooth(0.05, 0.5, z);
+    const o = [0, 0, 0], o2 = [0, 0, 0];
+    // Broad, edgeless temperature tint.
+    const nb = Math.max(4, Math.ceil(sp.len / (hw * 0.9)));
+    const tintA = (cur.warm ? (dark ? 0.085 : 0.1) : (dark ? 0.09 : 0.11)) * A;
+    for (let b = 0; b < nb; b++) {
+      const u = (b + 0.5) / nb;
+      pos(u, 0, o);
+      if (o[2] < 0.05) continue;
+      const r = hw * R * 1.7;
+      if (o[0] < -r || o[1] < -r || o[0] > W + r || o[1] > H + r) continue;
+      const ang = Math.atan2(o[1] - cy, o[0] - cx);
+      blob(ctx, o[0], o[1], r * Math.max(0.3, o[2]), r, o[2] > 0.97 ? 0 : ang || 1e-4, tint, tintA * env(u, o[2]));
+    }
+    if (!WATER_ANIM) continue;
+    // Streaming filaments: tapered comets drifting downstream, batched by brightness.
+    const gap = Math.max(hw * 2.4, 34 / R);
+    const cells = Math.max(3, Math.round(sp.len / gap));
+    const lanes = zoom > 2 ? 4 : 3;
+    const speed = (hw * 0.55) / sp.len;
+    const heads = [new Path2D(), new Path2D()], tails = [new Path2D(), new Path2D()];
+    for (let ln = 0; ln < lanes; ln++) {
+      const laneOff = ((ln + 0.5) / lanes - 0.5) * 1.5;
+      const shift = t * speed * (1 - Math.abs(laneOff) * 0.6) * cells;
+      for (let c = 0; c < cells; c++) {
+        const h = vhash(c * 1.7 + ln * 5.3 + cur.i * 11.1);
+        const u = (((c + shift + h) / cells) % 1);
+        const len = (0.55 + 0.5 * h) / cells;
+        const off = (laneOff + (vhash(c + ln * 9.1 + cur.i) - 0.5) * 0.5 + 0.15 * Math.sin(u * 30 + t * 0.3)) * hw;
+        pos(u, off, o);
+        if (o[2] < 0.08 || o[0] < -40 || o[1] < -40 || o[0] > W + 40 || o[1] > H + 40) continue;
+        const e = env(u, o[2]);
+        if (e < 0.15) continue;
+        const bi = e > 0.6 ? 0 : 1;
+        const u0 = cur.loop ? u - len : Math.max(0, u - len);
+        const um = (u0 + u) / 2;
+        pos(u0, off, o2); tails[bi].moveTo(o2[0], o2[1]);
+        pos((u0 + um) / 2, off, o2); tails[bi].lineTo(o2[0], o2[1]);
+        pos(um, off, o2); tails[bi].lineTo(o2[0], o2[1]);
+        heads[bi].moveTo(o2[0], o2[1]);
+        pos((um + u) / 2, off, o2); heads[bi].lineTo(o2[0], o2[1]);
+        heads[bi].lineTo(o[0], o[1]);
+      }
+    }
+    const lw = Math.max(0.8, Math.min(2.2, hw * R * 0.11));
+    const sA = (dark ? 0.2 : 0.36) * A;
+    ctx.strokeStyle = streak;
+    for (let bi = 0; bi < 2; bi++) {
+      const k = bi === 0 ? 1 : 0.5;
+      ctx.lineWidth = lw * 0.8; ctx.globalAlpha = Math.min(1, sA * 0.4 * k); ctx.stroke(tails[bi]);
+      ctx.lineWidth = lw * 2.6; ctx.globalAlpha = Math.min(1, sA * 0.22 * k); ctx.stroke(heads[bi]);
+      ctx.lineWidth = lw; ctx.globalAlpha = Math.min(1, sA * k); ctx.stroke(heads[bi]);
+    }
+  }
+  ctx.restore();
+}
 
 const AIR_CORRIDORS: { a: [number, number, number]; b: [number, number, number]; spd: number; ph: number }[] = ([
   [-74,40.7, -0.1,51.5, 0.017, 0.12],
@@ -5245,6 +5846,8 @@ export default function WorldMap() {
   const cycloneLiveRef = useRef<boolean>(false);
   const volcanoLiveRef = useRef<boolean>(false);
   const riverLiveRef = useRef<boolean>(false);
+  const waterVisibleRef = useRef<boolean>(true);
+  const waterProbeRef = useRef<string>("");
   cloudsRef.current = clouds;
   const toggleClouds = () => { setCloudsState((c) => { const next = !c; cloudsRef.current = next; saveClouds(next); return next; }); };
   const [dayNight, setDayNightState] = useState<boolean>(loadDayNight);
@@ -6184,36 +6787,11 @@ export default function WorldMap() {
     ctx.lineWidth = Math.min(2.1, 1.25 + Math.sqrt(zCoast) * 0.22);
     ctx.stroke(allLand);
 
-    // 7b. Animated ocean currents (delicate flowing streamlines, enhanced in Waters mode)
-    if (g.zoom < 24) {
-      const nowSec = performance.now() * 0.001;
-      const inWaters = dialRef.current.tab === "waters";
-      const curAlpha = (inWaters ? (dark ? 0.38 : 0.32) : (dark ? 0.17 : 0.14)) * (g.zoom > 5 ? Math.max(0.25, 1 - (g.zoom - 5) / 14) : 1) * (g.zoom > 16 ? (24 - g.zoom) / 8 : 1);
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineWidth = inWaters ? 1.55 : 1.05;
-      ctx.setLineDash([7, 13]);
-      ctx.lineDashOffset = -(nowSec * 15) % 20;
-      for (let ci = 0; ci < OCEAN_CURRENTS.length; ci++) {
-        const cur = OCEAN_CURRENTS[ci];
-        ctx.strokeStyle = cur.warm
-          ? (dark ? `rgba(255,186,128,${curAlpha.toFixed(3)})` : `rgba(220,120,64,${curAlpha.toFixed(3)})`)
-          : (dark ? `rgba(128,228,255,${curAlpha.toFixed(3)})` : `rgba(28,128,186,${curAlpha.toFixed(3)})`);
-        ctx.beginPath();
-        let pen = false;
-        const steps = (cur.pts.length - 1) * 8;
-        for (let s = 0; s <= steps; s++) {
-          const v = samplePolylineVec(cur.pts, s / steps);
-          const vz = M.m20 * v[0] + M.m21 * v[1] + M.m22 * v[2];
-          if (vz > 0.02) {
-            const sx = cx + (M.m00 * v[0] + M.m01 * v[1] + M.m02 * v[2]) * R;
-            const sy = cy - (M.m10 * v[0] + M.m11 * v[1] + M.m12 * v[2]) * R;
-            if (!pen) { ctx.moveTo(sx, sy); pen = true; } else ctx.lineTo(sx, sy);
-          } else { pen = false; }
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
+    // 7b. v28: ocean currents as soft temperature tints with streaming filaments (stronger in Waters mode).
+    if (g.zoom < 24) drawCurrents(ctx, M, cx, cy, R, W, H, g.zoom, dark, dialRef.current.tab === "waters" ? 1.4 : 1);
+    {
+      const wgP = activeWaterGroup();
+      if (wgP) drawRiverPlumes(ctx, WATER_POOLS[wgP], M, cx, cy, R, W, H, g.zoom, dark);
     }
 
     // 8. Countries (vivid continent palettes, Russia deep crimson, razor-sharp zoom-adaptive borders)
@@ -6271,6 +6849,25 @@ export default function WorldMap() {
     const sunVec = getSubsolarVec(Date.now());
     const dnOn = dayNightRef.current;
     drawSurfaceOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, sunVec, dnOn, R > 450 ? allLand : null);
+    // Only keep animating waves while sunlit water is on screen.
+    if (waterWaveK(g.zoom) > 0) {
+      const pk = [M.m20.toFixed(5), M.m21.toFixed(5), Math.round(R), dnOn, Math.floor(Date.now() / 60000)].join();
+      if (pk !== waterProbeRef.current) {
+        waterProbeRef.current = pk;
+        let vis = false;
+        for (let i = 0; i < 25 && !vis; i++) {
+          const px = fullCover ? ((i % 5) + 0.5) / 5 * W : cx + (((i % 5) - 2) / 3) * R;
+          const py = fullCover ? (Math.floor(i / 5) + 0.5) / 5 * H : cy + ((Math.floor(i / 5) - 2) / 3) * R;
+          const nx = (px - cx) / R, ny = -(py - cy) / R, rr = nx * nx + ny * ny;
+          if (rr >= 1) continue;
+          const nz = Math.sqrt(1 - rr);
+          const sd = (M.m00 * nx + M.m10 * ny + M.m20 * nz) * sunVec[0] + (M.m01 * nx + M.m11 * ny + M.m21 * nz) * sunVec[1] + (M.m02 * nx + M.m12 * ny + M.m22 * nz) * sunVec[2];
+          if (dnOn && sd < -0.1 && g.zoom >= 24) continue;
+          if (!fullCover || !ctx.isPointInPath(allLand, px * dpr, py * dpr)) vis = true;
+        }
+        waterVisibleRef.current = vis;
+      }
+    }
 
     // 8b-lights. Warm golden city lights glowing on the night side
     if (dnOn) {
@@ -6677,99 +7274,9 @@ export default function WorldMap() {
         const isHovW = hoverWater === idx && !isSelW;
         const isWrongW = isWaterQuiz && !!wf && wf.i === idx && !isSelW;
         if (w.kind === "river" && w.xyz) {
-          const arr = w.xyz;
-          const n = arr.length / 3;
-          ctx.beginPath();
-          let penDown = false;
-          for (let j = 0; j < n; j++) {
-            const i3 = j * 3;
-            const vx = arr[i3], vy = arr[i3 + 1], vz = arr[i3 + 2];
-            const rz = M.m20 * vx + M.m21 * vy + M.m22 * vz;
-            if (rz > 0.035) {
-              const sx = cx + (M.m00 * vx + M.m01 * vy + M.m02 * vz) * R;
-              const sy = cy - (M.m10 * vx + M.m11 * vy + M.m12 * vz) * R;
-              if (!penDown) { ctx.moveTo(sx, sy); penDown = true; }
-              else ctx.lineTo(sx, sy);
-            } else {
-              penDown = false;
-            }
-          }
-          ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          const rw = Math.max(1.8, Math.min(4.0, 2.0 * Math.pow(g.zoom, 0.25)));
-          ctx.strokeStyle = isWrongW
-            ? "rgba(255,77,109,0.55)"
-            : isSelW
-              ? (isWaterQuiz && qz!.phase === "correct" ? "rgba(125,255,171,0.62)" : "rgba(255,232,140,0.65)")
-              : isHovW
-                ? "rgba(140,242,255,0.55)"
-                : (dark ? "rgba(56,224,255,0.34)" : "rgba(12,135,198,0.30)");
-          ctx.lineWidth = rw * (isSelW || isWrongW ? 3.2 : 2.3);
-          ctx.stroke();
-          ctx.strokeStyle = isWrongW
-            ? "#ff5577"
-            : isSelW
-              ? (isWaterQuiz && qz!.phase === "correct" ? "#7dffab" : "#fff2b2")
-              : isHovW
-                ? "#bff8ff"
-                : (dark ? "#54eaff" : "#0b7cb8");
-          ctx.lineWidth = rw * (isSelW || isWrongW ? 1.35 : 0.95);
-          ctx.stroke();
-          // v26: gentle current flowing from source to mouth (points are ordered source -> mouth).
-          if (!isWaterQuiz || true) {
-            const pts: { x: number; y: number; on: boolean }[] = [];
-            let anyOn = false;
-            for (let j = 0; j < n; j++) {
-              const i3 = j * 3;
-              const vx = arr[i3], vy = arr[i3 + 1], vz = arr[i3 + 2];
-              const z2 = M.m20 * vx + M.m21 * vy + M.m22 * vz;
-              const on = z2 > 0.035;
-              anyOn = anyOn || on;
-              pts.push({ x: cx + (M.m00 * vx + M.m01 * vy + M.m02 * vz) * R, y: cy - (M.m10 * vx + M.m11 * vy + M.m12 * vz) * R, on });
-            }
-            if (anyOn) {
-              riverLiveRef.current = true;
-              const cum = [0];
-              for (let j = 1; j < n; j++) cum.push(cum[j - 1] + (pts[j].on && pts[j - 1].on ? Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y) : 0));
-              const total = cum[n - 1];
-              const at = (d: number) => {
-                let lo = 0, hi = n - 1;
-                while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
-                const seg = cum[hi] - cum[lo];
-                const f = seg > 1e-6 ? (d - cum[lo]) / seg : 0;
-                return { x: pts[lo].x + (pts[hi].x - pts[lo].x) * f, y: pts[lo].y + (pts[hi].y - pts[lo].y) * f, on: pts[lo].on && pts[hi].on, f: lo / Math.max(1, n - 1) };
-              };
-              if (total > 6) {
-                const spacing = Math.max(11, rw * 5.5);
-                const speed = spacing * 0.42; // px per second, downstream
-                const phase = ((performance.now() * 0.001 * speed) % spacing);
-                const dashLen = spacing * 0.42;
-                ctx.save();
-                ctx.lineCap = "round";
-                for (let d = phase - spacing; d < total; d += spacing) {
-                  const a0 = Math.max(0, d), a1 = Math.min(total, d + dashLen);
-                  if (a1 - a0 < 0.8) continue;
-                  const steps = Math.max(1, Math.ceil((a1 - a0) / 3));
-                  const q0 = at(a0);
-                  const edge = Math.min(1, a0 / (spacing * 1.2), (total - a1) / (spacing * 1.2) + 0.15);
-                  ctx.beginPath();
-                  let pen = false;
-                  for (let s2 = 0; s2 <= steps; s2++) {
-                    const q = at(a0 + ((a1 - a0) * s2) / steps);
-                    if (!q.on) { pen = false; continue; }
-                    if (!pen) { ctx.moveTo(q.x, q.y); pen = true; } else ctx.lineTo(q.x, q.y);
-                  }
-                  const widen = 0.75 + 0.7 * q0.f; // widens toward the mouth
-                  ctx.globalAlpha = 0.85 * Math.max(0, edge);
-                  ctx.strokeStyle = isWrongW ? "#ffd0da" : isSelW ? "#fffbe6" : (dark ? "#e6fdff" : "#e8fbff");
-                  if (!dark && !isSelW && !isWrongW) ctx.strokeStyle = "#d8f6ff";
-                  ctx.lineWidth = rw * (isSelW ? 1.25 : 0.9) * widen;
-                  ctx.stroke();
-                }
-                ctx.restore();
-              }
-            }
-          }
+          // v28: realistic flowing rivers (see drawRiver).
+          const rs = isWrongW ? 4 : isSelW ? (isWaterQuiz && qz!.phase === "correct" ? 3 : 2) : isHovW ? 1 : 0;
+          if (drawRiver(ctx, idx, M, cx, cy, R, W, H, g.zoom, dark, sunVec, dnOn, rs, allLand)) riverLiveRef.current = true;
         } else {
           const rz = M.m20 * w.vx + M.m21 * w.vy + M.m22 * w.vz;
           if (rz <= 0.08) continue;
@@ -6977,7 +7484,8 @@ export default function WorldMap() {
       const smooth = idle && (
         (cloudsRef.current && cycloneLiveRef.current && zz < 14) ||
         (volcanoLiveRef.current && zz < 150) ||
-        (riverLiveRef.current && zz < 120)
+        riverLiveRef.current ||
+        (waterWaveK(zz) > 0 && waterVisibleRef.current)
       );
       if (smooth) {
         const now = performance.now();
