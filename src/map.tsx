@@ -1301,6 +1301,7 @@ const SURFACE_FS = [
   "uniform mat2 uRot;",
   "uniform float uTime;",
   "uniform float uWater;",
+  "uniform vec4 uSeason;",
   "float iHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
   "float iNoise(vec2 p) {",
   "  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);",
@@ -1321,6 +1322,18 @@ const SURFACE_FS = [
   "  vec3 r = nD(base + (uRot * rel) * fq); r.yz = r.yz * uRot; return r;",
   "}",
   "void over(inout vec3 c, inout float a, vec3 k, float w) { c = k * w + c * (1.0 - w); a = w + a * (1.0 - w); }",
+  "float ell(vec2 p, vec2 c, vec2 r) { vec2 d = (p - c) / r; return 1.0 - smoothstep(0.55, 1.15, dot(d, d)); }",
+  "float forestAt(vec2 p) {",
+  "  float f = ell(p, vec2(-63.0, -5.0), vec2(13.0, 8.0));",
+  "  f = max(f, ell(p, vec2(20.0, 0.0), vec2(9.0, 5.0)));",
+  "  f = max(f, ell(p, vec2(103.0, 12.0), vec2(7.0, 12.0)));",
+  "  f = max(f, ell(p, vec2(112.0, 0.0), vec2(16.0, 6.0)));",
+  "  f = max(f, ell(p, vec2(141.0, -5.0), vec2(9.0, 4.0)));",
+  "  f = max(f, ell(p, vec2(-124.0, 50.0), vec2(5.0, 9.0)));",
+  "  f = max(f, ell(p, vec2(-100.0, 56.0), vec2(42.0, 6.0)));",
+  "  f = max(f, ell(p, vec2(80.0, 59.0), vec2(62.0, 6.0)));",
+  "  return f;",
+  "}",
   "// v28: one octave of travelling swell. Returns (height, d/dx, d/dy) in the rotated domain.",
   "vec3 swellOct(vec2 q, float t, float ph) {",
   "  float wa = sin(q.y * 0.31 + q.x * 0.17 + ph + t * 0.21) * 1.6 + sin(q.x * 0.53 - q.y * 0.41 + ph * 2.0) * 0.8;",
@@ -1446,6 +1459,46 @@ const SURFACE_FS = [
   "    over(lc, la, dk ? vec3(1.0, 0.80, 0.55) : vec3(0.85, 0.62, 0.40), mid * (dk ? 0.07 : 0.06));",
   "    over(lc, la, dk ? vec3(1.0, 0.96, 0.90) : vec3(1.0, 0.98, 0.95), peak * (dk ? 0.16 : 0.16));",
   "    float aoK = (1.0 - deepK) * poleFade;",
+    "// v29 Terra Viva: seasons and forest canopy, laid under the relief lighting.",
+  "    if (uSeason.x > 0.5) {",
+  "      vec2 gp2 = vec2(lon, lat) * 57.2958;",
+  "      float alat = abs(gp2.y);",
+  "      float win = uSeason.y * (gp2.y > 0.0 ? 1.0 : -1.0);",
+  "      float sn = iNoise(w.xz * 9.0 + w.y * 7.0) * 0.65 + iNoise(gp2 * 0.45) * 0.35;",
+  "      float fadeS = 1.0 - 0.5 * smoothstep(20.0, 80.0, uZoom);",
+  "      // forest canopy",
+  "      float fk = smoothstep(6.0, 14.0, uZoom) * uDeep;",
+  "      if (fk > 0.01) {",
+  "        float fm = forestAt(gp2 + (sn - 0.5) * 6.0) * fk * (1.0 - smoothstep(0.35, 0.6, elev));",
+  "        if (fm > 0.01) {",
+  "          vec2 cq = uRot * rel;",
+  "          float gustW = sin(dot(cq, vec2(0.8, 0.6)) * uLod.x * 1.3 - uTime * 1.1 + micro.x * 3.0) * uSeason.w;",
+  "          vec3 cn = nD(uB1 + cq * uLod.x * 4.0 + vec2(gustW * 0.12, gustW * 0.06));",
+  "          float crown = smoothstep(0.35, 0.75, cn.x);",
+  "          float cl2 = clamp(dot(cn.yz, vec2(0.7, -0.7)) * 0.6, -1.0, 1.0);",
+  "          over(lc, la, vec3(0.06, 0.20, 0.10), fm * (0.20 - 0.12 * crown));",
+  "          over(lc, la, cl2 > 0.0 ? vec3(0.75, 0.95, 0.55) : vec3(0.02, 0.10, 0.05), fm * abs(cl2) * 0.28);",
+  "          over(lc, la, vec3(0.80, 1.0, 0.70), fm * crown * max(gustW, 0.0) * 0.07);",
+  "        }",
+  "      }",
+  "      // mid-latitude vegetation: browner in winter, greener in summer",
+  "      float midL = smoothstep(24.0, 34.0, alat) * (1.0 - smoothstep(62.0, 70.0, alat));",
+  "      float desert = max(ell(gp2, vec2(30.0, 25.0), vec2(48.0, 10.0)), max(ell(gp2, vec2(132.0, -25.0), vec2(14.0, 7.0)), ell(gp2, vec2(-110.0, 32.0), vec2(8.0, 7.0))));",
+  "      float veg = midL * (1.0 - desert) * fadeS;",
+  "      over(lc, la, vec3(0.55, 0.42, 0.26), veg * max(win, 0.0) * 0.30);",
+  "      over(lc, la, vec3(0.20, 0.55, 0.22), veg * max(-win, 0.0) * 0.20);",
+  "      // monsoon / wet-season belts",
+  "      float mon = max(max(ell(gp2, vec2(15.0, 11.0), vec2(32.0, 5.0)), ell(gp2, vec2(85.0, 20.0), vec2(18.0, 9.0))), max(ell(gp2, vec2(26.0, -15.0), vec2(14.0, 8.0)), max(ell(gp2, vec2(134.0, -16.0), vec2(14.0, 5.0)), ell(gp2, vec2(-50.0, -15.0), vec2(10.0, 7.0))))) * fadeS;",
+  "      over(lc, la, vec3(0.18, 0.55, 0.20), mon * max(-win, 0.0) * 0.28);",
+  "      over(lc, la, vec3(0.62, 0.50, 0.30), mon * max(win, 0.0) * 0.24);",
+  "      // seasonal snow",
+  "      float europe = ell(gp2, vec2(8.0, 50.0), vec2(22.0, 20.0));",
+  "      float line = mix(68.0, 44.0, win * 0.5 + 0.5) + europe * 9.0 - elev * 9.0 + (sn - 0.5) * 10.0;",
+  "      if (gp2.y < 0.0) line += 6.0;",
+  "      float snowA = smoothstep(line - 4.0, line + 8.0, alat) * (1.0 - smoothstep(60.0, 66.0, -gp2.y));",
+  "      snowA *= 0.75 + 0.25 * (1.0 - forestAt(gp2) * 0.8);",
+  "      over(lc, la, dk ? vec3(0.90, 0.94, 1.0) : vec3(0.98, 0.99, 1.0), snowA * 0.55 * fadeS);",
+  "    }",
   "    over(lc, la, shC, cav * aoK * (dk ? 0.26 : 0.18));",
   "    over(lc, la, shC, shA);",
   "    over(lc, la, rfC, rfA);",
@@ -1567,6 +1620,16 @@ const SURFACE_FS = [
   "    float oga = abs(grain) * 2.0 * (uDark > 0.5 ? 0.014 : 0.012) * grainAmt;",
   "    vec3 ogc = grain > 0.0 ? vec3(0.85, 0.96, 1.0) : vec3(0.02, 0.06, 0.14);",
   "    oc = ogc * oga + oc * (1.0 - oga); oa = oga + oa * (1.0 - oga);",
+  "// v29: seasonal sea ice in both hemispheres",
+  "    if (uSeason.x > 0.5 && abs(lat) > 0.85) {",
+  "      float ld = abs(lat) * 57.2958;",
+  "      float iceW = (lat > 0.0 ? uSeason.z : -uSeason.z) * 0.5 + 0.5;",
+  "      vec2 sq = w.xz * 14.0;",
+  "      float nzI = iNoise(sq) * 0.6 + iNoise(sq * 3.1 + 4.0) * 0.4;",
+  "      float edge = lat > 0.0 ? mix(80.0, 66.0, iceW) + ell(vec2(lon * 57.2958, ld), vec2(10.0, 70.0), vec2(30.0, 25.0)) * 12.0 - near * 4.0 : mix(72.0, 60.0, iceW) - near * 3.0;",
+  "      float ia = smoothstep(edge - 2.0, edge + 5.0, ld + (nzI - 0.5) * 9.0);",
+  "      over(oc, oa, dk ? vec3(0.80, 0.90, 0.97) : vec3(0.95, 0.98, 1.0), ia * (0.45 + 0.25 * nzI));",
+  "    }",
   // Arctic sea-ice pack around the North Pole (~79N-90N, strictly masked to ocean)
   "    if (lat > 1.26) {",
   "      vec2 ip = w.xz * 26.0;",
@@ -1930,7 +1993,7 @@ function reliefInit(): ReliefGL | null {
     }
 
     const uS: Record<string, WebGLUniformLocation | null> = {};
-    for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uSun", "uDayNight", "uMask", "uMaskXf", "uDeep", "uTexel", "uCtr", "uLod", "uB0", "uB1", "uRot", "uTime", "uWater"]) uS[k] = gl.getUniformLocation(progSurface, k);
+    for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uSun", "uDayNight", "uMask", "uMaskXf", "uDeep", "uTexel", "uCtr", "uLod", "uB0", "uB1", "uRot", "uTime", "uWater", "uSeason"]) uS[k] = gl.getUniformLocation(progSurface, k);
     const uA: Record<string, WebGLUniformLocation | null> = {};
     for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase", "uCyclones", "uCycTime", "uCycAge", "uCycPeak", "uSun", "uDayNight"]) uA[k] = gl.getUniformLocation(progAtmo, k);
 
@@ -2014,6 +2077,10 @@ function drawSurfaceOnGlobe(
   const waveK = waterWaveK(zoom);
   gl.uniform1f(st.uS.uTime, waterClock() % 3600);
   gl.uniform1f(st.uS.uWater, waveK);
+  const sea = seasonNow();
+  const fk = forestK(zoom);
+  if (fk > 0) gl.uniform1f(st.uS.uTime, waterClock() % 3600);
+  gl.uniform4f(st.uS.uSeason, WATER_ANIM ? 1 : 0, sea.win, sea.ice, fk);
   // v24: at depth the vector coastline, not the raster, decides land vs water.
   let deep = landPath ? Math.max(0, Math.min(1, (R - 450) / 450)) : 0;
   gl.activeTexture(gl.TEXTURE1);
@@ -3738,6 +3805,415 @@ function drawCurrents(ctx: CanvasRenderingContext2D, M: GlobeRot, cx: number, cy
     }
   }
   ctx.restore();
+}
+
+// ================= v29: Terra Viva =================
+const VIVA_KEY = "worldmap.terraviva.v1";
+function loadViva(): boolean { try { return window.localStorage.getItem(VIVA_KEY) !== "0"; } catch { return true; } }
+function saveViva(on: boolean) { try { window.localStorage.setItem(VIVA_KEY, on ? "1" : "0"); } catch { /* ignore */ } }
+const VIVA_LABEL = ["Terra Viva: living Earth", "Terra Viva: Tierra viva", "Terra Viva: Terra viva", "Terra Viva : Terre vivante", "Terra Viva: lebendige Erde", "Terra Viva：生机地球"];
+const VIVA_STATE = [["on", "off"], ["activada", "desactivada"], ["ativada", "desativada"], ["activée", "désactivée"], ["an", "aus"], ["开", "关"]];
+let SEASON_TEST: number | null = null; // test-only day of year
+let SEASON_CACHE = { at: -1e12, doy: 0, win: 0, ice: 0 };
+// win: +1 deepest northern winter (late January), -1 northern summer. ice lags into March.
+function seasonNow() {
+  const now = Date.now();
+  if (SEASON_TEST === null && now - SEASON_CACHE.at < 600000) return SEASON_CACHE;
+  const doy = SEASON_TEST !== null ? SEASON_TEST : (now - Date.UTC(new Date(now).getUTCFullYear(), 0, 1)) / 86400000;
+  const ph = (peak: number) => Math.cos(((doy - peak) / 365.25) * Math.PI * 2);
+  return (SEASON_CACHE = { at: SEASON_TEST !== null ? -1e12 : now, doy, win: ph(25), ice: ph(70) });
+}
+const forestK = (zoom: number) => (WATER_ANIM && zoom > 6 ? 1 - vsmooth(110, 150, zoom) : 0);
+const FORESTS = [[-63, -5, 13, 8], [20, 0, 9, 5], [103, 12, 7, 12], [112, 0, 16, 6], [141, -5, 9, 4], [-124, 50, 5, 9], [-100, 56, 42, 6], [80, 59, 62, 6]];
+function forestNear(M: GlobeRot, R: number, W: number, H: number) {
+  const lo = Math.atan2(M.m20, M.m22) * 57.2958, la = Math.asin(vclamp(M.m21, -1, 1)) * 57.2958;
+  const pad = (Math.hypot(W, H) / 2 / R) * 57.3 + 2;
+  return FORESTS.some(([x, y, a, b]) => Math.abs(lo - x) < a + pad && Math.abs(la - y) < b + pad);
+}
+
+type L6 = string[];
+type Summit = { id: string; lon: number; lat: number; elev: number; year: number; who: string; h: number; snow: number; wind: number; dir: number; cont: L6; name: L6; fact: L6 };
+const SUMMITS: Summit[] = [{"id":"everest","lon":86.925,"lat":27.988,"elev":8849,"year":1953,"who":"Edmund Hillary & Tenzing Norgay","h":1.15,"snow":0.62,"wind":1.6,"dir":1,"cont":["Asia","Asia","Ásia","Asie","Asien","亚洲"],"name":["Mount Everest","Monte Everest","Monte Everest","Mont Everest","Mount Everest","珠穆朗玛峰"],"fact":["Earth's highest mountain above sea level, on the border of Nepal and China. Jet-stream winds blow a long snow plume off its summit.","La montaña más alta sobre el nivel del mar, en la frontera entre Nepal y China. La corriente en chorro arranca un largo penacho de nieve de su cima.","A montanha mais alta acima do nível do mar, na fronteira entre Nepal e China. A corrente de jato arranca uma longa pluma de neve do cume.","Le plus haut sommet au-dessus du niveau de la mer, entre le Népal et la Chine. Le courant-jet arrache un long panache de neige à sa cime.","Der höchste Berg über dem Meeresspiegel an der Grenze von Nepal und China. Der Jetstream weht eine lange Schneefahne vom Gipfel.","海拔最高的山峰，位于尼泊尔与中国边界。高空急流在峰顶吹出长长的雪旗。"]},{"id":"aconcagua","lon":-70.011,"lat":-32.653,"elev":6961,"year":1897,"who":"Matthias Zurbriggen","h":0.95,"snow":0.4,"wind":1,"dir":1,"cont":["South America","América del Sur","América do Sul","Amérique du Sud","Südamerika","南美洲"],"name":["Aconcagua","Aconcagua","Aconcágua","Aconcagua","Aconcagua","阿空加瓜山"],"fact":["In Argentina's Andes, it is the highest peak outside Asia and in both the Southern and Western Hemispheres.","En los Andes argentinos, es la cima más alta fuera de Asia y de los hemisferios sur y occidental.","Nos Andes argentinos, é o pico mais alto fora da Ásia e dos hemisférios sul e ocidental.","Dans les Andes argentines, c'est le plus haut sommet hors d'Asie et des hémisphères sud et ouest.","In den argentinischen Anden gelegen, ist er der höchste Gipfel außerhalb Asiens sowie der Süd- und Westhalbkugel.","位于阿根廷安第斯山脉，是亚洲以外以及南半球和西半球的最高峰。"]},{"id":"denali","lon":-151.007,"lat":63.069,"elev":6190,"year":1913,"who":"Hudson Stuck, Harry Karstens, Walter Harper & Robert Tatum","h":1,"snow":0.85,"wind":1.1,"dir":1,"cont":["North America","América del Norte","América do Norte","Amérique du Nord","Nordamerika","北美洲"],"name":["Denali","Denali","Denali","Denali","Denali","迪纳利山"],"fact":["This Alaskan giant rises about 5,500 m from its base, a greater vertical rise than Everest's.","Este gigante de Alaska se eleva unos 5.500 m desde su base, un desnivel mayor que el del Everest.","Este gigante do Alasca ergue-se cerca de 5.500 m da base, um desnível maior que o do Everest.","Ce géant d'Alaska s'élève d'environ 5 500 m depuis sa base, un dénivelé supérieur à celui de l'Everest.","Dieser Riese in Alaska ragt rund 5.500 m über seinen Fuß auf, mehr als der Everest über seine Basis.","这座阿拉斯加巨峰从山脚拔起约5500米，垂直高差超过珠穆朗玛峰。"]},{"id":"kilimanjaro","lon":37.356,"lat":-3.076,"elev":5895,"year":1889,"who":"Hans Meyer & Ludwig Purtscheller","h":0.7,"snow":0.25,"wind":0.5,"dir":-1,"cont":["Africa","África","África","Afrique","Afrika","非洲"],"name":["Kilimanjaro","Kilimanjaro","Kilimanjaro","Kilimandjaro","Kilimandscharo","乞力马扎罗山"],"fact":["A dormant volcano in Tanzania and the world's highest free-standing mountain. Its summit glaciers have been shrinking for over a century.","Volcán inactivo de Tanzania y la montaña aislada más alta del mundo. Sus glaciares llevan más de un siglo retrocediendo.","Vulcão adormecido na Tanzânia e a montanha isolada mais alta do mundo. Suas geleiras encolhem há mais de um século.","Volcan endormi de Tanzanie et plus haute montagne isolée du monde. Ses glaciers reculent depuis plus d'un siècle.","Ein ruhender Vulkan in Tansania und der höchste freistehende Berg der Welt. Seine Gletscher schrumpfen seit über einem Jahrhundert.","坦桑尼亚的一座休眠火山，也是世界上最高的独立山峰。山顶冰川已退缩了一个多世纪。"]},{"id":"elbrus","lon":42.439,"lat":43.355,"elev":5642,"year":1874,"who":"Florence Crauford Grove, Frederick Gardiner, Horace Walker, Peter Knubel & Akhia Sottaev","h":0.85,"snow":0.6,"wind":0.9,"dir":1,"cont":["Europe","Europa","Europa","Europe","Europa","欧洲"],"name":["Mount Elbrus","Monte Elbrús","Monte Elbrus","Mont Elbrouz","Elbrus","厄尔布鲁士峰"],"fact":["A twin-peaked dormant volcano in Russia's Caucasus. The lower east summit was climbed in 1829; the higher west summit in 1874.","Volcán inactivo de dos cumbres en el Cáucaso ruso. La cumbre este se escaló en 1829 y la oeste, más alta, en 1874.","Vulcão adormecido de dois cumes no Cáucaso russo. O cume leste foi escalado em 1829 e o oeste, mais alto, em 1874.","Volcan endormi à deux sommets du Caucase russe. Le sommet est fut gravi en 1829, le sommet ouest, plus haut, en 1874.","Ein ruhender Doppelgipfel-Vulkan im russischen Kaukasus. Der Ostgipfel wurde 1829 bestiegen, der höhere Westgipfel 1874.","俄罗斯高加索地区的双峰休眠火山。较低的东峰于1829年登顶，较高的西峰于1874年登顶。"]},{"id":"vinson","lon":-85.617,"lat":-78.525,"elev":4892,"year":1966,"who":"Nicholas Clinch's team (Barry Corbet, John Evans, Bill Long & Pete Schoening)","h":0.8,"snow":0.9,"wind":1.1,"dir":1,"cont":["Antarctica","Antártida","Antártida","Antarctique","Antarktika","南极洲"],"name":["Mount Vinson","Monte Vinson","Monte Vinson","Mont Vinson","Mount Vinson","文森山"],"fact":["The highest point of the Vinson Massif in the Ellsworth Mountains, about 1,200 km from the South Pole.","El punto más alto del macizo Vinson, en los montes Ellsworth, a unos 1.200 km del Polo Sur.","O ponto mais alto do Maciço Vinson, nas Montanhas Ellsworth, a cerca de 1.200 km do Polo Sul.","Point culminant du massif Vinson, dans les monts Ellsworth, à environ 1 200 km du pôle Sud.","Höchster Punkt des Vinson-Massivs im Ellsworthgebirge, rund 1.200 km vom Südpol entfernt.","埃尔斯沃思山脉文森山汇的最高点，距南极点约1200公里。"]},{"id":"puncakjaya","lon":137.158,"lat":-4.083,"elev":4884,"year":1962,"who":"Heinrich Harrer, Philip Temple, Russel Kippax & Albert Huizenga","h":1.05,"snow":0.2,"wind":0.5,"dir":-1,"cont":["Oceania","Oceanía","Oceania","Océanie","Ozeanien","大洋洲"],"name":["Puncak Jaya (Carstensz Pyramid)","Puncak Jaya (Pirámide de Carstensz)","Puncak Jaya (Pirâmide Carstensz)","Puncak Jaya (pyramide Carstensz)","Puncak Jaya (Carstensz-Pyramide)","查亚峰（卡斯滕斯金字塔）"],"fact":["The world's highest island peak, in New Guinea, with rare tropical glaciers. The Bass list uses Australia's Mount Kosciuszko (2,228 m) instead.","La cima insular más alta del mundo, en Nueva Guinea, con raros glaciares tropicales. La lista de Bass usa en su lugar el monte Kosciuszko (2.228 m), en Australia.","O pico insular mais alto do mundo, na Nova Guiné, com raras geleiras tropicais. A lista de Bass usa em seu lugar o Monte Kosciuszko (2.228 m), na Austrália.","Le plus haut sommet insulaire du monde, en Nouvelle-Guinée, avec de rares glaciers tropicaux. La liste de Bass retient à sa place le mont Kosciuszko (2 228 m), en Australie.","Der höchste Inselgipfel der Welt auf Neuguinea, mit seltenen tropischen Gletschern. Die Bass-Liste nennt stattdessen den Mount Kosciuszko (2.228 m) in Australien.","世界最高的岛屿山峰，位于新几内亚，有罕见的热带冰川。巴斯版七大峰则以澳大利亚的科修斯科山（2228米）代替。"]}];
+const SUMMIT_LABEL = ["Seven Summits", "Siete Cumbres", "Sete Cumes", "Sept sommets", "Seven Summits", "七大洲最高峰"];
+const ASCENT_LABEL = ["First ascent", "Primera ascensión", "Primeira ascensão", "Première ascension", "Erstbesteigung", "首次登顶"];
+const SUMMIT_BASE = 100;
+
+type Frame = { P: RGB; E: RGB; N: RGB };
+function frameAt(lon: number, lat: number): Frame {
+  const lo = lon / 57.29578, la = lat / 57.29578;
+  return { P: lonLatVec(lon, lat), E: [Math.cos(lo), 0, -Math.sin(lo)], N: [-Math.sin(la) * Math.sin(lo), Math.cos(la), -Math.sin(la) * Math.cos(lo)] };
+}
+const SUMMIT_F = SUMMITS.map((m) => frameAt(m.lon, m.lat));
+type View = { M: GlobeRot; cx: number; cy: number; R: number; W: number; H: number; zoom: number; sun: RGB; dn: boolean; dark: boolean; t: number };
+const vx_ = (M: GlobeRot, v: number[]) => M.m00 * v[0] + M.m01 * v[1] + M.m02 * v[2];
+const vy_ = (M: GlobeRot, v: number[]) => -(M.m10 * v[0] + M.m11 * v[1] + M.m12 * v[2]);
+const vz_ = (M: GlobeRot, v: number[]) => M.m20 * v[0] + M.m21 * v[1] + M.m22 * v[2];
+// Local placement of a feature on screen.
+function place(V: View, F: Frame, pad: number) {
+  const z = vz_(V.M, F.P);
+  if (z < 0.04) return null;
+  const x = V.cx + vx_(V.M, F.P) * V.R, y = V.cy + vy_(V.M, F.P) * V.R;
+  if (x < -pad || y < -pad || x > V.W + pad || y > V.H + pad) return null;
+  const ex = vx_(V.M, F.E), ey = vy_(V.M, F.E), nx = vx_(V.M, F.N), ny = vy_(V.M, F.N);
+  const sd = F.P[0] * V.sun[0] + F.P[1] * V.sun[1] + F.P[2] * V.sun[2];
+  const night = V.dn ? vsmooth(0.14, -0.22, sd) : 0;
+  let lx = -0.72, ly = -0.69;
+  if (V.dn) {
+    const se = F.E[0] * V.sun[0] + F.E[1] * V.sun[1] + F.E[2] * V.sun[2], sn = F.N[0] * V.sun[0] + F.N[1] * V.sun[1] + F.N[2] * V.sun[2];
+    const a = ex * se + nx * sn, b = ey * se + ny * sn, l = Math.hypot(a, b);
+    if (l > 1e-4) { lx = a / l; ly = b / l; }
+  }
+  return { x, y, z, ex, ey, nx, ny, night, lx, ly, sd, vis: vsmooth(0.04, 0.4, z) };
+}
+const q8 = (c: number[]) => c.map((v) => Math.min(255, Math.round(v / 8) * 8)).join(",");
+
+// Quiet atlas mark used when Terra Viva is off.
+function atlasMark(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, volcano: boolean, a: number, dark: boolean) {
+  ctx.globalAlpha = a;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  if (volcano) { ctx.moveTo(x - r, y + r * 0.6); ctx.lineTo(x - r * 0.35, y - r * 0.6); ctx.lineTo(x, y - r * 0.3); ctx.lineTo(x + r * 0.35, y - r * 0.6); ctx.lineTo(x + r, y + r * 0.6); }
+  else { ctx.moveTo(x - r, y + r * 0.6); ctx.lineTo(x, y - r * 0.9); ctx.lineTo(x + r, y + r * 0.6); }
+  ctx.closePath();
+  ctx.strokeStyle = dark ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.8)"; ctx.lineWidth = 2.2; ctx.stroke();
+  ctx.fillStyle = volcano ? "#8a3b22" : "#3b4654"; ctx.fill();
+}
+
+// One faceted peak: ridges run from the apex to a foreshortened base, each face lit by the sun.
+function drawPeak(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, h: number, tilt: number, snow: number, seed: number, lx: number, ly: number, night: number, a: number, flat: number) {
+  const n = 9;
+  const ax = x + (vhash(seed) - 0.5) * r * 0.2, ay = y - h;
+  const lit = lx < 0 ? -1 : 1;
+  const litK = 0.55 + 0.45 * Math.abs(lx);
+  const dim = (c: number[]) => mix3(c, [14, 22, 48], night * 0.62);
+  const rock: RGB = [118, 108, 100];
+  const pts: { x: number; y: number; d: number; ang: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * TAU + seed;
+    const rr = r * (i % 2 ? 0.72 : 1.0) * (0.85 + 0.3 * vhash(seed + i * 3.1));
+    pts.push({ x: x + Math.cos(ang) * rr, y: y + Math.sin(ang) * rr * tilt, d: Math.sin(ang), ang });
+  }
+  const faces = pts.map((p, i) => ({ p, q: pts[(i + 1) % n], i })).sort((f, g) => (f.p.d + f.q.d) - (g.p.d + g.q.d));
+  ctx.globalAlpha = a;
+  for (const f of faces) {
+    if (f.p.d + f.q.d < -0.9) continue;
+    const mid = f.p.ang + Math.PI / n;
+    const k = vclamp(0.5 + 0.5 * Math.cos(mid) * lit * litK + 0.12 * Math.sin(mid) * ly + (vhash(seed + f.i) - 0.5) * 0.15);
+    const topX = ax + Math.cos(mid) * r * flat, topY = ay + Math.sin(mid) * r * flat * tilt;
+    const rc = dim(mix3([52, 56, 72], [168, 150, 128], k).map((v, j) => v * 0.8 + rock[j] * 0.2));
+    const gr = ctx.createLinearGradient(topX, topY, (f.p.x + f.q.x) / 2, (f.p.y + f.q.y) / 2);
+    gr.addColorStop(0, rgbS(rc, 1, 1)); gr.addColorStop(0.62, rgbS(rc, 1, 0.92)); gr.addColorStop(1, rgbS(rc, 1, 0));
+    ctx.fillStyle = gr;
+    ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(f.p.x, f.p.y); ctx.lineTo(f.q.x, f.q.y); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = gr; ctx.lineWidth = 0.6; ctx.stroke();
+    // snow cap with a ragged snowline, reaching further down the gullies
+    const s1 = snow * (f.i % 2 ? 1.25 : 0.8) * (0.85 + 0.3 * vhash(seed * 2 + f.i)), j2 = (f.i + 1) % n;
+    const s2 = snow * (j2 % 2 ? 1.25 : 0.8) * (0.85 + 0.3 * vhash(seed * 2 + j2));
+    const L1 = (t: number) => [topX + (f.p.x - topX) * Math.min(0.95, t), topY + (f.p.y - topY) * Math.min(0.95, t)];
+    const L2 = (t: number) => [topX + (f.q.x - topX) * Math.min(0.95, t), topY + (f.q.y - topY) * Math.min(0.95, t)];
+    const A1 = L1(s1), A2 = L2(s2), sm = (s1 + s2) * 0.36;
+    const sc = dim(mix3([128, 150, 190], [255, 252, 244], k));
+    ctx.fillStyle = rgbS(sc);
+    ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(A1[0], A1[1]);
+    ctx.lineTo(topX + ((f.p.x + f.q.x) / 2 - topX) * sm, topY + ((f.p.y + f.q.y) / 2 - topY) * sm);
+    ctx.lineTo(A2[0], A2[1]); ctx.closePath(); ctx.fill();
+    if (r > 10) {
+      ctx.strokeStyle = rgbS(dim([255, 255, 255]), 1, 0.35 * k); ctx.lineWidth = Math.max(0.5, r * 0.025);
+      const A3 = L1(0.8);
+      ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(A3[0], A3[1]); ctx.stroke();
+    }
+  }
+  if (flat > 0) {
+    ctx.fillStyle = rgbS(dim([235, 240, 248]));
+    ctx.beginPath(); ctx.ellipse(ax, ay, r * flat * 1.05, Math.max(0.6, r * flat * tilt), 0, 0, TAU); ctx.fill();
+  }
+  return { x: ax, y: ay };
+}
+
+function drawSummits(ctx: CanvasRenderingContext2D, V: View, hidden: boolean): boolean {
+  if (!WATER_ANIM) VOLCANO_MARKS = [];
+  if (hidden) return false;
+  let live = false;
+  ctx.save();
+  const mr = Math.min(9, 3.6 + 1.3 * Math.log2(1 + V.zoom));
+  if (!WATER_ANIM) {
+    VOLCANOES.forEach((v, i) => {
+      const o = place(V, VOLCANO_VECS[i], 20);
+      if (!o) return;
+      atlasMark(ctx, o.x, o.y, mr, true, 0.85 * o.vis, V.dark);
+      VOLCANO_MARKS.push({ i, x: o.x, y: o.y, r: Math.max(11, mr * 1.6) });
+    });
+  }
+  const r0 = Math.min(60, 7 * Math.pow(V.zoom, 0.62));
+  const det = vsmooth(1.5, 6, V.zoom);
+  for (let i = 0; i < SUMMITS.length; i++) {
+    const m = SUMMITS[i];
+    const o = place(V, SUMMIT_F[i], r0 * 4);
+    if (!o) continue;
+    if (!WATER_ANIM) {
+      atlasMark(ctx, o.x, o.y, mr * 1.1, false, 0.85 * o.vis, V.dark);
+      VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y, r: Math.max(12, mr * 1.8) });
+      continue;
+    }
+    const r = r0 * (m.id === "everest" ? 1.15 : 1), h = r * m.h * 1.15;
+    const tilt = 0.22 + 0.25 * o.z;
+    const a = o.vis * (1 - 0.4 * vsmooth(150, 600, V.zoom));
+    const seed = i * 1.7 + 0.4;
+    // ground shadow and soft footing
+    const sl = r * (0.5 + 0.8 * (1 - vclamp(o.sd)));
+    blob(ctx, o.x - o.lx * sl, o.y - o.ly * sl * 0.6 + r * 0.1, r * 1.5, r * 0.8, Math.atan2(-o.ly * 0.6, -o.lx) || 1e-3, "16,20,40", 0.45 * a * (1 - o.night));
+    blob(ctx, o.x, o.y, r * 1.7, r * 1.7 * Math.max(0.4, tilt), 0, m.snow > 0.7 ? "220,228,240" : "96,88,80", 0.4 * a * (1 - 0.6 * o.night));
+    const flat = m.id === "kilimanjaro" ? 0.28 : m.id === "elbrus" ? 0.08 : 0;
+    const cloud = q8(mix3([250, 252, 255], [70, 84, 120], o.night * 0.8));
+    const wd = m.dir;
+    const wisps = (front: boolean) => {
+      if (det < 0.05) return;
+      for (let k = 0; k < 4; k++) {
+        if ((k % 2 === 0) !== front) continue;
+        const life = (V.t * 0.05 + k / 4 + seed) % 1;
+        const wx = o.x + wd * (life - 0.5) * r * 4, wy = o.y - h * (0.3 + 0.12 * k) + (front ? r * 0.25 : -r * 0.1);
+        blob(ctx, wx, wy, r * 0.9, r * 0.26, 0, cloud, 0.5 * a * det * Math.sin(life * Math.PI));
+      }
+    };
+    wisps(false);
+    if (m.id !== "kilimanjaro" && det > 0.05) {
+      drawPeak(ctx, o.x - r * 0.75, o.y - r * 0.05, r * 0.65, h * 0.55, tilt, m.snow * 0.8, seed + 3, o.lx, o.ly, o.night, a * det, 0);
+      drawPeak(ctx, o.x + r * 0.8, o.y + r * 0.05, r * 0.6, h * (m.id === "elbrus" ? 0.9 : 0.5), tilt, m.snow * 0.8, seed + 5, o.lx, o.ly, o.night, a * det, flat);
+    }
+    const top = drawPeak(ctx, o.x, o.y, r, h, tilt, m.snow, seed, o.lx, o.ly, o.night, a, flat);
+    // wind-blown snow plume / banner cloud
+    const np = Math.round((6 + 12 * det) * Math.min(1.3, m.wind));
+    const len = r * 1.9 * m.wind;
+    for (let k = 0; k < np; k++) {
+      const life = (V.t * 0.35 + k / np + seed) % 1;
+      const px = top.x + wd * life * len, py = top.y - life * r * 0.12 + Math.sin(life * 5 + V.t * 1.5 + k) * r * 0.06 * life + (vhash(k + seed) - 0.5) * r * 0.2 * life;
+      const pr = r * (0.1 + 0.32 * life) * (0.7 + 0.3 * m.wind);
+      blob(ctx, px, py + pr * 0.5, pr * 1.8, pr, 0, "70,90,130", 0.4 * Math.min(1, m.wind) * a * (1 - life));
+      blob(ctx, px, py, pr * 1.7, pr, 0, cloud, Math.min(1, 0.75 * m.wind) * a * (1 - life) * Math.min(1, life * 8));
+    }
+    wisps(true);
+    VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y - h * 0.4, r: Math.max(13, r * 1.1) });
+    if (V.zoom < 150) live = true;
+  }
+  ctx.restore();
+  return live;
+}
+
+// ---- Seasonal life. months: [from, to] inclusive, may wrap the year. ----
+const inMonths = (mo: number, a: number, b: number) => (a <= b ? mo >= a && mo <= b : mo >= a || mo <= b);
+type Pod = { m: [number, number]; ll: [number, number][]; gray?: boolean };
+const PODS: Pod[] = [
+  { m: [12, 4], ll: [[-157.3, 20.45], [-157.05, 20.7], [-156.9, 20.85]] }, // humpbacks, Hawaiʻi
+  { m: [12, 4], ll: [[-70.5, 20.6], [-69.6, 20.6], [-68.8, 20.2]] }, // humpbacks, Silver Bank
+  { m: [5, 10], ll: [[-150, 57.5], [-146, 58.6], [-141, 58.6]] }, // Gulf of Alaska
+  { m: [5, 10], ll: [[-69.8, 41.6], [-70.2, 42.4], [-69.5, 43.2]] }, // Gulf of Maine
+  { m: [11, 2], ll: [[-122.5, 36], [-119, 32.5], [-115.5, 28]], gray: true }, // gray whales southbound
+  { m: [1, 3], ll: [[-114.6, 27.2], [-113.4, 26.2], [-112.6, 25.2]], gray: true }, // Baja lagoons
+  { m: [3, 5], ll: [[-116, 29], [-121, 34], [-125, 40]], gray: true }, // northbound
+  { m: [6, 10], ll: [[-160, 56], [-166, 60], [-169, 65]], gray: true },
+  { m: [7, 11], ll: [[-38.3, -18.5], [-38.2, -17.2], [-38.0, -16]] }, // Abrolhos
+  { m: [7, 10], ll: [[153.8, -28], [153.6, -25], [153.2, -22]] }, // east Australia
+  { m: [12, 3], ll: [[-64, -63.5], [-61, -62.6], [-57, -61.8]] }, // Antarctic Peninsula
+];
+type Flock = { m: [number, number]; ll: [number, number][]; mur?: boolean };
+const FLOCKS: Flock[] = [
+  { m: [9, 11], ll: [[2, 52], [-8, 40], [-16, 20]] }, { m: [3, 5], ll: [[-16, 20], [-8, 40], [2, 52]] },
+  { m: [9, 11], ll: [[-95, 48], [-92, 36], [-95, 24]] }, { m: [3, 5], ll: [[-95, 24], [-92, 36], [-95, 48]] },
+  { m: [9, 11], ll: [[120, 45], [118, 32], [110, 18]] }, { m: [3, 5], ll: [[110, 18], [118, 32], [120, 45]] },
+  { m: [12, 2], ll: [[-3, 51.5], [-1, 50.5], [1, 50]], mur: true }, // winter starling murmurations
+  { m: [12, 2], ll: [[-14, 15], [-12, 14], [-10, 13.5]], mur: true }, // wintering birds, West Africa
+  { m: [12, 2], ll: [[-92, 30.5], [-90, 29.8], [-88, 30.3]] }, // Gulf Coast wintering waterfowl
+  { m: [12, 2], ll: [[-122, 39.5], [-121, 38.5], [-120, 37.5]] }, // Central Valley
+  { m: [12, 2], ll: [[-62, -36], [-60, -37], [-58, -37.5]] }, // Pampas
+  { m: [6, 8], ll: [[-100, 62], [-97, 63], [-94, 63.5]] }, { m: [6, 8], ll: [[70, 66], [74, 67], [78, 67.5]] },
+];
+// Plumes: source, drift (deg lon, deg lat), kind 0 dust 1 smoke
+type Plume = { m: [number, number]; at: [number, number]; d: [number, number]; k: number; s: number };
+const PLUMES: Plume[] = [
+  { m: [5, 9], at: [-14, 20], d: [-42, -2], k: 0, s: 1.2 }, // Saharan Air Layer
+  { m: [10, 4], at: [10, 17], d: [-48, -8], k: 0, s: 1.0 }, // Harmattan dust from the Bodélé
+  { m: [11, 3], at: [-4, 9], d: [-10, -4], k: 1, s: 0.8 }, { m: [11, 3], at: [22, 8], d: [-10, -3], k: 1, s: 0.9 }, // Sahel / N savanna
+  { m: [11, 3], at: [147, -34], d: [12, -3], k: 1, s: 0.9 }, { m: [11, 3], at: [118, -32], d: [8, -6], k: 1, s: 0.6 }, // southern Australia
+  { m: [6, 10], at: [134, -14], d: [-12, 2], k: 1, s: 0.8 }, // northern Australia
+  { m: [6, 10], at: [24, -11], d: [-16, 0], k: 1, s: 1.1 }, // southern Africa
+  { m: [7, 10], at: [-58, -11], d: [-4, -14], k: 1, s: 1.1 }, // southern Amazon
+  { m: [6, 9], at: [-115, 57], d: [20, -4], k: 1, s: 1.0 }, { m: [6, 8], at: [120, 60], d: [20, -2], k: 1, s: 1.0 }, // boreal
+  { m: [2, 4], at: [100, 19], d: [10, 3], k: 1, s: 0.8 },
+];
+let LIFE_MO = 0;
+let LIFE: { pods: { p: SpherePath; gray: boolean; i: number }[]; flocks: { p: SpherePath; mur: boolean; i: number }[]; plumes: { p: SpherePath; k: number; s: number; i: number }[] } = { pods: [], flocks: [], plumes: [] };
+function lifeNow() {
+  const mo = Math.min(12, Math.floor(seasonNow().doy / 30.44) + 1);
+  if (mo === LIFE_MO) return LIFE;
+  LIFE_MO = mo;
+  LIFE = {
+    pods: PODS.map((p, i) => ({ p, i })).filter(({ p }) => inMonths(mo, p.m[0], p.m[1])).map(({ p, i }) => ({ p: spherePath(p.ll, 8), gray: !!p.gray, i })),
+    flocks: FLOCKS.map((p, i) => ({ p, i })).filter(({ p }) => inMonths(mo, p.m[0], p.m[1])).map(({ p, i }) => ({ p: spherePath(p.ll, 3), mur: !!p.mur, i })),
+    plumes: PLUMES.map((p, i) => ({ p, i })).filter(({ p }) => inMonths(mo, p.m[0], p.m[1])).map(({ p, i }) => ({ p: spherePath([p.at, [p.at[0] + p.d[0] * 0.5, p.at[1] + p.d[1] * 0.35], [p.at[0] + p.d[0], p.at[1] + p.d[1]]], 2), k: p.k, s: p.s, i })),
+  };
+  return LIFE;
+}
+function along(V: View, sp: SpherePath, u: number) {
+  const q = vclamp(u) * (sp.cnt - 1), k = Math.min(sp.cnt - 2, Math.floor(q)), f = q - k, i = k * 3, P = sp.p;
+  const v = [P[i] + (P[i + 3] - P[i]) * f, P[i + 1] + (P[i + 4] - P[i + 1]) * f, P[i + 2] + (P[i + 5] - P[i + 2]) * f];
+  const z = vz_(V.M, v);
+  const sd = v[0] * V.sun[0] + v[1] * V.sun[1] + v[2] * V.sun[2];
+  return { x: V.cx + vx_(V.M, v) * V.R, y: V.cy + vy_(V.M, v) * V.R, z, night: V.dn ? vsmooth(0.14, -0.22, sd) : 0, vis: vsmooth(0.12, 0.55, z) };
+}
+const onScr = (V: View, x: number, y: number, p: number) => x > -p && y > -p && x < V.W + p && y < V.H + p;
+
+// Whales, drawn on the sea beneath the land and the terminator.
+function drawWhales(ctx: CanvasRenderingContext2D, V: View): boolean {
+  if (!WATER_ANIM || V.zoom > 150) return false;
+  let live = false;
+  const det = vsmooth(2.5, 7, V.zoom);
+  const fade = 1 - vsmooth(100, 150, V.zoom);
+  const sz = Math.min(20, 2.4 + 3.2 * Math.log2(1 + V.zoom));
+  ctx.save();
+  for (const pod of lifeNow().pods) {
+    if (!pathOnScreen(pod.p, V.M, V.cx, V.cy, V.R, V.W, V.H, sz * 6)) continue;
+    const nW = det > 0.1 ? 3 : 1;
+    for (let w = 0; w < nW; w++) {
+      const sd = pod.i * 3.1 + w * 1.7;
+      const u = 0.15 + 0.7 * (0.5 - 0.5 * Math.cos(V.t * 0.02 + pod.i));
+      const dirS = Math.sin(V.t * 0.02 + pod.i) >= 0 ? 1 : -1;
+      const a = along(V, pod.p, u), b = along(V, pod.p, u + 0.02 > 1 ? u - 0.02 : u + 0.02);
+      const sg = u + 0.02 > 1 ? -1 : 1;
+      const ang = Math.atan2((b.y - a.y) * sg * dirS, (b.x - a.x) * sg * dirS);
+      const off = [0, 1.5, -1.3][w] * sz * det, lag = [0, -2.2, -3.0][w] * sz * det;
+      const x = a.x - Math.sin(ang) * off + Math.cos(ang) * lag, y = a.y + Math.cos(ang) * off + Math.sin(ang) * lag;
+      if (a.z < 0.08 || !onScr(V, x, y, sz * 4)) continue;
+      const al = a.vis * fade * vsmooth(0, 0.1, u) * vsmooth(1, 0.9, u);
+      live = true;
+      const cyc = (V.t / 12 + w * 0.3 + vhash(sd * 2) * 0.1) % 1;
+      const up = vsmooth(0.02, 0.12, cyc) * vsmooth(0.7, 0.62, cyc);
+      const c = Math.cos(ang), s = Math.sin(ang);
+      // soft shadow of the body under the surface
+      blob(ctx, x, y, sz * 1.6, sz * 0.7, ang || 1e-3, "8,24,40", (0.4 + 0.35 * det) * al);
+      if (det > 0.05) {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+        ctx.strokeStyle = "#e8f8ff"; ctx.lineCap = "round"; ctx.lineWidth = Math.max(0.6, sz * 0.09);
+        const wg = ctx.createLinearGradient(sz * 0.8, 0, -sz * 2.2, 0);
+        wg.addColorStop(0, "rgba(230,248,255,0.7)"); wg.addColorStop(1, "rgba(230,248,255,0)");
+        ctx.strokeStyle = wg;
+        ctx.globalAlpha = 0.8 * al * det * (0.3 + 0.7 * up);
+        ctx.beginPath(); ctx.moveTo(-sz * 2.2, sz * 0.75); ctx.quadraticCurveTo(-sz * 0.3, sz * 0.4, sz * 0.9, 0); ctx.quadraticCurveTo(-sz * 0.3, -sz * 0.4, -sz * 2.2, -sz * 0.75); ctx.stroke();
+        ctx.fillStyle = pod.gray ? "#7d878c" : "#34495c";
+        if (up > 0.02) {
+          ctx.globalAlpha = 0.9 * al * det * up;
+          ctx.beginPath(); ctx.moveTo(sz, 0); ctx.bezierCurveTo(sz * 0.8, -sz * 0.42, -sz * 0.3, -sz * 0.36, -sz, 0); ctx.bezierCurveTo(-sz * 0.3, sz * 0.36, sz * 0.8, sz * 0.42, sz, 0); ctx.fill();
+          ctx.strokeStyle = "rgba(220,240,255,0.35)"; ctx.lineWidth = 0.7; ctx.stroke();
+          ctx.fillStyle = "rgba(210,230,245,0.4)";
+          ctx.beginPath(); ctx.ellipse(sz * 0.1, -sz * 0.08, sz * 0.5 * up, sz * 0.07, 0, 0, TAU); ctx.fill();
+        }
+        // occasional fluke on the dive
+        const fl = vsmooth(0.64, 0.7, cyc) * vsmooth(0.86, 0.8, cyc);
+        if (fl > 0.02 && (w === 1 || Math.floor(V.t / 9 + vhash(sd * 2)) % 2 === 0)) {
+          ctx.globalAlpha = 0.95 * al * det * fl; ctx.fillStyle = pod.gray ? "#6c767c" : "#34495c";
+          const fw = sz * 0.6 * fl;
+          ctx.beginPath(); ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(-sz * 0.2, -fw * 0.6, -sz * 0.6, -fw); ctx.quadraticCurveTo(-sz * 0.55, -fw * 0.3, -sz * 0.4, 0);
+          ctx.quadraticCurveTo(-sz * 0.55, fw * 0.3, -sz * 0.6, fw); ctx.quadraticCurveTo(-sz * 0.2, fw * 0.6, 0, 0); ctx.fill();
+        }
+        ctx.restore();
+      }
+      // spout
+      const sp = (cyc - 0.1) / 0.3;
+      if (sp > 0 && sp < 1) {
+        const bx = x + c * sz * 0.6, by = y + s * sz * 0.6;
+        for (let k = 0; k < 3; k++) blob(ctx, bx + (k - 1) * sz * 0.2 * sp, by - sp * sz * (0.5 + 0.35 * k), sz * (0.25 + 0.45 * sp), sz * (0.3 + 0.5 * sp), 0, "240,248,255", (0.5 + 0.35 * det) * al * (1 - sp));
+      }
+    }
+  }
+  ctx.restore();
+  return live;
+}
+
+// Airborne life: dust, smoke and birds.
+function drawAirLife(ctx: CanvasRenderingContext2D, V: View): boolean {
+  if (!WATER_ANIM) return false;
+  let live = false;
+  const life = lifeNow();
+  ctx.save();
+  if (V.R < Math.hypot(V.W, V.H)) { ctx.beginPath(); ctx.arc(V.cx, V.cy, V.R - 1, 0, TAU); ctx.clip(); }
+  const pf = 1 - vsmooth(6, 12, V.zoom);
+  if (pf > 0.01) {
+    for (const pl of life.plumes) {
+      if (!pathOnScreen(pl.p, V.M, V.cx, V.cy, V.R, V.W, V.H, V.R * 0.2)) continue;
+      const src = along(V, pl.p, 0);
+      const col: RGB = pl.k === 0 ? [232, 168, 92] : [128, 116, 106];
+      const n = 16;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let k = 0; k < n; k++) {
+          const h = vhash(k * 2.3 + pl.i * 7.7);
+          const u = (V.t * 0.018 + k / n) % 1;
+          const a = along(V, pl.p, u), b = along(V, pl.p, Math.min(1, u + 0.05)), a0 = u > 0.95 ? along(V, pl.p, u - 0.05) : a;
+          if (a.z < 0.06) continue;
+          const ang = Math.atan2(b.y - a0.y, b.x - a0.x);
+          const rad = V.R * (0.02 + 0.06 * u) * pl.s * (0.8 + 0.4 * h);
+          const side = ((h - 0.5) * 1.3 + 0.25 * Math.sin(u * 7 + V.t * 0.2 + pl.i)) * rad;
+          const x = a.x - Math.sin(ang) * side, y = a.y + Math.cos(ang) * side;
+          if (!onScr(V, x, y, rad * 2)) continue;
+          live = true;
+          const al = (pl.k === 0 ? 0.46 : 0.34) * pf * a.vis * vsmooth(0, 0.12, u) * (1 - u * 0.85) * vsmooth(1, 0.8, u);
+          const fore = 0.55 + 0.45 * a.z;
+          if (pass === 0) { if (k % 2 === 0) blob(ctx, x + rad * 0.25, y + rad * 0.3, rad * 1.5, rad * fore, ang || 1e-3, "16,16,24", al * 0.3 * (1 - a.night)); }
+          else blob(ctx, x, y, rad * 1.6, rad * fore, ang || 1e-3, q8(mix3(col, [30, 36, 60], Math.round(a.night * 4) / 4 * 0.75)), al * (1 - 0.5 * a.night));
+        }
+      }
+      if (pl.k === 1 && src.z > 0.1 && onScr(V, src.x, src.y, 20)) {
+        for (let k = 0; k < 4; k++) {
+          const fl = 0.6 + 0.4 * Math.sin(V.t * 4 + k * 2 + pl.i);
+          const rr = Math.max(1.5, V.R * 0.008);
+          blob(ctx, src.x + (vhash(k + pl.i) - 0.5) * rr * 5, src.y + (vhash(k * 3 + pl.i) - 0.5) * rr * 5, rr, rr, 0, "255,120,40", (0.35 + 0.6 * src.night) * fl * pf * src.vis);
+        }
+      }
+    }
+  }
+  const bf = vsmooth(1.3, 2.5, V.zoom) * (1 - vsmooth(80, 120, V.zoom));
+  if (bf > 0.01) {
+    const sz = Math.min(7, 1.6 + 1.1 * Math.log2(1 + V.zoom));
+    for (const fk of life.flocks) {
+      if (!pathOnScreen(fk.p, V.M, V.cx, V.cy, V.R, V.W, V.H, sz * 12)) continue;
+      const u = (V.t * 0.012 + vhash(fk.i)) % 1;
+      const a = along(V, fk.p, u * 0.95), b = along(V, fk.p, u * 0.95 + 0.05);
+      if (a.z < 0.1 || !onScr(V, a.x, a.y, sz * 12)) continue;
+      const al = bf * a.vis * (1 - a.night) * vsmooth(0, 0.1, u) * vsmooth(1, 0.9, u);
+      if (al < 0.02) continue;
+      live = true;
+      const ang = Math.atan2(b.y - a.y, b.x - a.x), c = Math.cos(ang), s = Math.sin(ang);
+      const birds = new Path2D(), shade = new Path2D();
+      const n = fk.mur ? 26 : 9;
+      for (let k = 0; k < n; k++) {
+        let bx: number, by: number;
+        if (fk.mur) {
+          const h = vhash(k + fk.i * 10), th = k * 2.4 + V.t * 0.5;
+          const rr = sz * 5 * Math.sqrt((k + 1) / n) * (0.8 + 0.3 * Math.sin(V.t * 0.7 + th));
+          bx = a.x + Math.cos(th) * rr * 1.4 + Math.sin(V.t + h * 6) * sz; by = a.y + Math.sin(th) * rr * 0.8 + Math.sin(th * 2 + V.t) * sz;
+          birds.moveTo(bx + sz * 0.35, by); birds.arc(bx, by, sz * 0.35, 0, TAU);
+          continue;
+        }
+        const row = Math.ceil(k / 2), sd = k % 2 ? 1 : -1;
+        const back = -row * sz * 2.2, lat = sd * row * sz * 1.8 + Math.sin(V.t + k) * sz * 0.2;
+        bx = a.x + c * back - s * lat; by = a.y + s * back + c * lat;
+        const flap = 0.55 + 0.45 * Math.sin(V.t * 7 + k * 0.8);
+        for (const [pth, ox, oy] of [[birds, 0, 0], [shade, sz * 1.5, sz * 2.5]] as [Path2D, number, number][]) {
+          const X = bx + ox, Y = by + oy, w = sz * 1.1 * flap;
+          pth.moveTo(X - s * w - c * sz * 0.6, Y + c * w - s * sz * 0.6);
+          pth.lineTo(X + c * sz * 0.3, Y + s * sz * 0.3);
+          pth.lineTo(X + s * w - c * sz * 0.6, Y - c * w - s * sz * 0.6);
+        }
+      }
+      if (fk.mur) { ctx.globalAlpha = 0.7 * al; ctx.fillStyle = "#1e1a18"; ctx.fill(birds); }
+      else {
+        ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = Math.max(0.8, sz * 0.35);
+        ctx.globalAlpha = 0.2 * al; ctx.strokeStyle = "#000"; ctx.stroke(shade);
+        ctx.globalAlpha = 0.85 * al; ctx.strokeStyle = "#f4f1ea"; ctx.stroke(birds);
+      }
+    }
+  }
+  ctx.restore();
+  return live;
 }
 
 const AIR_CORRIDORS: { a: [number, number, number]; b: [number, number, number]; spd: number; ph: number }[] = ([
@@ -5853,6 +6329,15 @@ export default function WorldMap() {
   const [dayNight, setDayNightState] = useState<boolean>(loadDayNight);
   const dayNightRef = useRef<boolean>(dayNight);
   dayNightRef.current = dayNight;
+  const [viva, setVivaState] = useState<boolean>(loadViva);
+  WATER_ANIM = viva;
+  const [vivaToast, setVivaToast] = useState<boolean>(false);
+  const vivaToastT = useRef<number>(0);
+  const airLiveRef = useRef<boolean>(false);
+  const toggleViva = () => {
+    const next = !viva; WATER_ANIM = next; saveViva(next); setVivaState(next);
+    setVivaToast(true); window.clearTimeout(vivaToastT.current); vivaToastT.current = window.setTimeout(() => setVivaToast(false), 1800);
+  };
   const toggleDayNight = () => { setDayNightState((d) => { const next = !d; dayNightRef.current = next; saveDayNight(next); return next; }); };
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [starship, setStarshipState] = useState<{ pad: StarshipPad; startMs: number; phaseLabel: string } | null>(null);
@@ -6794,6 +7279,11 @@ export default function WorldMap() {
       if (wgP) drawRiverPlumes(ctx, WATER_POOLS[wgP], M, cx, cy, R, W, H, g.zoom, dark);
     }
 
+    const view: View = { M, cx, cy, R, W, H, zoom: g.zoom, sun: getSubsolarVec(Date.now()), dn: dayNightRef.current, dark, t: waterClock() };
+    const lifeOn = WATER_ANIM && !quizRef.current;
+    let airLive = lifeOn && drawWhales(ctx, view);
+    if (forestK(g.zoom) > 0 && forestNear(M, R, W, H)) airLive = true;
+
     // 8. Countries (vivid continent palettes, Russia deep crimson, razor-sharp zoom-adaptive borders)
     const borderStroke = dark ? "rgba(6,16,32,0.56)" : "rgba(255,255,255,0.82)";
     const borderW = g.zoom <= 5
@@ -6968,6 +7458,7 @@ export default function WorldMap() {
       drawHighlightStroke(selected, P.selStroke, selGlow, borderW * 2.1);
     }
 
+    if (lifeOn && drawAirLife(ctx, view)) airLive = true;
     // 11. Multi-layered Fresnel horizon haze + whisper-thin toggleable drifting clouds (WebGL with 2D fallback)
     const cloudPhase = performance.now() * 0.000018;
     // 10b. Faint contrails & maritime shipping lanes (smoothly fade out when zoomed in > 2.4)
@@ -7247,7 +7738,9 @@ export default function WorldMap() {
       const ssc = ssCanvasRef.current;
       const vctx = (ssc && ssc.style.display !== "none" && ssc.getContext("2d")) || mainCtx;
       const qzV = quizRef.current;
-      volcanoLiveRef.current = drawVolcanoes(vctx, M, cx, cy, R, g.zoom, sunVec, dnOn, qzV ? 0 : 1, performance.now() * 0.001);
+      volcanoLiveRef.current = WATER_ANIM && drawVolcanoes(vctx, M, cx, cy, R, g.zoom, sunVec, dnOn, qzV ? 0 : 1, performance.now() * 0.001);
+      if (drawSummits(vctx, view, !!qzV)) airLive = true;
+      airLiveRef.current = airLive;
     }
 
     // 12. Crisp atmospheric sphere edge
@@ -7468,7 +7961,7 @@ export default function WorldMap() {
   useEffect(() => {
     scheduleGlobeDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dark, size.w, size.h, selected, hover, selectedWater, hoverWater, dial, wrongFlash, quiz, clouds, dayNight, starship]);
+  }, [dark, size.w, size.h, selected, hover, selectedWater, hoverWater, dial, wrongFlash, quiz, clouds, dayNight, viva, starship]);
 
   useEffect(() => {
     let tid = 0;
@@ -7485,7 +7978,7 @@ export default function WorldMap() {
         (cloudsRef.current && cycloneLiveRef.current && zz < 14) ||
         (volcanoLiveRef.current && zz < 150) ||
         riverLiveRef.current ||
-        (waterWaveK(zz) > 0 && waterVisibleRef.current)
+        (waterWaveK(zz) > 0 && waterVisibleRef.current) || airLiveRef.current
       );
       if (smooth) {
         const now = performance.now();
@@ -8463,7 +8956,50 @@ export default function WorldMap() {
           style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "none", pointerEvents: "none" }}
         />
 
-        {selectedVolcano !== null && !quiz && (() => {
+        {selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE && !quiz && (() => {
+          const vc = SUMMITS[selectedVolcano - SUMMIT_BASE];
+          const langIdx = lang === "en" ? 0 : (li ?? 0) + 1;
+          const styleLbl = SUMMIT_LABEL[langIdx];
+          const elevLbl = VOLCANO_ELEV_LABEL[langIdx];
+          const mUnit = lang === "zh" ? " 米" : " m";
+          return (
+          <div key={"vcard" + vc.id} data-summit-card={vc.id} style={{
+            position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 76px)",
+            transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "none",
+            width: Math.min(size.w - 32, 420), display: "flex", alignItems: "center", gap: 12, padding: "12px 16px",
+            maxWidth: Math.max(250, Math.min(size.w - (size.h > size.w ? 28 : 170), 470)), boxSizing: "border-box",
+            background: dark ? "linear-gradient(180deg, rgba(28,40,62,0.95), rgba(10,16,28,0.95))" : P.pill, color: P.pillText,
+            border: "1px solid " + (dark ? "rgba(160,200,255,0.40)" : "rgba(50,90,150,0.32)"), borderRadius: 18,
+            boxShadow: "0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.10)",
+            backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+          }}>
+            <div style={{
+              width: 42, height: 42, borderRadius: 12, flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "center",
+              background: dark ? "rgba(140,190,255,0.16)" : "rgba(50,90,150,0.12)",
+              border: "1px solid " + (dark ? "rgba(160,200,255,0.36)" : "rgba(50,90,150,0.26)"),
+              color: dark ? "#bcd8ff" : "#2c5a96",
+            }}>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2.5 20 10 5l4 7.5 2-3 5.5 10.5Z" />
+                <path d="m7.3 10.4 1.7 1.4 1.2-1.6 1.3 1.4 1.2-.8" />
+              </svg>
+            </div>
+            <div style={{ minWidth: 0, flex: "1 1 auto", textAlign: "left" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: -0.2, lineHeight: 1.18 }}>{vc.name[langIdx]}</span>
+                <span style={{ fontSize: 11, fontWeight: 750 as unknown as number, letterSpacing: 0.3, textTransform: "uppercase", padding: "2px 8px", borderRadius: 999,
+                  background: dark ? "rgba(140,190,255,0.20)" : "rgba(50,90,150,0.13)", color: dark ? "#bcd8ff" : "#2c5a96" }}>
+                  {styleLbl}
+                </span>
+              </div>
+              <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 3 }}>{vc.cont[langIdx]} · {elevLbl} {vc.elev.toLocaleString(lang === "zh" ? "zh-Hans" : lang)}{mUnit}</div>
+              <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 3, lineHeight: 1.3 }}>{ASCENT_LABEL[langIdx]}: {vc.year} · {vc.who}</div>
+              <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3, lineHeight: 1.35 }}>{vc.fact[langIdx]}</div>
+            </div>
+          </div>
+          );
+        })()}
+        {selectedVolcano !== null && selectedVolcano < SUMMIT_BASE && !quiz && (() => {
           const vc = VOLCANOES[selectedVolcano];
           const langIdx = lang === "en" ? 0 : (li ?? 0) + 1;
           const styleLbl = VOLCANO_STYLE_LABEL[vc.style][langIdx];
@@ -8665,7 +9201,7 @@ export default function WorldMap() {
       <div data-bottom-right-stack style={{
         position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)",
         bottom: (sel || selWater || selectedVolcano !== null || (quiz && quiz.phase !== "ask")) && size.w < 640
-          ? (sel && ISLAND_TIPS[sel.a3]
+          ? (selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE ? "calc(env(safe-area-inset-bottom, 0px) + 270px)" : sel && ISLAND_TIPS[sel.a3]
               ? "calc(env(safe-area-inset-bottom, 0px) + 196px)"
               : "calc(env(safe-area-inset-bottom, 0px) + 166px)")
           : "calc(env(safe-area-inset-bottom, 0px) + 18px)",
@@ -8691,6 +9227,30 @@ export default function WorldMap() {
             </svg>
           </button>
         )}
+        <div data-layer-group style={{ position: "relative" }}>
+          {vivaToast && (
+            <div data-viva-toast style={{ position: "absolute", right: 50, top: 6, whiteSpace: "nowrap", padding: "5px 11px", borderRadius: 999, fontSize: 13, fontWeight: 650 as unknown as number, background: P.pill, color: P.pillText, border: "1px solid " + P.btnEdge, pointerEvents: "none" }}>
+              Terra Viva · {VIVA_STATE[lang === "en" ? 0 : (li ?? 0) + 1][viva ? 0 : 1]}
+            </div>
+          )}
+          <div style={{ display: "flex", flexDirection: "column", borderRadius: 13, overflow: "hidden", border: "1px solid " + P.btnEdge, background: P.btn, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", boxShadow: "0 4px 14px rgba(0,0,0,0.22)" }}>
+        <button
+          aria-label={VIVA_LABEL[lang === "en" ? 0 : (li ?? 0) + 1]}
+          aria-pressed={viva}
+          title={VIVA_LABEL[lang === "en" ? 0 : (li ?? 0) + 1]}
+          data-viva-btn
+          className="wm-ctl"
+          onClick={toggleViva}
+          style={{  ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none", border: "none", display: "flex", alignItems: "center", justifyContent: "center",
+            color: viva ? (dark ? "#8fe39a" : "#2a7d3a") : P.btnText, opacity: viva ? 1 : 0.72 }}
+        >
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="15" r="6.5" />
+            <path d="M5.8 13.5c2.5 1.2 4 .2 5.2 2s3.5.8 3.5 3M12 8.5V5" />
+            <path d="M12 6C12 3.5 14 2.5 16.5 2.5 16.5 5 14.5 6 12 6ZM12 6.5C11.5 4.5 10 3.8 8 4c.3 2 2 2.8 4 2.5Z" fill={viva ? "currentColor" : "none"} />
+            {!viva && <path d="M4 4l16 16" strokeWidth="2.1" />}
+          </svg>
+        </button>
         <button
           aria-label={dayNight ? T.dayNightOn : T.dayNightOff}
           aria-pressed={dayNight}
@@ -8699,10 +9259,9 @@ export default function WorldMap() {
           className="wm-ctl"
           onClick={toggleDayNight}
           style={{
-            ...btnStyle,
+             ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none",
             display: "flex", alignItems: "center", justifyContent: "center",
-            border: "1px solid " + (dayNight ? (dark ? "rgba(255,205,112,0.52)" : "rgba(184,124,16,0.42)") : P.btnEdge),
-            color: dayNight ? (dark ? "#ffd580" : "#b06e08") : P.btnText,
+                        color: dayNight ? (dark ? "#ffd580" : "#b06e08") : P.btnText,
             opacity: dayNight ? 1 : 0.72,
           }}
         >
@@ -8719,10 +9278,9 @@ export default function WorldMap() {
           className="wm-ctl"
           onClick={toggleClouds}
           style={{
-            ...btnStyle,
+             ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none",
             display: "flex", alignItems: "center", justifyContent: "center",
-            border: "1px solid " + (clouds ? (dark ? "rgba(130,220,255,0.52)" : "rgba(20,110,175,0.42)") : P.btnEdge),
-            color: clouds ? (dark ? "#c8f0ff" : "#0e6ea8") : P.btnText,
+                        color: clouds ? (dark ? "#c8f0ff" : "#0e6ea8") : P.btnText,
             opacity: clouds ? 1 : 0.72,
           }}
         >
@@ -8731,6 +9289,8 @@ export default function WorldMap() {
             {!clouds && <path d="M4 4l16 16" strokeWidth="2.1" />}
           </svg>
         </button>
+          </div>
+        </div>
         <button aria-label={T.zoomIn} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom >= 6 ? 2.4 : 1.8, true)}>+</button>
         <button aria-label={T.zoomOut} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom > 8 ? 1 / 2.4 : 1 / 1.8, true)}>−</button>
         {langSelector}
