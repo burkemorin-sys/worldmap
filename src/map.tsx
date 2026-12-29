@@ -1546,6 +1546,8 @@ const ATMO_FS = [
   "uniform float uCloudPhase;",
   "uniform vec4 uCyclones[3];",
   "uniform float uCycTime;",
+  "uniform vec3 uCycAge;",
+  "uniform vec3 uCycPeak;",
   "uniform vec3 uSun;",
   "uniform float uDayNight;",
   // Fast seamless 3D value noise on the unit sphere (zero pole pinching, zero seams)
@@ -1579,6 +1581,11 @@ const ATMO_FS = [
   "  v += 0.16 * noise3(p * 4.37 + vec3(5.3, 11.9, 23.1));",
   "  return v;",
   "}",
+  "float ellBox(float lon, float lat, float lon0, float lat0, float rx, float ry) {",
+  "  float dx = lon - lon0;",
+  "  dx -= 360.0 * floor((dx + 180.0) / 360.0);",
+  "  return exp(-(dx * dx) / (rx * rx) - ((lat - lat0) * (lat - lat0)) / (ry * ry));",
+  "}",
   "void main(){",
   "  float sx = uOrigin.x + gl_FragCoord.x / uDpr;",
   "  float sy = uOrigin.y + (uGlH - gl_FragCoord.y) / uDpr;",
@@ -1592,67 +1599,151 @@ const ATMO_FS = [
   "  float ndl0 = dot(Ns, L);",
   "  vec3 w = uInv * Ns;",
   "  vec3 col = vec3(0.0); float a = 0.0;",
-  // 1. Optional whisper-thin 3D drifting cloud layer (fades softly when zoomed in close)
-  "  if (uClouds > 0.5) {",
-  "    float cs = cos(uCloudPhase), sn = sin(uCloudPhase);",
-  "    vec3 wc = vec3(w.x * cs + w.z * sn, w.y, -w.x * sn + w.z * cs);",
-  // Gentle atmospheric swirl + latitude shaping (subtle wisps, never hides borders)
-  "    float wp = noise3(wc * 2.3 + 4.1) - 0.5;",
-  "    float n = fbm3(wc * vec3(3.4, 5.2, 3.4) + vec3(wp * 0.9, -wp * 0.45, wp * 0.7));",
-  "    float latBand = 0.86 + 0.14 * sin(w.y * 7.5);",
-  "    float c = smoothstep(0.54, 0.83, n * latBand);",
-  "    float zoomFade = mix(1.0, 0.28, smoothstep(1.6, 4.2, uZoom)) * (1.0 - smoothstep(14.0, 40.0, uZoom));",
-  "    float lit = clamp(ndl0 * 0.65 + 0.48, 0.18, 1.0);",
-  "    float ca = c * (uDark > 0.5 ? 0.23 : 0.26) * zoomFade * (0.45 + 0.55 * lit);",
-  // Animated tropical cyclones across the 7 real-world cyclone basins (NH=CCW, SH=CW)
-  "    float cycSum = 0.0; float cycLight = 0.0;",
-  "    for (int k = 0; k < 3; k++) {",
-  "      vec4 cy = uCyclones[k];",
-  "      if (cy.w > 0.002) {",
-  "        float cl = cos(cy.y);",
-  "        vec3 C = vec3(cl * sin(cy.x), sin(cy.y), cl * cos(cy.x));",
-  "        if (dot(w, C) > 0.82) {",
-  "          vec3 E = normalize(vec3(cos(cy.x), 0.0, -sin(cy.x)));",
-  "          vec3 N = normalize(cross(C, E));",
-  "          vec3 d = w - C;",
-  "          float dx = dot(d, E); float dy = dot(d, N);",
-  "          float r = length(vec2(dx, dy)) / max(cy.z, 0.01);",
-  "          if (r < 1.32) {",
-  "            float th = atan(dy, dx);",
-  "            float sd = cy.y >= 0.0 ? 1.0 : -1.0;",
-  "            float lr = log(max(r, 0.04));",
-  "            float eyeM = smoothstep(0.055, 0.145, r);",
-  "            float wall = exp(-pow((r - 0.19) / 0.11, 2.0)) * 0.95;",
-  "            float a1 = 0.5 + 0.5 * sin(2.0 * th + sd * lr * 4.2 - sd * uCycTime * 0.95);",
-  "            float a2 = 0.5 + 0.5 * sin(3.0 * th + sd * lr * 3.3 - sd * uCycTime * 0.72 + 1.5);",
-  "            float arms = mix(pow(a1, 1.45), pow(a2, 1.75), 0.36);",
-  "            float env = smoothstep(1.22, 0.16, r) * eyeM;",
-  "            float cn = 0.62 * n + 0.38 * noise3(w * 12.0 + vec3(sd * uCycTime * 0.11, uCycTime * 0.06, -sd * uCycTime * 0.09));",
-  "            float storm = (wall + arms * env * 0.82) * smoothstep(0.22, 0.72, cn + 0.24 * wall) * env * cy.w;",
-  "            cycSum = max(cycSum, storm);",
-  "            if (storm > 0.22 && cy.w > 0.22 && r > 0.12 && r < 0.56) {",
-  "              float tTick = floor(uCycTime * 4.5 + float(k) * 3.7);",
-  "              float flashGate = hash3(vec3(tTick, float(k) * 11.3, 2.7));",
-  "              if (flashGate > 0.74) {",
-  "                float cell = hash3(floor(vec3(dx * 22.0, dy * 22.0, tTick)));",
-  "                if (cell > 0.965) cycLight = max(cycLight, smoothstep(0.965, 1.0, cell) * cy.w);",
-  "              }",
-  "            }",
-  "          }",
-  "        }",
-  "      }",
-  "    }",
-  "    float cycA = clamp(cycSum, 0.0, 1.0) * (uDark > 0.5 ? 0.58 : 0.62) * mix(1.0, 0.42, smoothstep(2.2, 5.2, uZoom)) * (1.0 - smoothstep(14.0, 40.0, uZoom)) * (0.48 + 0.52 * lit);",
-  "    vec3 cc = uDark > 0.5 ? mix(vec3(0.52, 0.68, 0.88), vec3(0.98, 0.99, 1.0), lit) : mix(vec3(0.84, 0.92, 0.98), vec3(1.0, 1.0, 1.0), lit);",
-  "    float totA = clamp(ca + cycA * (1.0 - ca * 0.5), 0.0, 0.82);",
-  "    vec3 totC = mix(cc, vec3(0.97, 0.99, 1.0), clamp(cycA * 1.4, 0.0, 0.75));",
-  "    col = totC * totA; a = totA;",
-  "    if (cycLight > 0.01) {",
-  "      float la = clamp(cycLight * 0.92, 0.0, 0.92) * (1.0 - smoothstep(14.0, 40.0, uZoom));",
-  "      vec3 lc = vec3(0.85, 0.96, 1.0);",
-  "      col = lc * la + col * (1.0 - la); a = la + a * (1.0 - la);",
-  "    }",
-  "  }",
+  // 1. Toggleable 3D drifting cloud layer with realistic large-scale structure (v25)
+  "if (uClouds > 0.5) {",
+  "float cs = cos(uCloudPhase), sn = sin(uCloudPhase);",
+  "vec3 wc = vec3(w.x * cs + w.z * sn, w.y, -w.x * sn + w.z * cs);",
+  "float latDeg = 57.29578 * asin(clamp(w.y, -1.0, 1.0));",
+  "float lonDeg = 57.29578 * atan(w.x, w.z);",
+  "float alat = abs(latDeg);",
+  "float wp = noise3(wc * 1.9 + 4.1) - 0.5;",
+  "float mid = exp(-pow((alat - 50.0) / 13.0, 2.0));",
+  "float hemi = latDeg >= 0.0 ? 1.0 : -1.0;",
+  "float sw = mid * hemi * 0.38 * (0.6 + wp);",
+  "float csw = cos(sw), ssw = sin(sw);",
+  "vec3 wf = vec3(wc.x * csw + wc.z * ssw, wc.y, -wc.x * ssw + wc.z * csw);",
+  "vec3 q = wf * vec3(3.1, 2.9, 3.1) + vec3(wp * 1.1, -wp * 0.5, wp * 0.8);",
+  "float n1 = noise3(q);",
+  "float n2 = noise3(q * 2.07 + vec3(17.1, 31.7, 9.4));",
+  "float n3 = noise3(q * 4.31 + vec3(5.3, 11.9, 23.1));",
+  "float n4 = noise3(q * 8.9 + vec3(3.7, 19.3, 7.1));",
+  "float n = 0.50 * n1 + 0.27 * n2 + 0.15 * n3 + 0.08 * n4;",
+  "float itcz = exp(-pow((latDeg - 6.0) / 7.0, 2.0));",
+  "float subtrop = exp(-pow((alat - 25.0) / 8.5, 2.0));",
+  "float polar = smoothstep(70.0, 84.0, alat);",
+  "float desert = 0.0;",
+  "desert = max(desert, ellBox(lonDeg, latDeg, 9.0, 23.5, 27.0, 8.0));",
+  "desert = max(desert, ellBox(lonDeg, latDeg, 46.0, 23.0, 12.0, 7.0));",
+  "desert = max(desert, ellBox(lonDeg, latDeg, 133.0, -25.0, 15.0, 7.5));",
+  "desert = max(desert, ellBox(lonDeg, latDeg, 22.0, -24.0, 7.0, 5.5));",
+  "desert = max(desert, ellBox(lonDeg, latDeg, -111.0, 31.0, 8.0, 6.0));",
+  "float deck = 0.0;",
+  "deck = max(deck, ellBox(lonDeg, latDeg, -125.0, 27.0, 9.0, 12.0));",
+  "deck = max(deck, ellBox(lonDeg, latDeg, -79.0, -19.0, 6.5, 12.0));",
+  "deck = max(deck, ellBox(lonDeg, latDeg, 9.5, -21.0, 5.5, 9.0));",
+  "deck = max(deck, ellBox(lonDeg, latDeg, -20.0, 23.0, 6.5, 8.0));",
+  "deck = max(deck, ellBox(lonDeg, latDeg, 107.0, -28.0, 5.5, 8.0));",
+  "float cells = smoothstep(0.38, 0.66, 0.55 * n3 + 0.45 * n4);",
+  "float field = n + 0.15 * itcz * (0.6 + 0.4 * n1) + 0.10 * mid - 0.13 * subtrop * (1.0 - 0.6 * deck) - 0.24 * desert - 0.05 * polar;",
+  "float c = smoothstep(0.37, 0.66, field);",
+  "c = max(c, deck * cells * 0.62);",
+  "float puff = 0.78 + 0.22 * smoothstep(0.35, 0.75, 0.5 * n3 + 0.5 * n4);",
+  "c *= puff;",
+  "c = clamp(c, 0.0, 1.0);",
+  "float zoomFade = mix(1.0, 0.30, smoothstep(1.6, 4.2, uZoom)) * (1.0 - smoothstep(14.0, 40.0, uZoom));",
+  "vec3 sunW = uDayNight > 0.5 ? normalize(uSun) : L;",
+  "float sdn = dot(w, sunW);",
+  "float day = uDayNight > 0.5 ? smoothstep(-0.30, 0.20, sdn) : 1.0;",
+  "float twi = uDayNight > 0.5 ? exp(-pow((sdn + 0.02) / 0.13, 2.0)) : 0.0;",
+  "vec3 tang = sunW - w * sdn;",
+  "float tl = length(tang);",
+  "vec3 ws = tl > 0.001 ? wc + normalize(vec3(tang.x * cs + tang.z * sn, tang.y, -tang.x * sn + tang.z * cs)) * 0.045 : wc;",
+  "float nSun = noise3(ws * vec3(3.1, 2.9, 3.1) + vec3(wp * 1.1, -wp * 0.5, wp * 0.8));",
+  "float shadow = clamp((nSun - n1) * 2.2, 0.0, 1.0) * smoothstep(-0.05, 0.3, sdn + (1.0 - uDayNight));",
+  "float thick = smoothstep(0.25, 0.9, c);",
+  "vec3 topC = vec3(1.0, 1.0, 0.995);",
+  "vec3 underC = uDark > 0.5 ? vec3(0.50, 0.57, 0.68) : vec3(0.66, 0.71, 0.78);",
+  "vec3 cloudCol = mix(underC, topC, thick * (1.0 - 0.6 * shadow));",
+  "cloudCol *= mix(0.30, 1.0, day);",
+  "cloudCol = mix(cloudCol, vec3(1.0, 0.70, 0.50), twi * 0.45);",
+  "float ca = pow(c, 1.15) * (uDark > 0.5 ? 0.60 : 0.62) * zoomFade * mix(0.55, 1.0, day);",
+  "float lit = clamp(ndl0 * 0.65 + 0.48, 0.18, 1.0);",
+  "// Animated tropical cyclones (v25): satellite-style eye, eyewall, spiral rainbands, cirrus outflow",
+  "float cycSum = 0.0; float cycLight = 0.0;",
+  "for (int k = 0; k < 3; k++) {",
+  "vec4 cy = uCyclones[k];",
+  "if (cy.w > 0.002) {",
+  "float cl = cos(cy.y);",
+  "vec3 C = vec3(cl * sin(cy.x), sin(cy.y), cl * cos(cy.x));",
+  "if (dot(w, C) > 0.80) {",
+  "vec3 E = normalize(vec3(cos(cy.x), 0.0, -sin(cy.x)));",
+  "vec3 N = normalize(cross(C, E));",
+  "vec3 d = w - C;",
+  "float dx = dot(d, E); float dy = dot(d, N);",
+  "float r = length(vec2(dx, dy)) / max(cy.z, 0.01);",
+  "if (r < 1.45) {",
+  "float th = atan(dy, dx);",
+  "float sd = cy.y >= 0.0 ? 1.0 : -1.0;",
+  "float ths = th * sd;",
+  "float age = k == 0 ? uCycAge.x : (k == 1 ? uCycAge.y : uCycAge.z);",
+  "float pk = k == 0 ? uCycPeak.x : (k == 1 ? uCycPeak.y : uCycPeak.z);",
+  "float seed = float(k) * 7.31 + cy.z * 40.0;",
+  "float org = smoothstep(0.06, 0.40, age) * (1.0 - 0.75 * smoothstep(0.76, 0.98, age));",
+  "float mature = smoothstep(0.55, 0.85, pk);",
+  "float eyeOpen = smoothstep(0.36, 0.52, age) * (1.0 - smoothstep(0.70, 0.86, age)) * mature;",
+  "float shear = smoothstep(0.72, 0.97, age);",
+  "float lr = log(max(r, 0.03));",
+  "float tt = uCycTime;",
+  "float ang = ths - 0.72 * tt;",
+  "float inflow = 0.16 * tt;",
+  "vec2 sp = vec2(cos(ang), sin(ang)) * (r * 3.2 + 0.35);",
+  "float t1 = noise3(vec3(sp, lr * 1.6 + inflow + seed));",
+  "float t2 = noise3(vec3(sp * 2.3 + 5.1, lr * 3.4 + inflow * 2.0 - seed));",
+  "float t3 = noise3(vec3(sp * 4.9 - 2.7, lr * 6.5 + inflow * 3.0 + seed * 0.5));",
+  "float turb = 0.52 * t1 + 0.31 * t2 + 0.17 * t3;",
+  "float innerW = 1.0 - smoothstep(0.22, 0.62, r);",
+  "float spinO = 0.52 * tt;",
+  "float spinI = 1.28 * tt;",
+  "float sphO = 2.0 * (ths - spinO) + 2.6 * (lr + 0.22 * tt) + (turb - 0.5) * 4.2 + seed;",
+  "float sphI = 2.0 * (ths - spinI) + 2.6 * (lr + 0.22 * tt) + (turb - 0.5) * 4.2 + seed;",
+  "float band = mix(pow(0.5 + 0.5 * sin(sphO), 2.4), pow(0.5 + 0.5 * sin(sphI), 2.4), innerW);",
+  "float sph2 = 3.0 * (ths - spinO) + 3.4 * (lr + 0.22 * tt) + (t1 - 0.5) * 3.6 + 1.9;",
+  "float band2 = pow(0.5 + 0.5 * sin(sph2), 2.2);",
+  "float bands = max(band, band2 * 0.65);",
+  "bands = mix(smoothstep(0.30, 0.75, turb), bands, org);",
+  "float bandEnv = smoothstep(1.30, 0.62, r) * smoothstep(0.20, 0.40, r);",
+  "float cdo = smoothstep(0.50, 0.20, r) * (0.80 + 0.20 * turb) * smoothstep(0.12, 0.45, org + 0.15);",
+  "float eyeR = 0.075 + 0.02 * (1.0 - pk);",
+  "float wallR = eyeR + 0.075;",
+  "float wall = exp(-pow((r - wallR) / 0.055, 2.0)) * (0.85 + 0.15 * t2);",
+  "float eye = 1.0 - eyeOpen * (1.0 - smoothstep(eyeR * 0.55, eyeR * 1.15, r + (t3 - 0.5) * 0.02));",
+  "float coreFill = (1.0 - eyeOpen) * smoothstep(wallR + 0.05, 0.0, r) * 0.9;",
+  "float outAng = ths + 0.9 * r + 0.25 * tt;",
+  "float streak = noise3(vec3(cos(outAng) * 9.0, sin(outAng) * 9.0, r * 2.2 - 0.1 * tt + seed));",
+  "float streak2 = noise3(vec3(cos(outAng) * 17.0 + 3.3, sin(outAng) * 17.0, r * 3.0 + seed));",
+  "float feather = smoothstep(0.42, 0.78, 0.6 * streak + 0.4 * streak2);",
+  "float outflow = feather * smoothstep(0.45, 0.80, r) * smoothstep(1.45, 1.0, r) * 0.55 * org;",
+  "float asym = 1.0 - shear * 0.6 * smoothstep(-0.2, 0.9, (dx * 0.8 + dy * 0.6) / max(cy.z, 0.01));",
+  "float storm = cdo + wall * mix(0.55, 1.0, eyeOpen) * smoothstep(0.2, 0.5, org) + coreFill;",
+  "storm = storm * eye + bands * bandEnv * (0.55 + 0.35 * turb) * mix(0.6, 1.0, org) + outflow;",
+  "storm *= asym * smoothstep(1.45, 1.15, r);",
+  "storm = clamp(storm, 0.0, 1.0) * cy.w;",
+  "cycSum = max(cycSum, storm);",
+  "if (storm > 0.22 && cy.w > 0.22 && r > 0.12 && r < 0.56) {",
+  "float tTick = floor(uCycTime * 4.5 + float(k) * 3.7);",
+  "float flashGate = hash3(vec3(tTick, float(k) * 11.3, 2.7));",
+  "if (flashGate > 0.74) {",
+  "float cell = hash3(floor(vec3(dx * 22.0, dy * 22.0, tTick)));",
+  "if (cell > 0.965) cycLight = max(cycLight, smoothstep(0.965, 1.0, cell) * cy.w);",
+  "}",
+  "}",
+  "}",
+  "}",
+  "}",
+  "}",
+  "float cycFade = mix(1.0, 0.42, smoothstep(2.2, 5.2, uZoom)) * (1.0 - smoothstep(14.0, 40.0, uZoom));",
+  "float cycA = cycSum * (uDark > 0.5 ? 0.86 : 0.88) * cycFade * mix(0.42, 1.0, day);",
+  "vec3 cycCol = mix(vec3(0.70, 0.75, 0.82), vec3(1.0, 1.0, 1.0), smoothstep(0.25, 0.9, cycSum));",
+  "cycCol *= mix(0.32, 1.0, day);",
+  "cycCol = mix(cycCol, vec3(1.0, 0.72, 0.52), twi * 0.4);",
+  "col = cloudCol * ca; a = ca;",
+  "col = cycCol * cycA + col * (1.0 - cycA); a = cycA + a * (1.0 - cycA);",
+  "if (cycLight > 0.01) {",
+  "float la = clamp(cycLight * 0.92, 0.0, 0.92) * (1.0 - smoothstep(14.0, 40.0, uZoom));",
+  "vec3 lc = vec3(0.85, 0.96, 1.0);",
+  "col = lc * la + col * (1.0 - la); a = la + a * (1.0 - la);",
+  "}",
+  "}",
   // 1b. Aurora Borealis & Australis shimmering near geomagnetic ovals (~65-75 deg N/S)
   "  {",
   "    vec3 magPole = vec3(-0.157, 0.986, 0.049);",
@@ -1729,7 +1820,7 @@ function reliefInit(): ReliefGL | null {
     const uS: Record<string, WebGLUniformLocation | null> = {};
     for (const k of ["uTex", "uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uSun", "uDayNight", "uMask", "uMaskXf", "uDeep", "uTexel", "uCtr", "uLod", "uB0", "uB1", "uRot"]) uS[k] = gl.getUniformLocation(progSurface, k);
     const uA: Record<string, WebGLUniformLocation | null> = {};
-    for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase", "uCyclones", "uCycTime", "uSun", "uDayNight"]) uA[k] = gl.getUniformLocation(progAtmo, k);
+    for (const k of ["uOrigin", "uDpr", "uGlH", "uCenter", "uR", "uInv", "uDark", "uZoom", "uClouds", "uCloudPhase", "uCyclones", "uCycTime", "uCycAge", "uCycPeak", "uSun", "uDayNight"]) uA[k] = gl.getUniformLocation(progAtmo, k);
 
     const st: ReliefGL = { canvas, gl, progSurface, uS, progAtmo, uA, tex: null, ready: false, failed: false };
     RELIEF = st;
@@ -1863,9 +1954,13 @@ const CYCLONE_BASINS = [
   { lon0: 110, lon1: 156, lat0: -21, lat1: -11, dLon: -0.28, dLat: -0.16 },// 6. Australian Region
   { lon0: 162, lon1: 212, lat0: -22, lat1: -11, dLon: 0.20, dLat: -0.18 }, // 7. South Pacific
 ];
-type CycloneSlot = { basin: number; lon: number; lat: number; rad: number; start: number; dur: number; pause: number };
+type CycloneSlot = { basin: number; lon: number; lat: number; rad: number; start: number; dur: number; pause: number; peak: number; reach: number };
 const CYCLONE_SLOTS: CycloneSlot[] = [];
 const CYCLONE_UNIFORM = new Float32Array(12);
+const CYCLONE_AGE = new Float32Array(3);
+const CYCLONE_PEAK = new Float32Array(3);
+// Test-only hook (never set in the published app): forces slot 0 to a mature storm at a fixed spot.
+let CYCLONE_TEST: { lon: number; lat: number; age: number; peak: number; rad: number } | null = null;
 
 function spawnCyclone(nowSec: number, slotIdx: number, stagger = 0): CycloneSlot {
   const used = new Set(CYCLONE_SLOTS.map((s, i) => (i === slotIdx ? -1 : s.basin)));
@@ -1875,18 +1970,22 @@ function spawnCyclone(nowSec: number, slotIdx: number, stagger = 0): CycloneSlot
   const B = CYCLONE_BASINS[basin];
   const lon = B.lon0 + Math.random() * (B.lon1 - B.lon0);
   const lat = B.lat0 + Math.random() * (B.lat1 - B.lat0);
-  const rad = 0.088 + Math.random() * 0.036;
-  const dur = 24 + Math.random() * 11;
+  // Size variety: compact storms through large sprawling ones.
+  const rad = 0.062 + Math.random() * 0.085;
+  // About 40% of storms stay at tropical-storm strength (no clean eye); the rest become hurricanes.
+  const peak = Math.random() < 0.4 ? 0.48 + Math.random() * 0.18 : 0.84 + Math.random() * 0.16;
+  const dur = 34 + Math.random() * 14;
   const pause = 2 + Math.random() * 3;
-  return { basin, lon, lat, rad, start: nowSec - stagger, dur, pause };
+  const reach = 0.55 + Math.random() * 0.45;
+  return { basin, lon, lat, rad, start: nowSec - stagger, dur, pause, peak, reach };
 }
 
 function updateCycloneUniforms(nowSec: number): Float32Array {
   if (CYCLONE_SLOTS.length === 0) {
     CYCLONE_SLOTS.push(
-      spawnCyclone(nowSec, 0, 8),
-      spawnCyclone(nowSec, 1, 15),
-      spawnCyclone(nowSec, 2, 2)
+      spawnCyclone(nowSec, 0, 10),
+      spawnCyclone(nowSec, 1, 22),
+      spawnCyclone(nowSec, 2, 3)
     );
   }
   for (let i = 0; i < 3; i++) {
@@ -1895,24 +1994,54 @@ function updateCycloneUniforms(nowSec: number): Float32Array {
       s = spawnCyclone(nowSec, i, 0);
       CYCLONE_SLOTS[i] = s;
     }
-    const elapsed = nowSec - s.start;
-    const u = elapsed / s.dur;
+    let elapsed = nowSec - s.start;
+    let u = elapsed / s.dur;
+    let peak = s.peak;
+    let lon0 = s.lon, lat0 = s.lat, rad = s.rad, reach = s.reach;
+    const B = CYCLONE_BASINS[s.basin];
+    let dLon = B.dLon, dLat = B.dLat;
+    if (CYCLONE_TEST && i === 0) {
+      u = CYCLONE_TEST.age; peak = CYCLONE_TEST.peak; lon0 = CYCLONE_TEST.lon; lat0 = CYCLONE_TEST.lat; rad = CYCLONE_TEST.rad;
+      elapsed = 0;
+    }
+    // Visibility envelope: quick formation, long mature phase, gradual dissipation.
     let inten = 0;
     if (u > 0 && u < 1) {
-      const fadeIn = Math.min(1, u / 0.18);
-      const fadeOut = Math.min(1, (1 - u) / 0.22);
+      const fadeIn = Math.min(1, u / 0.14);
+      const fadeOut = Math.min(1, (1 - u) / 0.16);
       inten = fadeIn * fadeIn * (3 - 2 * fadeIn) * fadeOut * fadeOut * (3 - 2 * fadeOut);
     }
-    const B = CYCLONE_BASINS[s.basin];
-    const recurve = Math.max(0, u - 0.55) * 4.5 * (B.dLon < 0 ? 1 : -1);
-    const lonDeg = s.lon + B.dLon * elapsed + recurve;
-    const latDeg = Math.max(-36, Math.min(38, s.lat + B.dLat * elapsed));
+    // Strength follows the life cycle: weak at first, strongest around 60% of life, weakening after.
+    const strength = 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, Math.max(0, (u - 0.05) / 0.9)));
+    // Track: westward drift in the tropics, curving poleward, then recurving eastward at higher latitudes.
+    const pole = lat0 >= 0 ? 1 : -1;
+    const t = Math.max(0, elapsed);
+    const curve = Math.max(0, u - 0.42) / 0.58; // 0..1 through the recurvature
+    const westSpeed = dLon * (dLon < 0 ? 1 : 0.4);
+    const lonDeg = lon0 + westSpeed * t * (1 - 0.9 * curve) + (dLon < 0 ? 1 : 1) * curve * curve * 16 * reach;
+    const latDeg = lat0 + dLat * t * 0.8 + pole * curve * curve * 17 * reach;
     CYCLONE_UNIFORM[i * 4 + 0] = lonDeg * (Math.PI / 180);
-    CYCLONE_UNIFORM[i * 4 + 1] = latDeg * (Math.PI / 180);
-    CYCLONE_UNIFORM[i * 4 + 2] = s.rad * (0.82 + 0.25 * inten);
-    CYCLONE_UNIFORM[i * 4 + 3] = inten;
+    CYCLONE_UNIFORM[i * 4 + 1] = Math.max(-48, Math.min(50, latDeg)) * (Math.PI / 180);
+    CYCLONE_UNIFORM[i * 4 + 2] = rad * (0.7 + 0.3 * inten) * (1 + 0.25 * curve);
+    CYCLONE_UNIFORM[i * 4 + 3] = inten * (0.45 + 0.55 * peak) * strength;
+    CYCLONE_AGE[i] = Math.max(0, Math.min(1, u));
+    CYCLONE_PEAK[i] = peak;
   }
   return CYCLONE_UNIFORM;
+}
+
+// True when clouds are on and at least one live cyclone is on the visible side of the globe (and not faded by deep zoom).
+function cycloneOnScreen(M: GlobeRot, zoom: number): boolean {
+  if (zoom >= 14 || CYCLONE_SLOTS.length === 0) return false;
+  for (let i = 0; i < 3; i++) {
+    if (CYCLONE_UNIFORM[i * 4 + 3] < 0.03) continue;
+    const lo = CYCLONE_UNIFORM[i * 4], la = CYCLONE_UNIFORM[i * 4 + 1];
+    const cl = Math.cos(la);
+    const vx = cl * Math.sin(lo), vy = Math.sin(la), vz = cl * Math.cos(lo);
+    const z = M.m20 * vx + M.m21 * vy + M.m22 * vz;
+    if (z > -0.05) return true;
+  }
+  return false;
 }
 
 function drawAtmoOnGlobe(
@@ -1954,6 +2083,8 @@ function drawAtmoOnGlobe(
   const nowSec = performance.now() * 0.001;
   gl.uniform4fv(st.uA.uCyclones, clouds ? updateCycloneUniforms(nowSec) : new Float32Array(12));
   gl.uniform1f(st.uA.uCycTime, nowSec);
+  gl.uniform3fv(st.uA.uCycAge, CYCLONE_AGE);
+  gl.uniform3fv(st.uA.uCycPeak, CYCLONE_PEAK);
   gl.uniform3f(st.uA.uSun, sun[0], sun[1], sun[2]);
   gl.uniform1f(st.uA.uDayNight, dayNight ? 1 : 0);
   gl.clearColor(0, 0, 0, 0);
@@ -4136,6 +4267,7 @@ export default function WorldMap() {
   const [lang, setLangState] = useState<Lang>(loadLang);
   const [clouds, setCloudsState] = useState<boolean>(loadClouds);
   const cloudsRef = useRef<boolean>(clouds);
+  const cycloneLiveRef = useRef<boolean>(false);
   cloudsRef.current = clouds;
   const toggleClouds = () => { setCloudsState((c) => { const next = !c; cloudsRef.current = next; saveClouds(next); return next; }); };
   const [dayNight, setDayNightState] = useState<boolean>(loadDayNight);
@@ -5319,6 +5451,7 @@ export default function WorldMap() {
     }
 
     const drewAtmo = drawAtmoOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, cloudsRef.current, cloudPhase, sunVec, dnOn);
+    cycloneLiveRef.current = cloudsRef.current && cycloneOnScreen(M, g.zoom);
     if (!drewAtmo) {
       const rimGrad = ctx.createRadialGradient(cx, cy, R * 0.80, cx, cy, R);
       if (dark) {
@@ -5783,12 +5916,30 @@ export default function WorldMap() {
 
   useEffect(() => {
     let tid = 0;
+    let rid = 0;
     let alive = true;
+    let lastSmooth = 0;
     const step = () => {
       if (!alive) return;
       let delay = 360;
+      const idle = !document.hidden && pointers.current.size === 0 && globeAnimRef.current === null && globeInertiaRef.current === null && starshipRef.current === null;
+      // Smooth cyclone animation: while clouds are on and a storm is visible, redraw at up to ~30 fps via rAF.
+      const smooth = idle && cloudsRef.current && cycloneLiveRef.current && globeRef.current.zoom < 14;
+      if (smooth) {
+        const now = performance.now();
+        if (now - lastSmooth >= 31) {
+          const t0 = now;
+          drawGlobeRef.current(0);
+          const dt = performance.now() - t0;
+          lastSmooth = t0;
+          // Slow renderers back off so interaction stays responsive.
+          if (dt > 45) { tid = window.setTimeout(step, Math.min(600, Math.round(dt * 2.2))); return; }
+        }
+        rid = window.requestAnimationFrame(step);
+        return;
+      }
       // Nothing animates once zoomed deep, so the idle loop stops redrawing.
-      if (!document.hidden && globeRef.current.zoom < 40 && pointers.current.size === 0 && globeAnimRef.current === null && globeInertiaRef.current === null && starshipRef.current === null) {
+      if (idle && globeRef.current.zoom < 40) {
         const t0 = performance.now();
         drawGlobeRef.current(0);
         const dt = performance.now() - t0;
@@ -5797,8 +5948,7 @@ export default function WorldMap() {
       tid = window.setTimeout(step, delay);
     };
     tid = window.setTimeout(step, 360);
-    return () => { alive = false; window.clearTimeout(tid); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { alive = false; window.clearTimeout(tid); window.cancelAnimationFrame(rid); };
   }, []);
 
   const startStarshipLaunch = (pad: StarshipPad) => {
