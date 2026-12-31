@@ -1,4 +1,4 @@
-// Countries of the World — 3D Interactive Globe (v27, richer volcano detail and animation; v26, erupting volcanoes & flowing rivers; v24, deeper zoom, high-detail borders & richer shading; v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
+// Countries of the World — 3D Interactive Globe (v32, family mode: profiles, head-to-head and leaderboard; v27, richer volcano detail and animation; v26, erupting volcanoes & flowing rivers; v24, deeper zoom, high-detail borders & richer shading; v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
@@ -375,7 +375,8 @@ type QuizMode =
   | { kind: "islands"; region: IslandRegion }
   | { kind: "waters"; group: WaterGroup }
   | { kind: "review" }
-  | { kind: "learn" };
+  | { kind: "learn" }
+  | { kind: "h2h"; c?: number };
 
 const ISLAND_REGIONS: { id: Exclude<IslandRegion, "all">; color: string; view: { lon: number; lat: number; zoom: number }; codes: string[] }[] = [
   { id: "caribbean", color: "#2cc7a8", view: { lon: -68.5, lat: 17.5, zoom: 4.1 }, codes: ["ATG","BHS","BRB","CUB","DMA","DOM","GRD","HTI","JAM","KNA","LCA","VCT","TTO"] },
@@ -555,11 +556,90 @@ type WrongFlash = { i: number; n: number; key: number };
 
 const emptyStats = (): QuizStats => ({ v: 1, c: {}, answered: 0, first: 0, streak: 0, best: 0, cont: [0, 1, 2, 3, 4, 5, 6].map(() => ({ a: 0, f: 0 })) });
 // Storage: localStorage in the app (kept across launches). If storage is unavailable, stats live in memory for this visit.
+
+// ================= v32: Family Mode (profiles, head-to-head, leaderboard) =================
+const FAM_KEY = "worldmap.profiles.v1";
+type FamPlayer = { id: string; name: string; av: string; col: string; slot: string };
+type FamData = { v: 1; active: string; players: FamPlayer[]; h2h: Record<string, { w: number; p: number }> };
+const FAM_AVATARS = ["🧭", "🦁", "🐬", "🦅", "🌋", "🚀", "🐼", "🦊", "🦉", "🐢", "⛵", "🌟", "🐘", "🦋", "🐙", "🏔️"];
+const FAM_COLORS = ["#d4a23a", "#2bb5a8", "#e0674f", "#8b6fd6", "#3d8fd6", "#d6578a", "#6fae3a", "#e08a2b", "#4f63c9"];
+const FAM_BASES = ["quiz.stats.v1", "mastery.v1", "daily.v1", "review.v1"];
+let ACTIVE_SLOT = "legacy";
+let FAM_MEM: FamData | null = null;
+const pkey = (base: string) => (ACTIVE_SLOT === "legacy" ? base : "worldmap.p." + ACTIVE_SLOT + "." + base.slice(9));
+const slotKey = (slot: string, base: string) => (slot === "legacy" ? base : "worldmap.p." + slot + "." + base.slice(9));
+function famDefault(): FamData { return { v: 1, active: "main", players: [{ id: "main", name: "", av: "🧭", col: "#d4a23a", slot: "legacy" }], h2h: {} }; }
+function loadFam(): FamData {
+  try {
+    const raw = window.localStorage.getItem(FAM_KEY);
+    if (raw) {
+      const d = JSON.parse(raw) as FamData;
+      if (d && Array.isArray(d.players) && d.players.length) {
+        const out: FamData = { v: 1, active: d.active, players: d.players, h2h: d.h2h && typeof d.h2h === "object" ? d.h2h : {} };
+        if (!out.players.some((p) => p.id === out.active)) out.active = out.players[0].id;
+        FAM_MEM = out;
+        return out;
+      }
+    }
+  } catch { /* ignore */ }
+  if (FAM_MEM) return FAM_MEM;
+  // First run on v32: the existing progress stays in the original keys and becomes the first profile.
+  const d = famDefault();
+  FAM_MEM = d;
+  try { window.localStorage.setItem(FAM_KEY, JSON.stringify(d)); } catch { /* ignore */ }
+  return d;
+}
+function saveFam(d: FamData) { FAM_MEM = d; try { window.localStorage.setItem(FAM_KEY, JSON.stringify(d)); } catch { /* ignore */ } }
+function clearProfileMem() { QUIZ_MEM = null; MASTERY_MEM = null; DAILY_MEM = null; REVIEW_MEM = null; }
+function useSlot(slot: string) { ACTIVE_SLOT = slot; clearProfileMem(); }
+function slotOf(d: FamData, id: string): string { const p = d.players.find((x) => x.id === id); return p ? p.slot : "legacy"; }
+function readSlotJSON<T>(slot: string, base: string): T | null {
+  try { const raw = window.localStorage.getItem(slotKey(slot, base)); return raw ? (JSON.parse(raw) as T) : null; } catch { return null; }
+}
+function deleteSlotData(slot: string) {
+  if (slot === "legacy") { for (const b of FAM_BASES) { try { window.localStorage.removeItem("worldmap." + b); } catch { /* ignore */ } } return; }
+  for (const b of FAM_BASES) { try { window.localStorage.removeItem(slotKey(slot, "worldmap." + b)); } catch { /* ignore */ } }
+}
+// Removing the profile that owns the original keys: hand those keys to another profile so old keys stay in use.
+function promoteToLegacy(from: string) {
+  for (const b of FAM_BASES) {
+    const src = slotKey(from, "worldmap." + b);
+    try {
+      const raw = window.localStorage.getItem(src);
+      if (raw === null) window.localStorage.removeItem("worldmap." + b); else window.localStorage.setItem("worldmap." + b, raw);
+      window.localStorage.removeItem(src);
+    } catch { /* ignore */ }
+  }
+}
+(() => { const d = loadFam(); ACTIVE_SLOT = slotOf(d, d.active); })();
+
+type H2HGame = {
+  players: string[]; prompt: QuizPromptMode; scope: number | null; rounds: number; items: number[];
+  turn: number; scores: Record<string, number>; correct: Record<string, number>; origin: string;
+  stage: "pass" | "play"; t0: number; lastGain: number; done: boolean; winners: string[];
+};
+type FamStrings = {
+  players: string; family: string; addPlayer: string; newPlayer: string; namePh: string; avatar: string; color: string; save: string; cancel: string;
+  edit: string; remove: string; removeQ: string; removeNote: string; playing: string; switchTo: string; h2h: string; leaderboard: string; done: string;
+  choosePlayers: string; mode: string; scope: string; rounds: string; start: string; needTwo: string; passTo: string; ready: string; roundOf: string;
+  score: string; pts: string; winner: string; tie: string; playAgain: string; exit: string; wins: string; masteredL: string; stamps: string; reviewStreak: string;
+  dailyStreak: string; h2hWins: string; quitQ: string; quit: string; speedNote: string; rank: string; champion: string; turnOf: string; h2hTag: string;
+};
+const FAM_UI: Record<Lang, FamStrings> = {
+  en: { players: "Players", family: "Family", addPlayer: "Add player", newPlayer: "New player", namePh: "Name", avatar: "Avatar", color: "Color", save: "Save", cancel: "Cancel", edit: "Edit", remove: "Remove", removeQ: "Remove {name}?", removeNote: "This deletes this player's progress, mastery, passport and reviews.", playing: "Playing now", switchTo: "Tap a player to switch", h2h: "Head-to-head", leaderboard: "Leaderboard", done: "Done", choosePlayers: "Choose 2–4 players", mode: "Challenge", scope: "Where", rounds: "Rounds each", start: "Start match ›", needTwo: "Add another player to start a match.", passTo: "Pass the phone to {name}", ready: "I'm ready ›", roundOf: "Round {i} of {n}", score: "Score", pts: "pts", winner: "{name} wins!", tie: "It's a tie!", playAgain: "Play again", exit: "Back to globe", wins: "wins", masteredL: "Mastered", stamps: "Stamps", reviewStreak: "Review", dailyStreak: "Daily 5", h2hWins: "Duels", quitQ: "End this match?", quit: "End match", speedNote: "First try: 100 pts + up to 50 for speed. Later tries: 40 pts.", rank: "Family Leaderboard", champion: "Family champion", turnOf: "{name}'s turn", h2hTag: "Head-to-head" },
+  es: { players: "Jugadores", family: "Familia", addPlayer: "Añadir jugador", newPlayer: "Nuevo jugador", namePh: "Nombre", avatar: "Avatar", color: "Color", save: "Guardar", cancel: "Cancelar", edit: "Editar", remove: "Eliminar", removeQ: "¿Eliminar a {name}?", removeNote: "Se borrarán el progreso, el dominio, el pasaporte y los repasos de este jugador.", playing: "Jugando ahora", switchTo: "Toca un jugador para cambiar", h2h: "Duelo", leaderboard: "Clasificación", done: "Listo", choosePlayers: "Elige de 2 a 4 jugadores", mode: "Reto", scope: "Dónde", rounds: "Rondas cada uno", start: "Empezar partida ›", needTwo: "Añade otro jugador para empezar una partida.", passTo: "Pásale el teléfono a {name}", ready: "¡Listo! ›", roundOf: "Ronda {i} de {n}", score: "Puntos", pts: "pts", winner: "¡{name} gana!", tie: "¡Empate!", playAgain: "Jugar otra vez", exit: "Volver al globo", wins: "gana", masteredL: "Dominados", stamps: "Sellos", reviewStreak: "Repaso", dailyStreak: "Daily 5", h2hWins: "Duelos", quitQ: "¿Terminar la partida?", quit: "Terminar", speedNote: "A la primera: 100 pts + hasta 50 por rapidez. Después: 40 pts.", rank: "Clasificación familiar", champion: "Campeón familiar", turnOf: "Turno de {name}", h2hTag: "Duelo" },
+  pt: { players: "Jogadores", family: "Família", addPlayer: "Adicionar jogador", newPlayer: "Novo jogador", namePh: "Nome", avatar: "Avatar", color: "Cor", save: "Salvar", cancel: "Cancelar", edit: "Editar", remove: "Remover", removeQ: "Remover {name}?", removeNote: "Isso apaga o progresso, o domínio, o passaporte e as revisões deste jogador.", playing: "Jogando agora", switchTo: "Toque em um jogador para trocar", h2h: "Duelo", leaderboard: "Classificação", done: "Pronto", choosePlayers: "Escolha de 2 a 4 jogadores", mode: "Desafio", scope: "Onde", rounds: "Rodadas cada", start: "Começar partida ›", needTwo: "Adicione outro jogador para começar uma partida.", passTo: "Passe o telefone para {name}", ready: "Estou pronto ›", roundOf: "Rodada {i} de {n}", score: "Pontos", pts: "pts", winner: "{name} venceu!", tie: "Empate!", playAgain: "Jogar de novo", exit: "Voltar ao globo", wins: "vence", masteredL: "Dominados", stamps: "Selos", reviewStreak: "Revisão", dailyStreak: "Daily 5", h2hWins: "Duelos", quitQ: "Encerrar a partida?", quit: "Encerrar", speedNote: "De primeira: 100 pts + até 50 pela rapidez. Depois: 40 pts.", rank: "Classificação da família", champion: "Campeão da família", turnOf: "Vez de {name}", h2hTag: "Duelo" },
+  fr: { players: "Joueurs", family: "Famille", addPlayer: "Ajouter un joueur", newPlayer: "Nouveau joueur", namePh: "Nom", avatar: "Avatar", color: "Couleur", save: "Enregistrer", cancel: "Annuler", edit: "Modifier", remove: "Supprimer", removeQ: "Supprimer {name} ?", removeNote: "La progression, la maîtrise, le passeport et les révisions de ce joueur seront effacés.", playing: "En jeu", switchTo: "Touchez un joueur pour changer", h2h: "Duel", leaderboard: "Classement", done: "Terminé", choosePlayers: "Choisissez 2 à 4 joueurs", mode: "Défi", scope: "Où", rounds: "Manches chacun", start: "Commencer ›", needTwo: "Ajoutez un autre joueur pour commencer.", passTo: "Passez le téléphone à {name}", ready: "Je suis prêt ›", roundOf: "Manche {i} sur {n}", score: "Score", pts: "pts", winner: "{name} gagne !", tie: "Égalité !", playAgain: "Rejouer", exit: "Retour au globe", wins: "gagne", masteredL: "Maîtrisés", stamps: "Tampons", reviewStreak: "Révision", dailyStreak: "Daily 5", h2hWins: "Duels", quitQ: "Terminer la partie ?", quit: "Terminer", speedNote: "Du premier coup : 100 pts + jusqu'à 50 pour la vitesse. Ensuite : 40 pts.", rank: "Classement familial", champion: "Champion de la famille", turnOf: "Au tour de {name}", h2hTag: "Duel" },
+  de: { players: "Spieler", family: "Familie", addPlayer: "Spieler hinzufügen", newPlayer: "Neuer Spieler", namePh: "Name", avatar: "Avatar", color: "Farbe", save: "Speichern", cancel: "Abbrechen", edit: "Bearbeiten", remove: "Entfernen", removeQ: "{name} entfernen?", removeNote: "Fortschritt, Beherrschung, Reisepass und Wiederholungen dieses Spielers werden gelöscht.", playing: "Spielt gerade", switchTo: "Tippe auf einen Spieler zum Wechseln", h2h: "Duell", leaderboard: "Rangliste", done: "Fertig", choosePlayers: "Wähle 2–4 Spieler", mode: "Aufgabe", scope: "Wo", rounds: "Runden pro Spieler", start: "Spiel starten ›", needTwo: "Füge einen weiteren Spieler hinzu, um zu starten.", passTo: "Gib das Handy an {name} weiter", ready: "Ich bin bereit ›", roundOf: "Runde {i} von {n}", score: "Punkte", pts: "Pkt", winner: "{name} gewinnt!", tie: "Unentschieden!", playAgain: "Nochmal spielen", exit: "Zurück zum Globus", wins: "gewinnt", masteredL: "Gemeistert", stamps: "Stempel", reviewStreak: "Wiederh.", dailyStreak: "Daily 5", h2hWins: "Duelle", quitQ: "Spiel beenden?", quit: "Beenden", speedNote: "Beim ersten Versuch: 100 Pkt + bis zu 50 für Tempo. Später: 40 Pkt.", rank: "Familien-Rangliste", champion: "Familien-Champion", turnOf: "{name} ist dran", h2hTag: "Duell" },
+  zh: { players: "玩家", family: "家庭", addPlayer: "添加玩家", newPlayer: "新玩家", namePh: "名字", avatar: "头像", color: "颜色", save: "保存", cancel: "取消", edit: "编辑", remove: "删除", removeQ: "删除 {name}？", removeNote: "该玩家的进度、掌握、护照和复习记录都会被删除。", playing: "当前玩家", switchTo: "点击玩家即可切换", h2h: "对战", leaderboard: "排行榜", done: "完成", choosePlayers: "选择 2–4 名玩家", mode: "挑战", scope: "范围", rounds: "每人回合数", start: "开始比赛 ›", needTwo: "再添加一名玩家即可开始比赛。", passTo: "把手机交给 {name}", ready: "准备好了 ›", roundOf: "第 {i} / {n} 回合", score: "得分", pts: "分", winner: "{name} 获胜！", tie: "平局！", playAgain: "再玩一次", exit: "返回地球仪", wins: "获胜", masteredL: "已掌握", stamps: "印章", reviewStreak: "复习", dailyStreak: "每日5题", h2hWins: "对战胜利", quitQ: "结束这场比赛？", quit: "结束比赛", speedNote: "一次答对：100 分，速度越快最多加 50 分。之后答对：40 分。", rank: "家庭排行榜", champion: "家庭冠军", turnOf: "轮到 {name}", h2hTag: "对战" },
+};
+const FAM_P1: Record<Lang, string> = { en: "Player 1", es: "Jugador 1", pt: "Jogador 1", fr: "Joueur 1", de: "Spieler 1", zh: "玩家 1" };
+
 let QUIZ_MEM: QuizStats | null = null;
 let QUIZ_PERSIST = true;
 function loadQuizStats(): QuizStats {
   try {
-    const raw = window.localStorage.getItem(QUIZ_KEY);
+    const raw = window.localStorage.getItem(pkey(QUIZ_KEY));
     if (!raw) return QUIZ_MEM ? QUIZ_MEM : emptyStats();
     const s = JSON.parse(raw) as QuizStats;
     const e = emptyStats();
@@ -568,7 +648,7 @@ function loadQuizStats(): QuizStats {
 }
 function saveQuizStats(s: QuizStats) {
   QUIZ_MEM = s;
-  try { window.localStorage.setItem(QUIZ_KEY, JSON.stringify(s)); QUIZ_PERSIST = true; } catch { QUIZ_PERSIST = false; }
+  try { window.localStorage.setItem(pkey(QUIZ_KEY), JSON.stringify(s)); QUIZ_PERSIST = true; } catch { QUIZ_PERSIST = false; }
 }
 const missedCountries = (s: QuizStats) => QUIZ_POOL.filter((i) => { const c = s.c[ROWS[i].a3]; return !!c && c.m > 0; });
 const inQuizContinent = (i: number, c: number) => ROWS[i].cont === c || (i === RUSSIA && (c === 1 || c === 2));
@@ -606,7 +686,7 @@ function todayLocalISO(offsetDays = 0): string {
 
 function loadMastery(): MasteryMap {
   try {
-    const raw = window.localStorage.getItem(MASTERY_KEY);
+    const raw = window.localStorage.getItem(pkey(MASTERY_KEY));
     if (!raw) return MASTERY_MEM ? MASTERY_MEM : {};
     const parsed = JSON.parse(raw) as MasteryMap;
     return parsed && typeof parsed === "object" ? parsed : {};
@@ -614,7 +694,7 @@ function loadMastery(): MasteryMap {
 }
 function saveMastery(m: MasteryMap) {
   MASTERY_MEM = m;
-  try { window.localStorage.setItem(MASTERY_KEY, JSON.stringify(m)); } catch { /* ignore */ }
+  try { window.localStorage.setItem(pkey(MASTERY_KEY), JSON.stringify(m)); } catch { /* ignore */ }
 }
 function getMastery(m: MasteryMap, a3: string): MasteryEntry {
   const e = m[a3];
@@ -669,7 +749,7 @@ const emptyDaily = (): DailyData => ({ completed: [], streak: 0, best: 0 });
 let DAILY_MEM: DailyData | null = null;
 function loadDaily(): DailyData {
   try {
-    const raw = window.localStorage.getItem(DAILY_KEY);
+    const raw = window.localStorage.getItem(pkey(DAILY_KEY));
     if (!raw) return DAILY_MEM ? DAILY_MEM : emptyDaily();
     const d = JSON.parse(raw) as DailyData;
     return { completed: Array.isArray(d.completed) ? d.completed : [], streak: d.streak || 0, best: d.best || 0, lastDate: d.lastDate, lastScore: d.lastScore };
@@ -677,7 +757,7 @@ function loadDaily(): DailyData {
 }
 function saveDaily(d: DailyData) {
   DAILY_MEM = d;
-  try { window.localStorage.setItem(DAILY_KEY, JSON.stringify(d)); } catch { /* ignore */ }
+  try { window.localStorage.setItem(pkey(DAILY_KEY), JSON.stringify(d)); } catch { /* ignore */ }
 }
 function hashDateSeed(dateStr: string): number {
   let h = 2166136261;
@@ -5618,7 +5698,7 @@ const emptyReview = (): ReviewData => ({ v: 1, seeded: false, cards: {}, streak:
 let REVIEW_MEM: ReviewData | null = null;
 function loadReview(): ReviewData {
   try {
-    const raw = window.localStorage.getItem(REVIEW_KEY);
+    const raw = window.localStorage.getItem(pkey(REVIEW_KEY));
     if (!raw) return REVIEW_MEM ? REVIEW_MEM : emptyReview();
     const d = JSON.parse(raw) as ReviewData;
     return { ...emptyReview(), ...d, cards: d.cards && typeof d.cards === "object" ? d.cards : {} };
@@ -5626,7 +5706,7 @@ function loadReview(): ReviewData {
 }
 function saveReview(d: ReviewData) {
   REVIEW_MEM = d;
-  try { window.localStorage.setItem(REVIEW_KEY, JSON.stringify(d)); } catch { /* ignore */ }
+  try { window.localStorage.setItem(pkey(REVIEW_KEY), JSON.stringify(d)); } catch { /* ignore */ }
 }
 function rvDayNum(iso: string): number {
   const p = iso.split("-").map(Number);
@@ -6750,6 +6830,175 @@ export default function WorldMap() {
   const [learnList, setLearnList] = useState<number[] | null>(null);
   const reviewSessionRef = useRef<ReviewItem[] | null>(null);
   const RT = RV_UI[lang];
+
+  // ---- v32 family mode ----
+  const [fam, setFamState] = useState<FamData>(loadFam);
+  const famRef = useRef(fam);
+  const setFam = (d: FamData) => { famRef.current = d; setFamState(d); saveFam(d); };
+  const [famOpen, setFamOpen] = useState<null | "players" | "h2h" | "board">(null);
+  const [famEdit, setFamEdit] = useState<{ id: string | null; name: string; av: string; col: string } | null>(null);
+  const [famDel, setFamDel] = useState<string | null>(null);
+  const [h2hPick, setH2hPick] = useState<string[]>([]);
+  const [h2hPrompt, setH2hPrompt] = useState<QuizPromptMode>("name");
+  const [h2hScope, setH2hScope] = useState<number | null>(null);
+  const [h2hRounds, setH2hRounds] = useState(5);
+  const [h2h, setH2hState] = useState<H2HGame | null>(null);
+  const h2hRef = useRef<H2HGame | null>(null);
+  const setH2h = (g: H2HGame | null) => { h2hRef.current = g; setH2hState(g); };
+  const [h2hQuit, setH2hQuit] = useState(false);
+  const FT = FAM_UI[lang];
+  const famName = (p: FamPlayer | undefined) => (p ? (p.name || (p.id === "main" ? FAM_P1[lang] : FT.newPlayer)) : "");
+  const famById = (id: string) => fam.players.find((p) => p.id === id);
+  const activePlayer = famById(fam.active) || fam.players[0];
+
+  const loadProfileIntoState = () => {
+    const st = loadQuizStats();
+    statsRef.current = st; setStatsState(st);
+    const ms = loadMastery();
+    masteryRef.current = ms; setMasteryState(ms);
+    const dl = loadDaily();
+    dailyRef.current = dl; setDailyState(dl);
+    const d0 = loadReview();
+    const d1 = seedReview(d0, st, ms, todayLocalISO(0));
+    if (d1 !== d0) saveReview(d1);
+    reviewRef.current = d1; setReviewState(d1);
+  };
+  const switchProfile = (id: string, keepQuiz = false) => {
+    const d = famRef.current;
+    const p = d.players.find((x) => x.id === id);
+    if (!p) return;
+    if (!keepQuiz && quizRef.current) exitQuiz();
+    useSlot(p.slot);
+    if (d.active !== id) setFam({ ...d, active: id });
+    loadProfileIntoState();
+    setReviewSummary(null); setLearnList(null); setDailySummary(null); setShowStats(false); setShowPassport(false); setConfirmReset(false);
+  };
+  const saveFamEdit = () => {
+    if (!famEdit) return;
+    const d = famRef.current;
+    const name = famEdit.name.trim().slice(0, 18);
+    if (famEdit.id === null) {
+      if (d.players.length >= 12) { setFamEdit(null); return; }
+      const id = "p" + Date.now().toString(36);
+      setFam({ ...d, players: [...d.players, { id, name, av: famEdit.av, col: famEdit.col, slot: id }] });
+    } else {
+      setFam({ ...d, players: d.players.map((p) => (p.id === famEdit.id ? { ...p, name, av: famEdit.av, col: famEdit.col } : p)) });
+    }
+    fireHaptic("tap", hapticsRef.current);
+    setFamEdit(null);
+  };
+  const removeFamPlayer = (id: string) => {
+    const d = famRef.current;
+    if (d.players.length <= 1) { setFamDel(null); return; }
+    const victim = d.players.find((p) => p.id === id);
+    if (!victim) { setFamDel(null); return; }
+    let players = d.players.filter((p) => p.id !== id);
+    if (victim.slot === "legacy") {
+      const heir = players[0];
+      promoteToLegacy(heir.slot);
+      players = players.map((p) => (p.id === heir.id ? { ...p, slot: "legacy" } : p));
+    } else deleteSlotData(victim.slot);
+    const h2hRec = { ...d.h2h }; delete h2hRec[id];
+    const active = d.active === id ? players[0].id : d.active;
+    setFam({ ...d, players, active, h2h: h2hRec });
+    setH2hPick((xs) => xs.filter((x) => x !== id));
+    if (d.active === id || ACTIVE_SLOT !== slotOf({ ...d, players }, active)) { useSlot(slotOf({ ...d, players }, active)); loadProfileIntoState(); }
+    setFamDel(null);
+  };
+
+  const h2hPlayerAt = (g: H2HGame, turn: number) => g.players[turn % g.players.length];
+  const beginH2HTurn = (g: H2HGame) => {
+    const pid = h2hPlayerAt(g, g.turn);
+    switchProfile(pid, true);
+    const item = g.items[Math.floor(g.turn / g.players.length)];
+    const mode: QuizMode = g.scope === null ? { kind: "h2h" } : { kind: "h2h", c: g.scope };
+    clearQuizTimers();
+    setWrongFlash(null);
+    setQuiz({ mode, prompt: g.prompt, target: item, phase: "ask", tries: 0, used: [], asked: Math.floor(g.turn / g.players.length), correct: g.correct[pid] || 0, streak: 0 });
+    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
+    if (g.scope !== null) { if (continentRef.current !== g.scope) goToContinent(g.scope); }
+    else if (continentRef.current !== null) { setContinent(null); continentRef.current = null; goWorld(); }
+    setH2h({ ...g, stage: "play", t0: performance.now(), lastGain: 0 });
+  };
+  const startH2H = (players: string[], prompt: QuizPromptMode, scope: number | null, rounds: number) => {
+    if (players.length < 2) return;
+    let pool = scope === null ? QUIZ_POOL.slice() : QUIZ_POOL.filter((i) => inQuizContinent(i, scope));
+    if (prompt === "capital") pool = pool.filter((i) => !!ROWS[i].cap);
+    for (let k = pool.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
+    const items = pool.slice(0, Math.min(rounds, pool.length));
+    const scores: Record<string, number> = {}, correct: Record<string, number> = {};
+    players.forEach((p) => { scores[p] = 0; correct[p] = 0; });
+    if (quizRef.current) exitQuiz();
+    setFamOpen(null); setShowStats(false); setShowPassport(false); setDailySummary(null); setReviewSummary(null); setLearnList(null);
+    const g: H2HGame = { players: players.slice(), prompt, scope, rounds: items.length, items, turn: 0, scores, correct, origin: famRef.current.active, stage: "pass", t0: 0, lastGain: 0, done: false, winners: [] };
+    fireHaptic("tap", hapticsRef.current);
+    setH2h(g);
+    beginH2HTurn(g);
+  };
+  // Head-to-head scoring for the player whose turn it is. Stats count; mastery only ever goes up.
+  const recordH2H = (firstTry: boolean, revealed: boolean) => {
+    const g = h2hRef.current;
+    const q = quizRef.current;
+    if (!g || !q) return;
+    const pid = h2hPlayerAt(g, g.turn);
+    const secs = Math.max(0, (performance.now() - g.t0) / 1000);
+    const gain = revealed ? 0 : firstTry ? 100 + Math.round(50 * Math.max(0, Math.min(1, (12 - secs) / 9))) : 40;
+    const key = ROWS[q.target].a3;
+    const s0 = statsRef.current;
+    const s: QuizStats = { ...s0, c: { ...s0.c }, cont: s0.cont.map((x) => ({ ...x })) };
+    const c0 = s.c[key] || { a: 0, f: 0, m: 0 };
+    const misses = revealed ? Math.max(1, q.tries) : q.tries;
+    s.c[key] = { a: c0.a + 1, f: c0.f + (firstTry && !revealed ? 1 : 0), m: c0.m + (revealed || !firstTry ? misses : 0) };
+    s.answered += 1;
+    if (firstTry && !revealed) s.first += 1;
+    const conts = q.target === RUSSIA ? (g.scope !== null ? [g.scope] : [1, 2]) : [ROWS[q.target].cont];
+    for (const c of conts) { if (s.cont[c]) { s.cont[c].a += 1; if (firstTry && !revealed) s.cont[c].f += 1; } }
+    setStats(s);
+    if (firstTry && !revealed) {
+      setReview(scheduleReview(reviewRef.current, key, g.prompt, 5, todayLocalISO(0)));
+      if (QUIZ_POOL_SET.has(q.target)) {
+        const m0 = masteryRef.current;
+        const { next: m1, newlyMastered } = applyMasteryResult(m0, key, true);
+        if (m1 !== m0) setMastery(m1);
+        if (newlyMastered) {
+          const worldWas = countMastered(m0, QUIZ_POOL), worldNow = countMastered(m1, QUIZ_POOL);
+          if (worldWas < QUIZ_POOL.length && worldNow === QUIZ_POOL.length) showStampCelebration({ kind: "world", date: todayLocalISO(0) });
+          else for (const c of QUIZ_CONTINENTS) { const cp = CONT_POOLS[c]; if (countMastered(m0, cp) < cp.length && countMastered(m1, cp) === cp.length) { showStampCelebration({ kind: "cont", c, date: todayLocalISO(0) }); break; } }
+        }
+      }
+    }
+    setH2h({ ...g, scores: { ...g.scores, [pid]: (g.scores[pid] || 0) + gain }, correct: { ...g.correct, [pid]: (g.correct[pid] || 0) + (firstTry && !revealed ? 1 : 0) }, lastGain: gain });
+  };
+  const advanceH2H = () => {
+    const g = h2hRef.current;
+    if (!g) return;
+    const next = g.turn + 1;
+    clearQuizTimers();
+    if (next >= g.players.length * g.items.length) {
+      const best = Math.max(...g.players.map((p) => g.scores[p] || 0));
+      const winners = g.players.filter((p) => (g.scores[p] || 0) === best);
+      const d = famRef.current;
+      const rec = { ...d.h2h };
+      g.players.forEach((p) => { const r = rec[p] || { w: 0, p: 0 }; rec[p] = { w: r.w + (winners.length === 1 && winners[0] === p ? 1 : 0), p: r.p + 1 }; });
+      setFam({ ...d, h2h: rec });
+      setQuiz(null); setSelected(null); setHover(null);
+      switchProfile(g.origin, true);
+      setH2h({ ...g, turn: next, done: true, winners });
+      fireHaptic("stamp", hapticsRef.current);
+      return;
+    }
+    setQuiz(null); setSelected(null); setHover(null);
+    setH2h({ ...g, turn: next, stage: "pass" });
+  };
+  const endH2H = () => {
+    const g = h2hRef.current;
+    clearQuizTimers();
+    setQuiz(null); setSelected(null); setHover(null); setWrongFlash(null);
+    setH2h(null); setH2hQuit(false);
+    if (g) switchProfile(g.origin, true);
+    if (continentRef.current !== null) { setContinent(null); continentRef.current = null; goWorld(); }
+  };
+
   const [stampToast, setStampToast] = useState<StampToast | null>(null);
   const stampTimer = useRef<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -6926,6 +7175,7 @@ export default function WorldMap() {
     let dailyList: number[] | undefined;
     let dailyIdx: number | undefined;
 
+    if (mode.kind === "h2h") { advanceH2H(); return; }
     if (mode.kind === "review" || mode.kind === "learn") {
       const list = (prev && !fresh ? prev.reviewList : undefined) || reviewSessionRef.current || [];
       const rIdx = prev ? (fresh ? (prev.reviewIdx ?? 0) : (prev.reviewIdx ?? 0) + 1) : 0;
@@ -7020,7 +7270,7 @@ export default function WorldMap() {
     setQuiz(null);
     startQuestion(mode, null);
   };
-  const nextQuestion = () => { const q = quizRef.current; if (q && q.phase !== "ask") startQuestion(q.mode, q); };
+  const nextQuestion = () => { const q = quizRef.current; if (q && q.mode.kind === "h2h") { if (q.phase !== "ask") advanceH2H(); return; } if (q && q.phase !== "ask") startQuestion(q.mode, q); };
 
   const showQuizNote = (msg: string) => {
     if (quizNoteTimer.current !== null) window.clearTimeout(quizNoteTimer.current);
@@ -7143,7 +7393,8 @@ export default function WorldMap() {
     const firstTry = q.tries === 0;
     const isWater = q.mode.kind === "waters";
     fireHaptic("good", hapticsRef.current);
-    const nextStreak = isWater ? (firstTry ? q.streak + 1 : 0) : recordResult(q.target, firstTry, q.tries, q.mode).streak;
+    const nextStreak = isWater ? (firstTry ? q.streak + 1 : 0) : q.mode.kind === "h2h" ? 0 : recordResult(q.target, firstTry, q.tries, q.mode).streak;
+    if (q.mode.kind === "h2h") recordH2H(firstTry, false);
     if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
       triggerFlightArc(lastQuizStopRef.current, q.target, isWater);
     }
@@ -7161,7 +7412,8 @@ export default function WorldMap() {
     if (!q || q.phase !== "ask") return;
     const isWater = q.mode.kind === "waters";
     const extra = q.tries === 0 ? 1 : 0;
-    const nextStreak = isWater ? 0 : recordResult(q.target, false, q.tries + extra, q.mode, true).streak;
+    const nextStreak = isWater ? 0 : q.mode.kind === "h2h" ? 0 : recordResult(q.target, false, q.tries + extra, q.mode, true).streak;
+    if (q.mode.kind === "h2h") recordH2H(false, true);
     if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
       triggerFlightArc(lastQuizStopRef.current, q.target, isWater);
     }
@@ -7188,6 +7440,7 @@ export default function WorldMap() {
   };
 
   const exitQuiz = () => {
+    if (h2hRef.current) { const og = h2hRef.current.origin; h2hRef.current = null; setH2hState(null); setH2hQuit(false); if (famRef.current.active !== og) { useSlot(slotOf(famRef.current, og)); const fd = famRef.current; famRef.current = { ...fd, active: og }; setFamState(famRef.current); saveFam(famRef.current); loadProfileIntoState(); } }
     clearQuizTimers();
     if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
     flightArcRef.current = null;
@@ -8767,6 +9020,7 @@ export default function WorldMap() {
               ? fmt(quiz.mode.kind === "learn" ? RT.learnStop : RT.reviewStop, { i: (quiz.reviewIdx ?? 0) + 1, n: quiz.reviewList?.length || 1 })
               : quiz.mode.kind === "daily"
               ? (T.dailyFlight + " · " + fmt(T.dailyStop, { i: (quiz.dailyIdx ?? 0) + 1, n: quiz.dailyList?.length || 5 }))
+              : quiz.mode.kind === "h2h" ? ("⚔️ " + FT.h2hTag + (h2h ? " · " + fmt(FT.roundOf, { i: Math.floor(h2h.turn / h2h.players.length) + 1, n: h2h.rounds }) : ""))
               : (modeLabel(quiz.mode, lang) + " · " + (quiz.prompt === "flag" ? T.promptFlag : quiz.prompt === "capital" ? T.promptCapital : T.quizSuffix))}
           </div>
           {!isWaterQuiz && quiz.prompt === "flag" ? (
@@ -8788,7 +9042,7 @@ export default function WorldMap() {
             {quiz.phase === "ask" && quiz.tries > 0 && <span style={{ color: bad }}>{"  ·  " + (3 - quiz.tries) + " " + (3 - quiz.tries === 1 ? T.tryLeft : T.triesLeft)}</span>}
           </div>
         </div>
-        {!isWaterQuiz && quiz.mode.kind !== "review" && quiz.mode.kind !== "learn" && (
+        {!isWaterQuiz && quiz.mode.kind !== "review" && quiz.mode.kind !== "learn" && quiz.mode.kind !== "h2h" && (
         <div data-quiz-prompt-switch role="group" aria-label={T.quizPrompt} onPointerDown={stop} onPointerUp={stop} style={{
           pointerEvents: "auto", display: "inline-flex", gap: 2, padding: 3, borderRadius: 999,
           background: dark ? "rgba(8,20,38,0.82)" : "rgba(255,255,255,0.9)", border: "1px solid " + (dark ? "rgba(226,184,92,0.38)" : "rgba(138,95,20,0.32)"),
@@ -9048,8 +9302,338 @@ export default function WorldMap() {
   })();
 
 
+
   const totalMastered = useMemo(() => countMastered(mastery, QUIZ_POOL), [mastery]);
   const totalSovereign = QUIZ_POOL.length;
+  const famAvatar = (p: FamPlayer | undefined, size: number, ring = false) => (
+    <span aria-hidden="true" style={{
+      width: size, height: size, borderRadius: 999, flex: "0 0 auto", display: "inline-flex", alignItems: "center", justifyContent: "center",
+      fontSize: Math.round(size * 0.56), lineHeight: 1, boxSizing: "border-box",
+      background: "radial-gradient(circle at 35% 30%, " + (p ? p.col : "#d4a23a") + "ee, " + (p ? p.col : "#d4a23a") + "99 70%, rgba(0,0,0,0.25))",
+      border: (ring ? 2.5 : 1.5) + "px solid " + (dark ? "#f5d98a" : "#b8862a"),
+      boxShadow: "0 2px 6px rgba(0,0,0,0.35), inset 0 1px 2px rgba(255,255,255,0.35)",
+    }}>{p ? p.av : "🧭"}</span>
+  );
+  const famGoldBtn = (label: string, onClick: () => void, attr: Record<string, string> = {}, disabled = false) => (
+    <button {...attr} className="wm-ctl" onClick={disabled ? undefined : onClick} aria-disabled={disabled} style={{
+      height: 42, padding: "0 18px", borderRadius: 999, cursor: disabled ? "default" : "pointer", fontFamily: theme.font.family, fontSize: 15, fontWeight: 750 as unknown as number,
+      border: "1px solid " + (dark ? "rgba(245,201,107,0.7)" : "rgba(138,95,20,0.6)"), opacity: disabled ? 0.45 : 1,
+      background: dark ? "linear-gradient(180deg, #f6d98a, #c9962f)" : "linear-gradient(180deg, #d9a63a, #9c6a12)", color: dark ? "#1d1406" : "#fffaf0",
+      boxShadow: "0 4px 14px rgba(0,0,0,0.3)", touchAction: "manipulation",
+    }}>{label}</button>
+  );
+  const famGhostBtn = (label: string, onClick: () => void, attr: Record<string, string> = {}, tint?: string) => (
+    <button {...attr} className="wm-ctl" onClick={onClick} style={{
+      height: 38, padding: "0 14px", borderRadius: 999, cursor: "pointer", fontFamily: theme.font.family, fontSize: 14, fontWeight: 650 as unknown as number,
+      border: "1px solid " + (tint || P.pillEdge), background: "transparent", color: tint || P.pillText, touchAction: "manipulation",
+    }}>{label}</button>
+  );
+  const famChip = (label: string, on: boolean, onClick: () => void, attr: Record<string, string> = {}) => (
+    <button key={label} {...attr} className="wm-ctl" aria-pressed={on} onClick={onClick} style={{
+      height: 34, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontFamily: theme.font.family, fontSize: 13.5, fontWeight: on ? 750 as unknown as number : 600,
+      border: "1px solid " + (on ? (dark ? "#f5cb6c" : "#a86d08") : P.pillEdge),
+      background: on ? (dark ? "rgba(245,201,107,0.2)" : "rgba(184,124,16,0.14)") : "transparent", color: on ? (dark ? "#f8dfa0" : "#7a4f06") : P.pillText, touchAction: "manipulation",
+    }}>{label}</button>
+  );
+  const famOverlay = (children: any, attr: Record<string, string>, onBg?: () => void, z = 18) => (
+    <div {...attr} onPointerDown={stop} onPointerUp={stop} onClick={(e) => { if (e.target === e.currentTarget && onBg) onBg(); }} style={{
+      position: "absolute", inset: 0, zIndex: z, background: "rgba(2,8,16,0.66)", display: "flex", alignItems: "center", justifyContent: "center",
+      padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 12px)",
+      animation: "wmFadeIn 200ms ease both", boxSizing: "border-box",
+    }}>{children}</div>
+  );
+  const famCardStyle: CSSProperties = {
+    width: "100%", maxWidth: land ? 600 : 420, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: "16px 16px 18px", borderRadius: 22,
+    background: dark ? "linear-gradient(180deg, #14243c 0%, #0a1628 100%)" : "linear-gradient(180deg, #fffdf6 0%, #f6ecd4 100%)",
+    border: "1.5px solid " + (dark ? "rgba(232,198,125,0.55)" : "rgba(168,109,8,0.45)"),
+    boxShadow: "0 22px 60px rgba(0,0,0,0.55), inset 0 0 0 4px " + (dark ? "rgba(232,198,125,0.08)" : "rgba(168,109,8,0.06)"), color: P.pillText, fontFamily: theme.font.family,
+  };
+  const famTitle = (t: string) => (
+    <div style={{ fontFamily: TN_SERIF, fontSize: 24, fontWeight: 700, letterSpacing: 0.2, textAlign: "center", color: dark ? "#f5d98a" : "#7a4f06" }}>{t}</div>
+  );
+
+  const famButton = !quiz && !h2h && (
+    <button data-family-btn aria-label={FT.family + " · " + famName(activePlayer)} className="wm-ctl" onPointerDown={stop} onPointerUp={stop}
+      onClick={() => { setFamEdit(null); setFamDel(null); setFamOpen("players"); fireHaptic("tap", hapticsRef.current); }}
+      style={{ pointerEvents: "auto", flex: "0 0 auto", width: 32, height: 32, padding: 0, borderRadius: 999, border: "none", background: "transparent", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", touchAction: "manipulation" }}>
+      {famAvatar(activePlayer, 30, true)}
+    </button>
+  );
+
+  const famEditor = famEdit && (
+    <div data-family-editor style={{ marginTop: 12, padding: 12, borderRadius: 16, border: "1px dashed " + (dark ? "rgba(232,198,125,0.5)" : "rgba(168,109,8,0.45)") }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        {famAvatar({ id: "", name: "", av: famEdit.av, col: famEdit.col, slot: "" }, 44, true)}
+        <input data-family-name value={famEdit.name} maxLength={18} placeholder={FT.namePh} aria-label={FT.namePh}
+          onChange={(e) => setFamEdit({ ...famEdit, name: e.target.value })}
+          onKeyDown={(e) => { if (e.key === "Enter") saveFamEdit(); }}
+          style={{ flex: 1, minWidth: 0, height: 40, borderRadius: 12, padding: "0 12px", fontSize: 16, fontFamily: theme.font.family, color: P.pillText, background: dark ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.8)", border: "1px solid " + P.pillEdge, outline: "none" }} />
+      </div>
+      <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, margin: "10px 0 6px" }}>{FT.avatar}</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(8, 1fr)", gap: 6 }}>
+        {FAM_AVATARS.map((a) => (
+          <button key={a} data-family-avatar={a} aria-label={FT.avatar + " " + a} className="wm-ctl" onClick={() => setFamEdit({ ...famEdit, av: a })} style={{
+            height: 36, borderRadius: 10, fontSize: 20, cursor: "pointer", padding: 0,
+            border: "2px solid " + (famEdit.av === a ? (dark ? "#f5cb6c" : "#a86d08") : "transparent"), background: famEdit.av === a ? (dark ? "rgba(245,201,107,0.18)" : "rgba(184,124,16,0.12)") : (dark ? "rgba(255,255,255,0.05)" : "rgba(20,40,70,0.05)"),
+          }}>{a}</button>
+        ))}
+      </div>
+      <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, margin: "10px 0 6px" }}>{FT.color}</div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {FAM_COLORS.map((c) => (
+          <button key={c} data-family-color={c} aria-label={FT.color + " " + c} className="wm-ctl" onClick={() => setFamEdit({ ...famEdit, col: c })} style={{
+            width: 30, height: 30, borderRadius: 999, cursor: "pointer", padding: 0, background: c,
+            border: "3px solid " + (famEdit.col === c ? (dark ? "#fff3cf" : "#3a2a08") : "transparent"), boxShadow: "0 2px 5px rgba(0,0,0,0.3)",
+          }} />
+        ))}
+      </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+        {famGhostBtn(FT.cancel, () => setFamEdit(null))}
+        {famGoldBtn(FT.save, saveFamEdit, { "data-family-save": "1" })}
+      </div>
+    </div>
+  );
+
+  const famPanel = famOpen && !h2h && famOverlay(
+    <div onClick={(e) => e.stopPropagation()} style={famCardStyle}>
+      <div style={{ display: "flex", justifyContent: "center", gap: 6, marginBottom: 12 }}>
+        {famChip("👤 " + FT.players, famOpen === "players", () => { setFamOpen("players"); setFamEdit(null); }, { "data-family-tab": "players" })}
+        {famChip("⚔️ " + FT.h2h, famOpen === "h2h", () => { setFamOpen("h2h"); setFamEdit(null); if (h2hPick.length < 2) setH2hPick(fam.players.slice(0, 4).map((p) => p.id)); }, { "data-family-tab": "h2h" })}
+        {famChip("🏆 " + FT.leaderboard, famOpen === "board", () => { setFamOpen("board"); setFamEdit(null); }, { "data-family-tab": "board" })}
+      </div>
+      {famOpen === "players" && (
+        <div data-family-switcher>
+          {famTitle(FT.family)}
+          <div style={{ textAlign: "center", fontSize: 12.5, color: P.pillSub, margin: "2px 0 10px" }}>{FT.switchTo}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {fam.players.map((p) => {
+              const on = p.id === fam.active;
+              return (
+                <div key={p.id} data-family-player={p.id} data-family-active={on ? "1" : "0"} style={{
+                  display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 14,
+                  border: "1.5px solid " + (on ? (dark ? "#f5cb6c" : "#a86d08") : P.pillEdge), background: on ? (dark ? "rgba(245,201,107,0.12)" : "rgba(184,124,16,0.1)") : (dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.55)"),
+                }}>
+                  <button className="wm-ctl" onClick={() => { switchProfile(p.id); fireHaptic("tap", hapticsRef.current); setFamOpen(null); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "transparent", border: "none", color: P.pillText, cursor: "pointer", padding: 0, textAlign: "left", fontFamily: theme.font.family }}>
+                    {famAvatar(p, 40, on)}
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 16.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{famName(p)}</span>
+                      <span style={{ display: "block", fontSize: 12, color: on ? (dark ? "#f5d98a" : "#8a5a06") : P.pillSub }}>{on ? "✓ " + FT.playing : fmt(T.masteredOf, { n: countMastered(readSlotJSON<MasteryMap>(p.slot, MASTERY_KEY) || {}, QUIZ_POOL), total: totalSovereign })}</span>
+                    </span>
+                  </button>
+                  <button data-family-edit={p.id} aria-label={FT.edit + " " + famName(p)} className="wm-ctl" onClick={() => { setFamDel(null); setFamEdit({ id: p.id, name: p.name, av: p.av, col: p.col }); }} style={{ width: 34, height: 34, borderRadius: 10, border: "1px solid " + P.pillEdge, background: "transparent", color: P.pillText, cursor: "pointer", fontSize: 15 }}>✎</button>
+                  {fam.players.length > 1 && <button data-family-remove={p.id} aria-label={FT.remove + " " + famName(p)} className="wm-ctl" onClick={() => { setFamEdit(null); setFamDel(p.id); }} style={{ width: 34, height: 34, borderRadius: 10, border: "1px solid " + P.pillEdge, background: "transparent", color: bad, cursor: "pointer", fontSize: 15 }}>✕</button>}
+                </div>
+              );
+            })}
+          </div>
+          {famDel && (() => { const v = famById(famDel); return (
+            <div data-family-delete-confirm style={{ marginTop: 10, padding: 12, borderRadius: 14, border: "1px solid " + bad }}>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>{fmt(FT.removeQ, { name: famName(v) })}</div>
+              <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 3 }}>{FT.removeNote}</div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+                {famGhostBtn(FT.cancel, () => setFamDel(null))}
+                <button data-family-delete-yes className="wm-ctl" onClick={() => removeFamPlayer(famDel)} style={{ height: 38, padding: "0 14px", borderRadius: 999, border: "none", background: bad, color: "#fff", fontWeight: 700, cursor: "pointer", fontFamily: theme.font.family }}>{FT.remove}</button>
+              </div>
+            </div>
+          ); })()}
+          {famEditor}
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 14 }}>
+            {!famEdit && fam.players.length < 12 ? famGhostBtn("＋ " + FT.addPlayer, () => {
+              const n = fam.players.length;
+              setFamDel(null);
+              setFamEdit({ id: null, name: "", av: FAM_AVATARS[(n * 3 + 1) % FAM_AVATARS.length], col: FAM_COLORS[n % FAM_COLORS.length] });
+            }, { "data-family-add": "1" }) : <span />}
+            {famGoldBtn(FT.done, () => { setFamOpen(null); setFamEdit(null); setFamDel(null); }, { "data-family-done": "1" })}
+          </div>
+        </div>
+      )}
+      {famOpen === "h2h" && (
+        <div data-family-h2h-setup>
+          {famTitle("⚔️ " + FT.h2h)}
+          {fam.players.length < 2 ? (
+            <div style={{ textAlign: "center", margin: "14px 0" }}>
+              <div style={{ fontSize: 14, color: P.pillSub, marginBottom: 10 }}>{FT.needTwo}</div>
+              {famGhostBtn("＋ " + FT.addPlayer, () => { setFamOpen("players"); setFamEdit({ id: null, name: "", av: FAM_AVATARS[4], col: FAM_COLORS[1] }); })}
+            </div>
+          ) : (
+            <>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, margin: "12px 0 6px" }}>{FT.choosePlayers}</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {fam.players.map((p) => { const on = h2hPick.includes(p.id); return (
+                  <button key={p.id} data-h2h-player={p.id} aria-pressed={on} className="wm-ctl" onClick={() => setH2hPick(on ? h2hPick.filter((x) => x !== p.id) : h2hPick.length < 4 ? [...h2hPick, p.id] : h2hPick)} style={{
+                    display: "inline-flex", alignItems: "center", gap: 7, height: 40, padding: "0 12px 0 4px", borderRadius: 999, cursor: "pointer", fontFamily: theme.font.family, fontSize: 14, fontWeight: 650 as unknown as number,
+                    border: "1.5px solid " + (on ? (dark ? "#f5cb6c" : "#a86d08") : P.pillEdge), background: on ? (dark ? "rgba(245,201,107,0.16)" : "rgba(184,124,16,0.12)") : "transparent", color: P.pillText, opacity: !on && h2hPick.length >= 4 ? 0.5 : 1,
+                  }}>{famAvatar(p, 32, on)}{famName(p)}{on && <span style={{ color: dark ? "#f5d98a" : "#8a5a06" }}>✓</span>}</button>
+                ); })}
+              </div>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, margin: "12px 0 6px" }}>{FT.mode}</div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {famChip(T.promptName, h2hPrompt === "name", () => setH2hPrompt("name"), { "data-h2h-mode": "name" })}
+                {famChip(T.promptFlag, h2hPrompt === "flag", () => setH2hPrompt("flag"), { "data-h2h-mode": "flag" })}
+                {famChip(T.promptCapital, h2hPrompt === "capital", () => setH2hPrompt("capital"), { "data-h2h-mode": "capital" })}
+              </div>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, margin: "12px 0 6px" }}>{FT.scope}</div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {famChip(T.allCountries, h2hScope === null, () => setH2hScope(null), { "data-h2h-scope": "all" })}
+                {QUIZ_CONTINENTS.map((c) => famChip(contName(c), h2hScope === c, () => setH2hScope(c), { "data-h2h-scope": String(c) }))}
+              </div>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, margin: "12px 0 6px" }}>{FT.rounds}</div>
+              <div style={{ display: "flex", gap: 6 }}>
+                {[5, 8, 10].map((n) => famChip(String(n), h2hRounds === n, () => setH2hRounds(n), { "data-h2h-rounds": String(n) }))}
+              </div>
+              <div style={{ fontSize: 12, color: P.pillSub, marginTop: 12, lineHeight: 1.35 }}>{FT.speedNote}</div>
+            </>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 14 }}>
+            {famGhostBtn(FT.done, () => setFamOpen(null))}
+            {fam.players.length >= 2 && famGoldBtn(FT.start, () => startH2H(h2hPick.filter((id) => fam.players.some((p) => p.id === id)), h2hPrompt, h2hScope, h2hRounds), { "data-h2h-start": "1" }, h2hPick.filter((id) => fam.players.some((p) => p.id === id)).length < 2)}
+          </div>
+        </div>
+      )}
+      {famOpen === "board" && (() => {
+        const rows = fam.players.map((p) => {
+          const ms = p.id === fam.active ? mastery : (readSlotJSON<MasteryMap>(p.slot, MASTERY_KEY) || {});
+          const dl = p.id === fam.active ? daily : readSlotJSON<DailyData>(p.slot, DAILY_KEY);
+          const rv = p.id === fam.active ? review : readSlotJSON<ReviewData>(p.slot, REVIEW_KEY);
+          const mastered = countMastered(ms, QUIZ_POOL);
+          let stamps = QUIZ_CONTINENTS.filter((c) => CONT_POOLS[c].length > 0 && countMastered(ms, CONT_POOLS[c]) === CONT_POOLS[c].length).length;
+          if (mastered === QUIZ_POOL.length) stamps += 1;
+          const rs = rv ? currentReviewStreak({ ...emptyReview(), ...rv }) : 0;
+          const ds = dl ? currentDailyStreak({ ...emptyDaily(), ...dl }) : 0;
+          const hw = fam.h2h[p.id]?.w || 0;
+          return { p, mastered, stamps, rs, ds, hw, pts: mastered * 10 + stamps * 50 + rs * 5 + ds * 5 + hw * 25 };
+        }).sort((a, b) => b.pts - a.pts || b.mastered - a.mastered);
+        const medals = ["🥇", "🥈", "🥉"];
+        const cell = (icon: string, v: number, label: string) => (
+          <span title={label} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 12.5, fontWeight: 650 as unknown as number, color: P.pillText }}>
+            <span aria-hidden="true">{icon}</span>{v}<span style={{ fontSize: 10.5, color: P.pillSub, fontWeight: 500 }}>{label}</span>
+          </span>
+        );
+        return (
+          <div data-family-leaderboard>
+            <div style={{ textAlign: "center", color: dark ? "#f5d98a" : "#8a5a06", fontSize: 13, letterSpacing: 4 }}>✦ ❦ ✦</div>
+            {famTitle(FT.rank)}
+            <div style={{ textAlign: "center", fontFamily: TN_SERIF, fontStyle: "italic", fontSize: 13, color: P.pillSub, marginTop: 2 }}>Terra Nostra</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+              {rows.map((r, k) => (
+                <div key={r.p.id} data-board-row={r.p.id} style={{
+                  display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 14,
+                  border: "1px solid " + (k === 0 && r.pts > 0 ? (dark ? "rgba(245,201,107,0.75)" : "rgba(168,109,8,0.6)") : P.pillEdge),
+                  background: k === 0 && r.pts > 0 ? (dark ? "linear-gradient(90deg, rgba(245,201,107,0.2), rgba(245,201,107,0.05))" : "linear-gradient(90deg, rgba(217,166,58,0.25), rgba(255,255,255,0.5))") : (dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.55)"),
+                }}>
+                  <span style={{ width: 28, textAlign: "center", fontSize: k < 3 ? 22 : 15, fontWeight: 800, fontFamily: TN_SERIF, color: dark ? "#f5d98a" : "#7a4f06" }}>{k < 3 ? medals[k] : k + 1}</span>
+                  {famAvatar(r.p, 40, r.p.id === fam.active)}
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                      <span style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{famName(r.p)}</span>
+                      {k === 0 && r.pts > 0 && <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: dark ? "#f5d98a" : "#8a5a06" }}>{FT.champion}</span>}
+                    </span>
+                    <span style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", marginTop: 3 }}>
+                      {cell("🌍", r.mastered, FT.masteredL)}
+                      {cell("📮", r.stamps, FT.stamps)}
+                      {cell("🔁", r.rs, FT.reviewStreak)}
+                      {cell("📅", r.ds, FT.dailyStreak)}
+                      {cell("⚔️", r.hw, FT.h2hWins)}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>{famGoldBtn(FT.done, () => setFamOpen(null))}</div>
+          </div>
+        );
+      })()}
+    </div>,
+    { "data-family-panel": famOpen }, () => { setFamOpen(null); setFamEdit(null); setFamDel(null); }, 17);
+
+  const h2hPassPanel = h2h && !h2h.done && h2h.stage === "pass" && (() => {
+    const p = famById(h2hPlayerAt(h2h, h2h.turn));
+    const rnd = Math.floor(h2h.turn / h2h.players.length) + 1;
+    return famOverlay(
+      <div data-h2h-pass onClick={(e) => e.stopPropagation()} style={{ ...famCardStyle, textAlign: "center", maxWidth: 380 }}>
+        <div style={{ fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase", fontWeight: 700, color: dark ? "#f5d98a" : "#8a5a06" }}>{"⚔️ " + FT.h2hTag + " · " + fmt(FT.roundOf, { i: rnd, n: h2h.rounds })}</div>
+        <div style={{ display: "flex", justifyContent: "center", margin: "16px 0 10px" }}>{famAvatar(p, 92, true)}</div>
+        {famTitle(fmt(FT.passTo, { name: famName(p) }))}
+        <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+          {h2h.players.map((id) => { const q = famById(id); const cur = q?.id === p?.id; return (
+            <span key={id} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 9px 3px 3px", borderRadius: 999, border: "1px solid " + (cur ? (dark ? "#f5cb6c" : "#a86d08") : P.pillEdge), fontSize: 13, fontWeight: 650 as unknown as number }}>
+              {famAvatar(q, 22)}{famName(q)} <b>{h2h.scores[id] || 0}</b>
+            </span>
+          ); })}
+        </div>
+        <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 18 }}>
+          {famGhostBtn(FT.quit, () => setH2hQuit(true), { "data-h2h-quit": "1" })}
+          {famGoldBtn(FT.ready, () => { const g = h2hRef.current; if (g) beginH2HTurn(g); fireHaptic("tap", hapticsRef.current); }, { "data-h2h-ready": "1" })}
+        </div>
+        {h2hQuit && (
+          <div style={{ marginTop: 12, fontSize: 14 }}>
+            {FT.quitQ} <button data-h2h-quit-yes className="wm-ctl" onClick={endH2H} style={{ marginLeft: 6, border: "none", background: "transparent", color: bad, fontWeight: 700, cursor: "pointer" }}>{FT.quit}</button>
+            <button className="wm-ctl" onClick={() => setH2hQuit(false)} style={{ marginLeft: 6, border: "none", background: "transparent", color: P.pillText, cursor: "pointer" }}>{FT.cancel}</button>
+          </div>
+        )}
+      </div>, { "data-h2h-pass-overlay": "1" }, undefined, 19);
+  })();
+
+  const h2hHud = h2h && !h2h.done && h2h.stage === "play" && quiz && quiz.mode.kind === "h2h" && (() => {
+    const pid = h2hPlayerAt(h2h, h2h.turn);
+    const p = famById(pid);
+    return (
+      <div data-h2h-hud onPointerDown={stop} onPointerUp={stop} style={{
+        position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "calc(env(safe-area-inset-bottom, 0px) + " + (quiz.phase === "ask" ? 64 : 150) + "px)", zIndex: 9,
+        display: "flex", alignItems: "center", gap: 8, padding: "4px 6px 4px 4px", borderRadius: 999, pointerEvents: "auto",
+        background: dark ? "rgba(8,20,38,0.86)" : "rgba(255,253,246,0.92)", border: "1.5px solid " + (dark ? "rgba(232,198,125,0.55)" : "rgba(168,109,8,0.45)"), boxShadow: "0 6px 18px rgba(0,0,0,0.35)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+        maxWidth: "calc(100% - 24px)", boxSizing: "border-box", fontFamily: theme.font.family, color: P.pillText,
+      }}>
+        {famAvatar(p, 30, true)}
+        <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.1, minWidth: 0 }}>
+          <span style={{ fontSize: 13.5, fontWeight: 750 as unknown as number, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 110 }}>{famName(p)}</span>
+          <span style={{ fontSize: 10.5, color: P.pillSub, whiteSpace: "nowrap" }}>{fmt(FT.roundOf, { i: Math.floor(h2h.turn / h2h.players.length) + 1, n: h2h.rounds })}</span>
+        </span>
+        <span data-h2h-score style={{ fontSize: 15, fontWeight: 800, color: dark ? "#f5d98a" : "#8a5a06", whiteSpace: "nowrap" }}>{h2h.scores[pid] || 0}<span style={{ fontSize: 10.5, marginLeft: 2 }}>{FT.pts}</span></span>
+        {quiz.phase !== "ask" && h2h.lastGain > 0 && <span data-h2h-gain style={{ fontSize: 13, fontWeight: 800, color: good, whiteSpace: "nowrap" }}>{"+" + h2h.lastGain}</span>}
+        <span style={{ width: 1, height: 22, background: P.pillEdge }} />
+        {h2h.players.filter((id) => id !== pid).map((id) => (
+          <span key={id} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 12, fontWeight: 650 as unknown as number }}>{famAvatar(famById(id), 20)}{h2h.scores[id] || 0}</span>
+        ))}
+      </div>
+    );
+  })();
+
+  const h2hWinnerPanel = h2h && h2h.done && (() => {
+    const order = h2h.players.slice().sort((a, b) => (h2h.scores[b] || 0) - (h2h.scores[a] || 0));
+    const tie = h2h.winners.length > 1;
+    const w = famById(h2h.winners[0]);
+    const medals = ["🥇", "🥈", "🥉", "🎗️"];
+    const confetti = ["#f5cb6c", "#2bb5a8", "#e0674f", "#8b6fd6", "#3d8fd6", "#d6578a"];
+    return famOverlay(
+      <div data-h2h-winner onClick={(e) => e.stopPropagation()} style={{ ...famCardStyle, textAlign: "center", maxWidth: 400, position: "relative", overflow: "hidden" }}>
+        <style>{"@keyframes tnConfetti{0%{transform:translateY(-30px) rotate(0deg);opacity:1}100%{transform:translateY(520px) rotate(540deg);opacity:0}}@keyframes tnTrophy{0%{transform:scale(.4) rotate(-12deg);opacity:0}60%{transform:scale(1.15) rotate(4deg);opacity:1}100%{transform:scale(1) rotate(0)}}"}</style>
+        {Array.from({ length: 26 }).map((_, k) => (
+          <span key={k} aria-hidden="true" style={{ position: "absolute", top: 0, left: ((k * 37) % 100) + "%", width: 7, height: 11, borderRadius: 2, background: confetti[k % confetti.length], animation: "tnConfetti " + (2.2 + (k % 5) * 0.35) + "s linear " + ((k % 7) * 0.18) + "s infinite", pointerEvents: "none" }} />
+        ))}
+        <div style={{ fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase", fontWeight: 700, color: dark ? "#f5d98a" : "#8a5a06" }}>{"⚔️ " + FT.h2hTag}</div>
+        <div style={{ fontSize: 58, lineHeight: 1, margin: "10px 0 4px", animation: "tnTrophy 700ms cubic-bezier(.2,.8,.2,1) both" }}>{tie ? "🤝" : "🏆"}</div>
+        {!tie && <div style={{ display: "flex", justifyContent: "center", margin: "4px 0 8px" }}>{famAvatar(w, 64, true)}</div>}
+        {famTitle(tie ? FT.tie : fmt(FT.winner, { name: famName(w) }))}
+        <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 14, textAlign: "left" }}>
+          {order.map((id, k) => { const p = famById(id); return (
+            <div key={id} data-h2h-result={id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 10px", borderRadius: 12, border: "1px solid " + (h2h.winners.includes(id) ? (dark ? "rgba(245,201,107,0.75)" : "rgba(168,109,8,0.6)") : P.pillEdge), background: dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.55)" }}>
+              <span style={{ width: 26, textAlign: "center", fontSize: 20 }}>{medals[k]}</span>
+              {famAvatar(p, 34)}
+              <span style={{ flex: 1, minWidth: 0, fontSize: 15.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{famName(p)}</span>
+              <span style={{ fontSize: 12, color: P.pillSub }}>{(h2h.correct[id] || 0) + "/" + h2h.rounds}</span>
+              <span style={{ fontSize: 17, fontWeight: 800, color: dark ? "#f5d98a" : "#8a5a06" }}>{h2h.scores[id] || 0}<span style={{ fontSize: 10.5, marginLeft: 2 }}>{FT.pts}</span></span>
+            </div>
+          ); })}
+        </div>
+        <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
+          {famGhostBtn(FT.exit, () => { endH2H(); }, { "data-h2h-exit": "1" })}
+          {famGhostBtn("🏆 " + FT.leaderboard, () => { endH2H(); setFamOpen("board"); }, { "data-h2h-board": "1" })}
+          {famGoldBtn(FT.playAgain, () => { const g = h2h; endH2H(); startH2H(g.players, g.prompt, g.scope, g.rounds); }, { "data-h2h-again": "1" })}
+        </div>
+      </div>, { "data-h2h-winner-overlay": "1" }, undefined, 19);
+  })();
+
 
   const passportPanel = showPassport && (() => {
     const worldUnlocked = totalMastered === totalSovereign;
@@ -9671,7 +10255,8 @@ export default function WorldMap() {
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", pointerEvents: "none" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}>
+            {famButton}
             <button
               data-progress-bar
               aria-label={T.travelPassport + " · " + fmt(T.masteredOf, { n: totalMastered, total: totalSovereign })}
@@ -9912,6 +10497,10 @@ export default function WorldMap() {
       {reviewSummaryPanel}
       {learnPanel}
       {stampToastEl}
+      {famPanel}
+      {h2hPassPanel}
+      {h2hHud}
+      {h2hWinnerPanel}
     </div>
   );
 }
