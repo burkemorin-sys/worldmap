@@ -6990,6 +6990,128 @@ function tnUpdateAmbient(viva: boolean, inQuiz: boolean, q: Quat, zoom: number, 
 }
 const SOUND_LABEL = [["Sound on", "Sound off"], ["Sonido activado", "Sonido desactivado"], ["Som ativado", "Som desativado"], ["Son activé", "Son désactivé"], ["Ton an", "Ton aus"], ["声音开", "声音关"]];
 
+
+// ================= v35: Mystery Location (guess where you are from a close-up of the Earth) =================
+// Spot list: lon,lat,A3,kind,zoom,feature name. Kinds: 0 coast 1 mountain 2 delta 3 island 4 desert 5 fjord 6 lake
+// 7 volcano 8 waterfall 9 canyon 10 rainforest 11 reef 12 salt flat 13 glacier 14 river.
+type MysterySpot = { lon: number; lat: number; a3: string; k: number; z: number; n: string };
+const MYSTERY_SPOTS: MysterySpot[] = ([
+  [31.3, 31.2, "EGY", 2, 22, "Nile Delta"], [3.0, 26.5, "DZA", 4, 16, "Sahara dunes"], [25.86, -17.92, "ZWE", 8, 60, "Victoria Falls"],
+  [37.35, -3.07, "TZA", 1, 30, "Mount Kilimanjaro"], [18.47, -34.36, "ZAF", 0, 40, "Cape of Good Hope"], [48.6, -19.0, "MDG", 3, 14, "Madagascar rainforest coast"],
+  [22.8, -19.4, "BWA", 2, 22, "Okavango Delta"], [15.3, -24.75, "NAM", 4, 20, "Namib dunes"], [37.3, -0.15, "KEN", 1, 30, "Mount Kenya"],
+  [29.25, -1.5, "COD", 7, 30, "Nyiragongo"], [14.5, 18.5, "TCD", 4, 16, "Sahara, Chad"], [7.9, 31.1, "MAR", 1, 26, "High Atlas"],
+  [138.73, 35.36, "JPN", 1, 30, "Mount Fuji"], [107.05, 20.9, "VNM", 3, 36, "Ha Long Bay"], [90.4, 22.1, "BGD", 2, 20, "Ganges Delta"],
+  [35.48, 31.5, "JOR", 6, 36, "Dead Sea"], [86.925, 27.988, "NPL", 1, 30, "Mount Everest"], [73.3, 3.9, "MDV", 3, 30, "Maldives atolls"],
+  [115.2, -8.4, "IDN", 3, 22, "Bali"], [105.0, 43.5, "MNG", 4, 16, "Gobi Desert"], [108.0, 53.5, "RUS", 6, 14, "Lake Baikal"],
+  [55.27, 25.2, "ARE", 0, 30, "Dubai coast"], [34.83, 38.64, "TUR", 1, 30, "Cappadocia"], [110.4, 31.0, "CHN", 14, 30, "Three Gorges"],
+  [76.3, 9.6, "IND", 0, 26, "Kerala backwaters"], [160.6, 56.05, "RUS", 7, 26, "Kamchatka volcanoes"], [117.0, 4.5, "MYS", 10, 20, "Borneo rainforest"],
+  [80.5, 5.95, "LKA", 0, 26, "Sri Lanka south coast"], [121.05, 14.0, "PHL", 7, 36, "Taal Volcano"], [103.8, 13.4, "KHM", 6, 22, "Tonlé Sap"],
+  [7.1, 62.1, "NOR", 5, 30, "Geirangerfjord"], [-19.0, 64.8, "ISL", 13, 18, "Vatnajökull"], [7.66, 45.98, "CHE", 1, 40, "Matterhorn"],
+  [25.43, 36.4, "GRC", 3, 36, "Santorini"], [12.33, 45.43, "ITA", 0, 36, "Venice lagoon"], [-4.7, 57.3, "GBR", 6, 30, "Loch Ness"],
+  [29.5, 45.15, "ROU", 2, 26, "Danube Delta"], [15.6, 44.88, "HRV", 6, 50, "Plitvice Lakes"], [27.5, 61.8, "FIN", 6, 20, "Finnish Lakeland"],
+  [-25.5, 37.8, "PRT", 3, 30, "Azores"], [1.38, 51.13, "GBR", 0, 50, "White Cliffs of Dover"], [6.86, 45.83, "FRA", 1, 40, "Mont Blanc"],
+  [-112.14, 36.1, "USA", 9, 30, "Grand Canyon"], [-79.07, 43.08, "CAN", 8, 60, "Niagara Falls"], [-80.9, 25.4, "USA", 10, 26, "Everglades"],
+  [-110.1, 36.98, "USA", 4, 30, "Monument Valley"], [-116.18, 51.42, "CAN", 6, 40, "Lake Louise"], [-112.0, 25.5, "MEX", 0, 18, "Baja California coast"],
+  [-88.6, 20.7, "MEX", 10, 20, "Yucatán jungle"], [-45.0, 69.0, "GRL", 13, 12, "Greenland ice sheet"], [-79.92, 9.12, "PAN", 14, 40, "Panama Canal"],
+  [-151.0, 63.07, "USA", 1, 26, "Denali"], [-87.0, 44.0, "USA", 6, 12, "Lake Michigan"], [-84.7, 10.46, "CRI", 7, 40, "Arenal Volcano"],
+  [-80.0, 22.0, "CUB", 3, 16, "Cuba"],
+  [-60.0, -3.1, "BRA", 14, 20, "Amazon River"], [-54.44, -25.69, "ARG", 8, 50, "Iguazú Falls"], [-68.2, -23.5, "CHL", 4, 20, "Atacama Desert"],
+  [-72.99, -50.94, "CHL", 1, 30, "Torres del Paine"], [-90.4, -0.6, "ECU", 3, 22, "Galápagos Islands"], [-62.54, 5.97, "VEN", 8, 50, "Angel Falls"],
+  [-69.3, -15.8, "PER", 6, 22, "Lake Titicaca"], [-43.16, -22.95, "BRA", 0, 40, "Rio de Janeiro coast"], [-67.5, -20.2, "BOL", 12, 20, "Salar de Uyuni"],
+  [-72.55, -13.16, "PER", 1, 40, "Machu Picchu"], [-68.3, -54.8, "ARG", 0, 20, "Tierra del Fuego"],
+  [146.8, -18.3, "AUS", 11, 22, "Great Barrier Reef"], [131.03, -25.34, "AUS", 4, 40, "Uluru"], [167.92, -44.67, "NZL", 5, 36, "Milford Sound"],
+  [178.0, -17.8, "FJI", 3, 22, "Fiji islands"], [144.0, -6.0, "PNG", 10, 18, "New Guinea highlands"], [146.3, -42.0, "AUS", 3, 16, "Tasmania"],
+  [-62.0, -64.8, "ATA", 13, 14, "Antarctic Peninsula"],
+] as [number, number, string, number, number, string][]).map((s) => ({ lon: s[0], lat: s[1], a3: s[2], k: s[3], z: s[4], n: s[5] }));
+const MYSTERY_ROUNDS = 5;
+const MYSTERY_KEY = "worldmap.mystery.v1";
+type MysteryStats = { games: number; best: number; rounds: number; correct: number };
+type MysteryResult = { spot: number; guess: number | null; km: number; clues: number; pts: number; ok: boolean };
+type MysteryState = {
+  phase: "look" | "guess" | "reveal" | "done";
+  spots: number[]; round: number; clues: number; results: MysteryResult[];
+  guess: number | null; km: number; pts: number;
+};
+const emptyMysteryStats = (): MysteryStats => ({ games: 0, best: 0, rounds: 0, correct: 0 });
+let MYSTERY_MEM: Record<string, MysteryStats> = {};
+function loadMysteryStats(): MysteryStats {
+  const k = pkey(MYSTERY_KEY);
+  try {
+    const raw = window.localStorage.getItem(k);
+    if (!raw) return MYSTERY_MEM[k] || emptyMysteryStats();
+    return { ...emptyMysteryStats(), ...(JSON.parse(raw) as MysteryStats) };
+  } catch { return MYSTERY_MEM[k] || emptyMysteryStats(); }
+}
+function saveMysteryStats(d: MysteryStats) {
+  const k = pkey(MYSTERY_KEY);
+  MYSTERY_MEM[k] = d;
+  try { window.localStorage.setItem(k, JSON.stringify(d)); } catch { /* memory only */ }
+}
+function mysteryKm(lon1: number, lat1: number, lon2: number, lat2: number): number {
+  const p1 = lat1 * DEG, p2 = lat2 * DEG, dp = p2 - p1, dl = (lon2 - lon1) * DEG;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+// Correct country: 1000 minus 150 per clue (minimum 250). Wrong: up to 200 for closeness, fading to 0 at 4,000 km.
+function mysteryPoints(ok: boolean, clues: number, km: number): number {
+  if (ok) return Math.max(250, 1000 - 150 * clues);
+  return Math.max(0, Math.round(200 * (1 - km / 4000)));
+}
+type MyStrings = {
+  mystery: string; title: string; roundOf: string; where: string; clue: string; clueN: string; noMore: string;
+  makeGuess: string; tapCountry: string; cluesUsed: string; clueTerrain: string; clueLat: string; clueNear: string; clueCont: string; clueShape: string;
+  correct: string; wrong: string; answer: string; yourGuess: string; distOff: string; km: string; pts: string; next: string; seeResults: string;
+  summary: string; totalScore: string; correctN: string; best: string; playAgain: string; back: string; exitQ: string;
+  kinds: string[]; bands: string[]; north: string; south: string; east: string; west: string;
+};
+const MY_UI: Record<Lang, MyStrings> = {
+  en: { mystery: "Mystery", title: "Mystery Location", roundOf: "Round {i} of {n}", where: "Where on Earth is this?", clue: "Reveal a clue", clueN: "Clue {n} of 5", noMore: "No more clues",
+    makeGuess: "Make my guess ›", tapCountry: "Tap the country you think it is", cluesUsed: "{n} clues used", clueTerrain: "Landscape", clueLat: "Position", clueNear: "Nearby", clueCont: "Continent", clueShape: "Country outline",
+    correct: "Correct!", wrong: "Not quite", answer: "It was {name}", yourGuess: "Your guess: {name}", distOff: "{km} km away", km: "km", pts: "pts", next: "Next round ›", seeResults: "See results ›",
+    summary: "Mystery complete", totalScore: "{n} points", correctN: "{n} of {total} correct", best: "Best: {n}", playAgain: "Play again", back: "Back to globe", exitQ: "Leave Mystery Location?",
+    kinds: ["A coastline where land meets the sea", "Mountainous terrain", "A river delta where rivers meet the sea", "An island surrounded by sea", "Desert and dry land", "A fjord: a narrow inlet between steep mountains", "A lake or inland waters", "Volcanic landscape", "A great waterfall", "A deep canyon", "Tropical rainforest", "Coral reef and shallow tropical sea", "A vast salt flat", "Glaciers and ice", "A great river"],
+    bands: ["the high Arctic", "the northern temperate zone", "the northern tropics", "near the Equator", "the southern tropics", "the southern temperate zone", "the Antarctic"], north: "Northern Hemisphere", south: "Southern Hemisphere", east: "Eastern Hemisphere", west: "Western Hemisphere" },
+  es: { mystery: "Misterio", title: "Lugar misterioso", roundOf: "Ronda {i} de {n}", where: "¿Dónde estamos en la Tierra?", clue: "Revelar una pista", clueN: "Pista {n} de 5", noMore: "No hay más pistas",
+    makeGuess: "Hacer mi intento ›", tapCountry: "Toca el país donde crees que estás", cluesUsed: "{n} pistas usadas", clueTerrain: "Paisaje", clueLat: "Posición", clueNear: "Cerca", clueCont: "Continente", clueShape: "Silueta del país",
+    correct: "¡Correcto!", wrong: "No exactamente", answer: "Era {name}", yourGuess: "Tu respuesta: {name}", distOff: "a {km} km", km: "km", pts: "pts", next: "Siguiente ronda ›", seeResults: "Ver resultados ›",
+    summary: "Misterio completado", totalScore: "{n} puntos", correctN: "{n} de {total} correctas", best: "Mejor: {n}", playAgain: "Jugar otra vez", back: "Volver al globo", exitQ: "¿Salir del Lugar misterioso?",
+    kinds: ["Una costa donde la tierra se encuentra con el mar", "Terreno montañoso", "Un delta donde los ríos llegan al mar", "Una isla rodeada de mar", "Desierto y tierras secas", "Un fiordo: una entrada estrecha entre montañas escarpadas", "Un lago o aguas interiores", "Paisaje volcánico", "Una gran cascada", "Un cañón profundo", "Selva tropical", "Arrecife de coral y mar tropical poco profundo", "Un enorme salar", "Glaciares y hielo", "Un gran río"],
+    bands: ["el alto Ártico", "la zona templada del norte", "los trópicos del norte", "cerca del ecuador", "los trópicos del sur", "la zona templada del sur", "la Antártida"], north: "Hemisferio norte", south: "Hemisferio sur", east: "Hemisferio oriental", west: "Hemisferio occidental" },
+  pt: { mystery: "Mistério", title: "Lugar misterioso", roundOf: "Rodada {i} de {n}", where: "Onde estamos na Terra?", clue: "Revelar uma pista", clueN: "Pista {n} de 5", noMore: "Não há mais pistas",
+    makeGuess: "Dar meu palpite ›", tapCountry: "Toque no país onde você acha que está", cluesUsed: "{n} pistas usadas", clueTerrain: "Paisagem", clueLat: "Posição", clueNear: "Perto", clueCont: "Continente", clueShape: "Contorno do país",
+    correct: "Correto!", wrong: "Não exatamente", answer: "Era {name}", yourGuess: "Seu palpite: {name}", distOff: "a {km} km", km: "km", pts: "pts", next: "Próxima rodada ›", seeResults: "Ver resultados ›",
+    summary: "Mistério concluído", totalScore: "{n} pontos", correctN: "{n} de {total} corretas", best: "Melhor: {n}", playAgain: "Jogar de novo", back: "Voltar ao globo", exitQ: "Sair do Lugar misterioso?",
+    kinds: ["Um litoral onde a terra encontra o mar", "Terreno montanhoso", "Um delta onde os rios chegam ao mar", "Uma ilha cercada pelo mar", "Deserto e terras secas", "Um fiorde: uma enseada estreita entre montanhas íngremes", "Um lago ou águas interiores", "Paisagem vulcânica", "Uma grande cachoeira", "Um cânion profundo", "Floresta tropical", "Recife de coral e mar tropical raso", "Uma vasta planície de sal", "Geleiras e gelo", "Um grande rio"],
+    bands: ["o alto Ártico", "a zona temperada do norte", "os trópicos do norte", "perto do Equador", "os trópicos do sul", "a zona temperada do sul", "a Antártida"], north: "Hemisfério norte", south: "Hemisfério sul", east: "Hemisfério oriental", west: "Hemisfério ocidental" },
+  fr: { mystery: "Mystère", title: "Lieu mystère", roundOf: "Manche {i} sur {n}", where: "Où sommes-nous sur Terre ?", clue: "Révéler un indice", clueN: "Indice {n} sur 5", noMore: "Plus d'indices",
+    makeGuess: "Faire ma proposition ›", tapCountry: "Touchez le pays où vous pensez être", cluesUsed: "{n} indices utilisés", clueTerrain: "Paysage", clueLat: "Position", clueNear: "À proximité", clueCont: "Continent", clueShape: "Contour du pays",
+    correct: "Correct !", wrong: "Pas tout à fait", answer: "C'était {name}", yourGuess: "Votre réponse : {name}", distOff: "à {km} km", km: "km", pts: "pts", next: "Manche suivante ›", seeResults: "Voir les résultats ›",
+    summary: "Mystère terminé", totalScore: "{n} points", correctN: "{n} sur {total} correctes", best: "Record : {n}", playAgain: "Rejouer", back: "Retour au globe", exitQ: "Quitter le Lieu mystère ?",
+    kinds: ["Un littoral où la terre rencontre la mer", "Un relief montagneux", "Un delta où les fleuves rejoignent la mer", "Une île entourée par la mer", "Désert et terres arides", "Un fjord : une baie étroite entre des montagnes escarpées", "Un lac ou des eaux intérieures", "Un paysage volcanique", "Une grande cascade", "Un canyon profond", "La forêt tropicale humide", "Un récif corallien et une mer tropicale peu profonde", "Un immense désert de sel", "Glaciers et glace", "Un grand fleuve"],
+    bands: ["le haut Arctique", "la zone tempérée du nord", "les tropiques du nord", "près de l'équateur", "les tropiques du sud", "la zone tempérée du sud", "l'Antarctique"], north: "Hémisphère nord", south: "Hémisphère sud", east: "Hémisphère est", west: "Hémisphère ouest" },
+  de: { mystery: "Rätsel", title: "Rätselort", roundOf: "Runde {i} von {n}", where: "Wo auf der Erde sind wir?", clue: "Hinweis zeigen", clueN: "Hinweis {n} von 5", noMore: "Keine weiteren Hinweise",
+    makeGuess: "Jetzt raten ›", tapCountry: "Tippe auf das Land, in dem du dich vermutest", cluesUsed: "{n} Hinweise genutzt", clueTerrain: "Landschaft", clueLat: "Lage", clueNear: "In der Nähe", clueCont: "Kontinent", clueShape: "Umriss des Landes",
+    correct: "Richtig!", wrong: "Nicht ganz", answer: "Es war {name}", yourGuess: "Dein Tipp: {name}", distOff: "{km} km entfernt", km: "km", pts: "Pkt.", next: "Nächste Runde ›", seeResults: "Ergebnisse ›",
+    summary: "Rätsel geschafft", totalScore: "{n} Punkte", correctN: "{n} von {total} richtig", best: "Bestwert: {n}", playAgain: "Nochmal spielen", back: "Zurück zum Globus", exitQ: "Rätselort verlassen?",
+    kinds: ["Eine Küste, an der Land auf Meer trifft", "Gebirgige Landschaft", "Ein Flussdelta, wo Flüsse ins Meer münden", "Eine vom Meer umgebene Insel", "Wüste und trockenes Land", "Ein Fjord: eine schmale Bucht zwischen steilen Bergen", "Ein See oder Binnengewässer", "Vulkanlandschaft", "Ein großer Wasserfall", "Ein tiefer Canyon", "Tropischer Regenwald", "Korallenriff und flaches tropisches Meer", "Eine riesige Salzebene", "Gletscher und Eis", "Ein großer Fluss"],
+    bands: ["die hohe Arktis", "die nördliche gemäßigte Zone", "die nördlichen Tropen", "nahe dem Äquator", "die südlichen Tropen", "die südliche gemäßigte Zone", "die Antarktis"], north: "Nordhalbkugel", south: "Südhalbkugel", east: "Osthalbkugel", west: "Westhalbkugel" },
+  zh: { mystery: "神秘", title: "神秘地点", roundOf: "第 {i} 轮，共 {n} 轮", where: "这里是地球上的哪里？", clue: "显示线索", clueN: "线索 {n}/5", noMore: "没有更多线索",
+    makeGuess: "我来猜 ›", tapCountry: "点击你认为所在的国家", cluesUsed: "使用了 {n} 条线索", clueTerrain: "地貌", clueLat: "位置", clueNear: "附近", clueCont: "大洲", clueShape: "国家轮廓",
+    correct: "答对了！", wrong: "不太对", answer: "这里是{name}", yourGuess: "你的猜测：{name}", distOff: "相距 {km} 公里", km: "公里", pts: "分", next: "下一轮 ›", seeResults: "查看结果 ›",
+    summary: "神秘地点完成", totalScore: "{n} 分", correctN: "答对 {n}/{total}", best: "最佳：{n}", playAgain: "再玩一次", back: "返回地球仪", exitQ: "离开神秘地点？",
+    kinds: ["陆地与海洋交界的海岸", "山地地形", "河流入海处的三角洲", "被海洋环绕的岛屿", "沙漠与干旱地带", "峡湾：陡峭山峦之间的狭长海湾", "湖泊或内陆水域", "火山地貌", "巨大的瀑布", "深邃的峡谷", "热带雨林", "珊瑚礁与浅热带海域", "广阔的盐沼", "冰川与冰原", "一条大河"],
+    bands: ["高纬度北极地区", "北温带", "北热带", "赤道附近", "南热带", "南温带", "南极地区"], north: "北半球", south: "南半球", east: "东半球", west: "西半球" },
+};
+function mysteryBand(lat: number): number {
+  if (lat >= 66.5) return 0;
+  if (lat >= 35) return 1;
+  if (lat >= 10) return 2;
+  if (lat > -10) return 3;
+  if (lat > -35) return 4;
+  if (lat > -66.5) return 5;
+  return 6;
+}
+
 export default function WorldMap() {
   const theme = useGrokTheme();
   const dark = theme.kind === "dark";
@@ -7168,12 +7290,14 @@ export default function WorldMap() {
     const d1 = seedReview(d0, st, ms, todayLocalISO(0));
     if (d1 !== d0) saveReview(d1);
     reviewRef.current = d1; setReviewState(d1);
+    const myS = loadMysteryStats(); mysteryStatsRef.current = myS; setMysteryStats(myS);
   };
   const switchProfile = (id: string, keepQuiz = false) => {
     const d = famRef.current;
     const p = d.players.find((x) => x.id === id);
     if (!p) return;
     if (!keepQuiz && quizRef.current) exitQuiz();
+    if (mysteryRef.current) setMystery(null);
     useSlot(p.slot);
     if (d.active !== id) setFam({ ...d, active: id });
     loadProfileIntoState();
@@ -7633,6 +7757,85 @@ export default function WorldMap() {
     startQuiz(mode);
     if (note) showQuizNote(note); else setQuizNote(null);
   };
+
+  // ---- v35: Mystery Location ----
+  const [mystery, setMysteryState] = useState<MysteryState | null>(null);
+  const mysteryRef = useRef<MysteryState | null>(null);
+  const setMystery = (m: MysteryState | null) => { mysteryRef.current = m; setMysteryState(m); };
+  const [mysteryStats, setMysteryStats] = useState<MysteryStats>(loadMysteryStats);
+  const mysteryStatsRef = useRef(mysteryStats);
+  const mysterySavedRef = useRef(false);
+  const mysteryShowSpot = (spots: number[], round: number, results: MysteryResult[]) => {
+    const s = MYSTERY_SPOTS[spots[round]];
+    setSelected(null); setHover(null); setSelectedWater(null); setSelectedVolcano(null);
+    setContinent(null); continentRef.current = null;
+    setMystery({ phase: "look", spots, round, clues: 0, results, guess: null, km: 0, pts: 0 });
+    animateGlobeTo(quatFromLonLat(s.lon, s.lat), s.z, 1500);
+  };
+  const startMystery = () => {
+    if (quizRef.current) exitQuiz();
+    fireHaptic("tap", hapticsRef.current);
+    setShowStats(false); setShowPassport(false); setDailySummary(null); setCompassOpen(false); setReviewSummary(null); setLearnList(null); setQuizNote(null);
+    const idx = MYSTERY_SPOTS.map((_, i) => i);
+    for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    // Spread the 5 rounds across continents when possible.
+    const picked: number[] = []; const conts = new Set<number>();
+    for (const i of idx) { const ci = ROW_BY_A3.get(MYSTERY_SPOTS[i].a3); const c = ci !== undefined ? ROWS[ci].cont : -1; if (!conts.has(c)) { conts.add(c); picked.push(i); } if (picked.length === MYSTERY_ROUNDS) break; }
+    for (const i of idx) { if (picked.length === MYSTERY_ROUNDS) break; if (!picked.includes(i)) picked.push(i); }
+    mysterySavedRef.current = false;
+    mysteryShowSpot(picked, 0, []);
+  };
+  const exitMystery = () => {
+    setMystery(null);
+    setSelected(null); setHover(null);
+    goWorld();
+  };
+  const mysteryClue = () => {
+    const m = mysteryRef.current;
+    if (!m || m.phase !== "look" || m.clues >= 5) return;
+    fireHaptic("tap", hapticsRef.current);
+    setMystery({ ...m, clues: m.clues + 1 });
+  };
+  const mysteryBeginGuess = () => {
+    const m = mysteryRef.current;
+    if (!m || m.phase !== "look") return;
+    fireHaptic("tap", hapticsRef.current);
+    setMystery({ ...m, phase: "guess" });
+    animateGlobeTo(quatFromLonLat(GLOBE_DEFAULT.lon, GLOBE_DEFAULT.lat), GLOBE_DEFAULT.zoom, 1100);
+  };
+  const mysteryGuess = (hit: number | null) => {
+    const m = mysteryRef.current;
+    if (!m || m.phase !== "guess" || hit === null) return;
+    const gi = hit === FG_SEL ? FRANCE_IDX : hit;
+    const s = MYSTERY_SPOTS[m.spots[m.round]];
+    const ti = ROW_BY_A3.get(s.a3);
+    const ok = ti !== undefined && gi === ti;
+    const gc = GLOBE_COUNTRIES[gi];
+    const km = ok ? 0 : gc ? Math.round(mysteryKm(s.lon, s.lat, gc.cLon, gc.cLat)) : 0;
+    const pts = mysteryPoints(ok, m.clues, km);
+    fireHaptic(ok ? "good" : "tap", hapticsRef.current, ok ? "good" : "miss");
+    setSelected(null);
+    setMystery({ ...m, phase: "reveal", guess: gi, km, pts, results: [...m.results, { spot: m.spots[m.round], guess: gi, km, clues: m.clues, pts, ok }] });
+    animateGlobeTo(quatFromLonLat(s.lon, s.lat), Math.max(3.2, s.z * 0.28), 1400);
+  };
+  const mysteryNext = () => {
+    const m = mysteryRef.current;
+    if (!m || m.phase !== "reveal") return;
+    fireHaptic("tap", hapticsRef.current);
+    if (m.round + 1 < m.spots.length) { mysteryShowSpot(m.spots, m.round + 1, m.results); return; }
+    const total = m.results.reduce((a, r) => a + r.pts, 0);
+    if (!mysterySavedRef.current) {
+      mysterySavedRef.current = true;
+      const prev = loadMysteryStats();
+      const next = { games: prev.games + 1, best: Math.max(prev.best, total), rounds: prev.rounds + m.results.length, correct: prev.correct + m.results.filter((r) => r.ok).length };
+      mysteryStatsRef.current = next; setMysteryStats(next); saveMysteryStats(next);
+    }
+    playSound("fanfare");
+    setSelected(null);
+    setMystery({ ...m, phase: "done" });
+    animateGlobeTo(quatFromLonLat(GLOBE_DEFAULT.lon, GLOBE_DEFAULT.lat), GLOBE_DEFAULT.zoom, 1000);
+  };
+
   const startDailyQuiz = () => {
     fireHaptic("tap", hapticsRef.current);
     setQuizNote(null);
@@ -8032,6 +8235,7 @@ export default function WorldMap() {
     const { baseR, cx, cy } = globeGeom();
     const g = globeRef.current;
     const R = baseR * g.zoom;
+    const myLook = !!mysteryRef.current && mysteryRef.current.phase === "look";
     const M = quatToMat(g.q);
     VIEW_W = W; VIEW_H = H;
     if (g.zoom > 2.5 && !DETAIL_STATE && !DETAIL_TRIED) { DETAIL_TRIED = true; loadDetail(); }
@@ -8175,6 +8379,7 @@ export default function WorldMap() {
     // 5b. (Ocean specular sun glint + bathymetry relief are computed live in WebGL step 8b)
 
     // 6. Crisp spherical graticule (parallels + Arctic/Antarctic circles + full pole-to-pole meridians)
+    if (!mysteryRef.current || mysteryRef.current.phase !== "look") {
     const drawGratArray = (pts: Float32Array, n: number, stroke: string, lw: number, dashed = false) => {
       ctx.beginPath();
       let on = false, pxs = 0, pys = 0;
@@ -8221,6 +8426,7 @@ export default function WorldMap() {
       }
     }
 
+    }
     // 7. Shallow-water turquoise coastal halo + directional sunken coastline bevel shadow
     // Each visible ring is traced once per frame and reused by every pass.
     const allLand = new Path2D();
@@ -8240,6 +8446,7 @@ export default function WorldMap() {
       if (p) { visPaths.push({ ci, p }); allLand.addPath(p); }
     }
     if (fgPath) allLand.addPath(fgPath);
+    if (!myLook) {
     const deepT = Math.max(0, Math.min(1, (g.zoom - 6) / 30));
     if (deepT > 0) {
       ctx.lineJoin = "round";
@@ -8262,6 +8469,7 @@ export default function WorldMap() {
     ctx.strokeStyle = dark ? "rgba(2,12,26,0.38)" : "rgba(10,45,82,0.16)";
     ctx.lineWidth = Math.min(2.1, 1.25 + Math.sqrt(zCoast) * 0.22);
     ctx.stroke(allLand);
+    }
 
     // 7b. v28: ocean currents as soft temperature tints with streaming filaments (stronger in Waters mode).
     if (g.zoom < 24) drawCurrents(ctx, M, cx, cy, R, W, H, g.zoom, dark, dialRef.current.tab === "waters" ? 1.4 : 1);
@@ -8286,10 +8494,10 @@ export default function WorldMap() {
     const wf = wrongFlash;
 
     for (const vp of visPaths) {
-      ctx.fillStyle = landColors[vp.ci];
+      ctx.fillStyle = myLook ? (dark ? "#5d7a4c" : "#86a566") : landColors[vp.ci];
       ctx.fill(vp.p, "nonzero");
     }
-    if (fgPath) { ctx.fillStyle = fgColor; ctx.fill(fgPath, "nonzero"); }
+    if (fgPath) { ctx.fillStyle = myLook ? (dark ? "#5d7a4c" : "#86a566") : fgColor; ctx.fill(fgPath, "nonzero"); }
 
     // 8a-hi. Hover, wrong-flash, and selected country tint fills BEFORE the WebGL surface relief pass
     // so hovered and selected countries preserve 100% of their 3D normal-mapped mountain relief & grain!
@@ -8314,10 +8522,10 @@ export default function WorldMap() {
       ctx.fillStyle = fill;
       ctx.fill("nonzero");
     };
-    if (hover !== null && hover !== selected && !(wf && wf.i === hover)) {
+    if (!myLook && hover !== null && hover !== selected && !(wf && wf.i === hover)) {
       fillCountryTint(hover, mix(hover === FG_SEL ? fgColor : landColors[hover], "#fffdf5", dark ? 0.22 : 0.18));
     }
-    if (wf && wf.i !== selected) {
+    if (!myLook && wf && wf.i !== selected) {
       fillCountryTint(wf.i, dark ? "#ff4d6d" : "#e0243f");
     }
     if (qz && qz.prompt === "neighbors") {
@@ -8327,7 +8535,7 @@ export default function WorldMap() {
         for (const ni of qz.nbrNeed) if (!found.includes(ni)) fillCountryTint(ni, dark ? "#5ee8d8" : "#14b8a6");
       }
     }
-    if (selected !== null) {
+    if (!myLook && selected !== null) {
       const selFill = qz
         ? (qz.prompt === "neighbors" ? (dark ? "#f5c96b" : "#d99b1e") : qz.phase === "revealed" ? (dark ? "#5ee8d8" : "#14b8a6") : (dark ? "#5ee896" : "#22c55e"))
         : mix(selected === FG_SEL ? fgColor : landColors[selected], "#fffdf2", dark ? 0.54 : 0.44);
@@ -8337,7 +8545,7 @@ export default function WorldMap() {
     // 8b. Live 3D normal-mapped mountain lighting, sculpted ocean-floor bathymetry,
     // moving Blinn-Phong ocean sun glint, sunken coastline bevel, and physical museum-globe grain.
     const sunVec = getSubsolarVec(Date.now());
-    const dnOn = dayNightRef.current;
+    const dnOn = dayNightRef.current && !myLook;
     drawSurfaceOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, sunVec, dnOn, R > 450 ? allLand : null);
     // Only keep animating waves while sunlit water is on screen.
     if (waterWaveK(g.zoom) > 0) {
@@ -8397,6 +8605,7 @@ export default function WorldMap() {
     }
 
     // 8c. Subtly engraved (debossed) country borders pressed into the curved globe shell
+    if (!myLook) {
     ctx.lineJoin = "round";
     const bevelOff = Math.max(0.24, 0.52 / Math.pow(Math.max(1, g.zoom / 3.5), 0.35));
     ctx.save();
@@ -8410,6 +8619,7 @@ export default function WorldMap() {
     ctx.lineWidth = borderW;
     ctx.stroke(allLand);
 
+    }
     // 9. Sculpted 3D spherical daylight & velvety limb-darkening terminator overlay
     const litGrad = ctx.createRadialGradient(lx, ly, R * 0.03, cx, cy, R);
     if (dark) {
@@ -8445,10 +8655,10 @@ export default function WorldMap() {
       ctx.stroke();
       ctx.restore();
     };
-    if (hover !== null && hover !== selected && !(wf && wf.i === hover)) {
+    if (!myLook && hover !== null && hover !== selected && !(wf && wf.i === hover)) {
       drawHighlightStroke(hover, dark ? "rgba(255,255,255,0.90)" : "#1d2b44", null, borderW * 1.55);
     }
-    if (wf && wf.i !== selected) {
+    if (!myLook && wf && wf.i !== selected) {
       drawHighlightStroke(wf.i, "#ffffff", "rgba(255,77,109,0.88)", borderW * 1.9);
     }
     if (qz && qz.prompt === "neighbors") {
@@ -8458,7 +8668,7 @@ export default function WorldMap() {
         for (const ni of qz.nbrNeed) if (!found.includes(ni)) drawHighlightStroke(ni, "#ffffff", "rgba(127,245,230,0.9)", borderW * 1.9);
       }
     }
-    if (selected !== null) {
+    if (!myLook && selected !== null) {
       const selGlow = qz
         ? (qz.prompt === "neighbors" ? "rgba(245,201,107,0.92)" : qz.phase === "revealed" ? "rgba(127,245,230,0.92)" : "rgba(125,255,171,0.92)")
         : (dark ? "rgba(255,246,207,0.92)" : "rgba(29,43,68,0.48)");
@@ -8525,7 +8735,7 @@ export default function WorldMap() {
       ctx.restore();
     }
 
-    const drewAtmo = drawAtmoOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, cloudsRef.current, cloudPhase, sunVec, dnOn);
+    const drewAtmo = drawAtmoOnGlobe(ctx, dpr, W, H, cx, cy, R, M, dark, g.zoom, cloudsRef.current && !myLook, cloudPhase, sunVec, dnOn);
     cycloneLiveRef.current = cloudsRef.current && cycloneOnScreen(M, g.zoom);
     if (!drewAtmo) {
       const rimGrad = ctx.createRadialGradient(cx, cy, R * 0.80, cx, cy, R);
@@ -8839,7 +9049,7 @@ export default function WorldMap() {
 
     // 13. Non-crossing tiny-island tap dots on front hemisphere
     const dotR = Math.max(2.8, Math.min(4.4, 3.1 * Math.pow(g.zoom, 0.14)));
-    const globalTinyAlpha = wgActive ? 0 : (g.zoom <= 1.25 ? 0 : g.zoom >= 1.65 ? 1 : (g.zoom - 1.25) / 0.4);
+    const globalTinyAlpha = myLook ? 0 : wgActive ? 0 : (g.zoom <= 1.25 ? 0 : g.zoom >= 1.65 ? 1 : (g.zoom - 1.25) / 0.4);
     const activeIslSet = !wgActive && dialRef.current.tab === "islands" ? ISLAND_POOL_SETS[dialRef.current.sel] : null;
     const wrongIdx = !!qz && qz.mode.kind !== "waters" && wf ? wf.i : -1;
     const marks = layoutTiny(M, cx, cy, R, g.zoom, globalTinyAlpha, selected, wrongIdx, activeIslSet);
@@ -8880,6 +9090,31 @@ export default function WorldMap() {
       ctx.lineWidth = isSel || isWrong ? 1.4 : 0.85;
       ctx.stroke();
       ctx.restore();
+    }
+
+    // v35: Mystery Location pin at the true spot on reveal
+    const myR = mysteryRef.current;
+    if (myR && myR.phase === "reveal") {
+      const sp = MYSTERY_SPOTS[myR.spots[myR.round]];
+      const la = sp.lat * DEG, lo = sp.lon * DEG;
+      const vx = Math.cos(la) * Math.sin(lo), vy = Math.sin(la), vz = Math.cos(la) * Math.cos(lo);
+      const pz = M.m20 * vx + M.m21 * vy + M.m22 * vz;
+      if (pz > 0.02) {
+        const sx = cx + (M.m00 * vx + M.m01 * vy + M.m02 * vz) * R;
+        const sy = cy - (M.m10 * vx + M.m11 * vy + M.m12 * vz) * R;
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.bezierCurveTo(sx - 11, sy - 14, sx - 11, sy - 28, sx, sy - 30);
+        ctx.bezierCurveTo(sx + 11, sy - 28, sx + 11, sy - 14, sx, sy);
+        ctx.fillStyle = "#ff4d5e"; ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.lineWidth = 2; ctx.strokeStyle = "#fff6e0"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(sx, sy - 20, 4.2, 0, TAU); ctx.fillStyle = "#fff6e0"; ctx.fill();
+        ctx.beginPath(); ctx.ellipse(sx, sy + 1.5, 6, 2.2, 0, 0, TAU); ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.fill();
+        ctx.restore();
+      }
     }
 
     // 14. Animated 3D curved great-circle flight arc between quiz stops
@@ -9242,6 +9477,11 @@ export default function WorldMap() {
       return;
     }
     g.lastTap = now; g.lastX = p.x; g.lastY = p.y;
+    const myP = mysteryRef.current;
+    if (myP) {
+      if (myP.phase === "guess") mysteryGuess(hitGlobe(e.clientX, e.clientY));
+      return;
+    }
     const q = quizRef.current;
     if (activeWaterGroup()) {
       const wHit = hitWater(e.clientX, e.clientY);
@@ -9377,6 +9617,157 @@ export default function WorldMap() {
         }}>✓</span>
       )}
     </button>
+  );
+
+
+  const MT = MY_UI[lang];
+  const mysteryBtn = (
+    <button
+      data-mystery-btn
+      aria-label={MT.title}
+      title={MT.title}
+      className="wm-ctl"
+      onPointerDown={stop}
+      onPointerUp={stop}
+      onClick={startMystery}
+      style={{
+        pointerEvents: "auto", position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5,
+        height: 36, minWidth: 36, padding: size.w >= 440 ? "0 11px 0 9px" : "0 9px", borderRadius: 999, cursor: "pointer", touchAction: "manipulation", fontFamily: theme.font.family, whiteSpace: "nowrap",
+        border: "1px solid " + (dark ? "rgba(127,220,255,0.5)" : "rgba(14,110,150,0.42)"),
+        background: dark ? "linear-gradient(180deg, rgba(16,44,66,0.92), rgba(10,20,32,0.92))" : "linear-gradient(180deg, rgba(236,249,255,0.96), rgba(196,228,244,0.96))",
+        color: dark ? "#9fe3ff" : "#0b5f86", boxShadow: "0 3px 10px rgba(0,0,0,0.22)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+      }}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" /><path d="M3 12h3M18 12h3M12 3v3M12 18v3" /><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+      </svg>
+      {size.w >= 440 && <span style={{ fontSize: 12.5, fontWeight: 750 as unknown as number, letterSpacing: 0.1 }}>{MT.mystery}</span>}
+    </button>
+  );
+  const mySpot = mystery ? MYSTERY_SPOTS[mystery.spots[mystery.round]] : null;
+  const myTargetIdx = mySpot ? ROW_BY_A3.get(mySpot.a3) : undefined;
+  const myPill: CSSProperties = {
+    pointerEvents: "auto", background: P.pill, border: "1px solid " + P.pillEdge, borderRadius: 18,
+    boxShadow: "0 8px 24px rgba(0,0,0,0.35)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", color: P.pillText,
+  };
+  const myClueText = (n: number): string => {
+    if (!mySpot) return "";
+    if (n === 1) return MT.kinds[mySpot.k] || "";
+    if (n === 2) return (mySpot.lat >= 0 ? MT.north : MT.south) + " · " + (mySpot.lon >= 0 ? MT.east : MT.west) + " · " + MT.bands[mysteryBand(mySpot.lat)];
+    if (n === 3) return mySpot.n;
+    if (n === 4) return myTargetIdx !== undefined ? contName(ROWS[myTargetIdx].cont) : "";
+    return MT.clueShape;
+  };
+  const myClueLabel = (n: number) => [MT.clueTerrain, MT.clueLat, MT.clueNear, MT.clueCont, MT.clueShape][n - 1];
+  const mysteryHeader = mystery && mystery.phase !== "done" && mySpot && (
+    <div data-mystery-phase={mystery.phase} data-mystery-round={mystery.round + 1} data-mystery-spot={mySpot.a3}
+      style={{ position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none", zIndex: 5,
+        padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) 0 calc(env(safe-area-inset-left, 0px) + 12px)",
+        display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+      <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+        <div data-mystery-banner style={{ ...myPill, padding: "6px 14px 7px", display: "flex", flexDirection: "column", alignItems: "flex-start", maxWidth: "calc(100% - 56px)" }}>
+          <div style={{ fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: dark ? "#9fe3ff" : "#0b5f86", fontWeight: 700 }}>
+            {MT.title} · {fmt(MT.roundOf, { i: mystery.round + 1, n: mystery.spots.length })}
+          </div>
+          <div style={{ fontSize: 15.5, fontWeight: 750 as unknown as number, marginTop: 1 }}>
+            {mystery.phase === "look" ? MT.where : mystery.phase === "guess" ? MT.tapCountry : MT.title}
+          </div>
+        </div>
+        <button aria-label={MT.exitQ} data-mystery-exit className="wm-ctl" onPointerDown={stop} onPointerUp={stop} onClick={exitMystery} style={{ ...btnStyle, pointerEvents: "auto", fontSize: 20 }}>✕</button>
+      </div>
+      {mystery.phase === "look" && mystery.clues > 0 && (
+        <div data-mystery-clues style={{ ...myPill, padding: "7px 12px", width: "min(100%, 340px)", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 4, animation: "wmFadeIn 260ms ease both" }}>
+          {[1, 2, 3, 4, 5].filter((n) => n <= mystery.clues).map((n) => (
+            <div key={n} data-mystery-clue={n} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.6, textTransform: "uppercase", color: P.pillSub, flex: "0 0 auto", minWidth: 62 }}>{myClueLabel(n)}</span>
+              {n === 5 && myTargetIdx !== undefined
+                ? <svg data-mystery-shape width="54" height="40" viewBox="0 0 56 46" preserveAspectRatio="xMidYMid meet" aria-label={MT.clueShape}><path d={getCountryOutlinePath(myTargetIdx)} fill={dark ? "#dfe9f2" : "#2a3b52"} /></svg>
+                : <span style={{ fontWeight: 650 as unknown as number }}>{myClueText(n)}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+  const mysteryBottom = mystery && (mystery.phase === "look" || mystery.phase === "guess") && (
+    <div data-mystery-controls style={{ position: "absolute", left: 0, right: 0, bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", justifyContent: "center", gap: 8, pointerEvents: "none", zIndex: 5, padding: "0 64px 0 10px", flexWrap: "wrap" }}>
+      {mystery.phase === "look" ? (
+        <>
+          <button data-mystery-clue-btn className="wm-ctl" disabled={mystery.clues >= 5} onPointerDown={stop} onPointerUp={stop} onClick={mysteryClue}
+            style={{ ...overlayBtn(dark ? "rgba(10,24,40,0.9)" : "rgba(255,255,255,0.94)", P.pillText), pointerEvents: "auto", opacity: mystery.clues >= 5 ? 0.55 : 1, padding: "0 10px", fontSize: 13.5, minWidth: 0 }}>
+            {mystery.clues >= 5 ? MT.noMore : MT.clue + " · " + fmt(MT.clueN, { n: mystery.clues + 1 })}
+          </button>
+          <button data-mystery-guess-btn className="wm-ctl" onPointerDown={stop} onPointerUp={stop} onClick={mysteryBeginGuess}
+            style={{ ...overlayBtn(dark ? "#9fe3ff" : "#0b6f99", dark ? "#06121f" : "#ffffff"), pointerEvents: "auto", padding: "0 10px", fontSize: 13.5, minWidth: 0 }}>{MT.makeGuess}</button>
+        </>
+      ) : (
+        <div style={{ ...myPill, padding: "8px 16px", fontSize: 14, fontWeight: 700 }}>{MT.tapCountry}</div>
+      )}
+    </div>
+  );
+  const myNum = (n: number) => n.toLocaleString(lang === "zh" ? "zh-CN" : lang);
+  const mysteryReveal = mystery && mystery.phase === "reveal" && mySpot && myTargetIdx !== undefined && (
+    <div data-mystery-reveal data-mystery-ok={mystery.results[mystery.results.length - 1]?.ok ? "1" : "0"} onPointerDown={stop} onPointerUp={stop}
+      style={{ position: "absolute", left: 10, right: 64, bottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)", display: "flex", justifyContent: "center", zIndex: 6, pointerEvents: "none" }}>
+      <div style={{ ...myPill, width: "100%", maxWidth: 380, padding: "12px 14px", boxSizing: "border-box", animation: "wmFadeIn 300ms ease both" }}>
+        {(() => {
+          const res = mystery.results[mystery.results.length - 1];
+          const t = ROWS[myTargetIdx];
+          return (
+            <>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <FlagPicture code={t.flag} name={cname(t)} h={38} dark={dark} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div data-mystery-verdict style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", color: res.ok ? good : (dark ? "#ff8a9c" : "#c8233f") }}>{res.ok ? MT.correct : MT.wrong}</div>
+                  <div data-mystery-answer style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.15 }}>{fmt(MT.answer, { name: cname(t) })}</div>
+                  <div style={{ fontSize: 12.5, color: P.pillSub }}>{mySpot.n}{t.cap ? " · " + t.cap : ""}</div>
+                </div>
+                <div data-mystery-pts style={{ fontSize: 20, fontWeight: 850 as unknown as number, color: dark ? "#f5cb6c" : "#a86d08", whiteSpace: "nowrap" }}>+{res.pts}<span style={{ fontSize: 11, marginLeft: 3 }}>{MT.pts}</span></div>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8, fontSize: 12.5 }}>
+                {!res.ok && res.guess !== null && <span data-mystery-guess style={{ padding: "3px 9px", borderRadius: 999, background: dark ? "rgba(255,255,255,0.08)" : "rgba(20,40,70,0.07)" }}>{fmt(MT.yourGuess, { name: cname(ROWS[res.guess]) })}</span>}
+                <span data-mystery-km style={{ padding: "3px 9px", borderRadius: 999, background: dark ? "rgba(255,255,255,0.08)" : "rgba(20,40,70,0.07)" }}>{fmt(MT.distOff, { km: myNum(res.km) })}</span>
+                <span style={{ padding: "3px 9px", borderRadius: 999, background: dark ? "rgba(255,255,255,0.08)" : "rgba(20,40,70,0.07)" }}>{fmt(MT.cluesUsed, { n: res.clues })}</span>
+              </div>
+              <button data-mystery-next className="wm-ctl" onClick={mysteryNext} style={{ ...overlayBtn(dark ? "#9fe3ff" : "#0b6f99", dark ? "#06121f" : "#ffffff"), width: "100%", marginTop: 10 }}>
+                {mystery.round + 1 < mystery.spots.length ? MT.next : MT.seeResults}
+              </button>
+            </>
+          );
+        })()}
+      </div>
+    </div>
+  );
+  const mysterySummary = mystery && mystery.phase === "done" && (
+    <div data-mystery-summary onPointerDown={stop} onPointerUp={stop} style={{
+      position: "absolute", inset: 0, zIndex: 7, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", animation: "wmFadeIn 220ms ease both" }}>
+      <div style={{ width: "100%", maxWidth: 360, padding: 18, borderRadius: 22, textAlign: "center", background: panelBg, border: "1px solid " + (dark ? "rgba(127,220,255,0.42)" : "rgba(14,110,150,0.32)"), boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText }}>
+        <div style={{ fontSize: 20, fontWeight: 700 }}>{MT.summary}</div>
+        <div data-mystery-total style={{ fontSize: 28, fontWeight: 800, color: good, marginTop: 4 }}>{fmt(MT.totalScore, { n: myNum(mystery.results.reduce((a, r) => a + r.pts, 0)) })}</div>
+        <div style={{ fontSize: 13.5, color: P.pillSub, marginTop: 2 }}>
+          {fmt(MT.correctN, { n: mystery.results.filter((r) => r.ok).length, total: mystery.results.length })} · {fmt(MT.best, { n: myNum(mysteryStats.best) })}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 5, marginTop: 12, textAlign: "left" }}>
+          {mystery.results.map((r, i) => {
+            const sp = MYSTERY_SPOTS[r.spot];
+            const ti = ROW_BY_A3.get(sp.a3);
+            return (
+              <div key={i} data-mystery-row={i} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, padding: "5px 8px", borderRadius: 10, background: dark ? "rgba(255,255,255,0.05)" : "rgba(20,40,70,0.05)" }}>
+                <span style={{ width: 18, fontWeight: 800, color: r.ok ? good : (dark ? "#ff8a9c" : "#c8233f") }}>{r.ok ? "✓" : "✕"}</span>
+                {ti !== undefined && <FlagPicture code={ROWS[ti].flag} name={cname(ROWS[ti])} h={16} dark={dark} />}
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ti !== undefined ? cname(ROWS[ti]) : sp.a3}<span style={{ color: P.pillSub }}> · {sp.n}</span></span>
+                <span style={{ color: P.pillSub, fontSize: 12 }}>{myNum(r.km)} {MT.km}</span>
+                <span style={{ fontWeight: 800, minWidth: 38, textAlign: "right" }}>{r.pts}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          <button data-mystery-again className="wm-ctl" onClick={startMystery} style={{ ...overlayBtn(dark ? "#9fe3ff" : "#0b6f99", dark ? "#06121f" : "#ffffff"), flex: 1 }}>{MT.playAgain}</button>
+          <button className="wm-ctl" onClick={exitMystery} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{MT.back}</button>
+        </div>
+      </div>
+    </div>
   );
 
   const compassEl = (
@@ -10814,7 +11205,7 @@ export default function WorldMap() {
         })()}
       </div>
 
-      {!quiz && (
+      {!quiz && !mystery && (
         <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "calc(env(safe-area-inset-top, 0px) + 10px) calc(env(safe-area-inset-right, 0px) + 14px) 0 calc(env(safe-area-inset-left, 0px) + 14px)", pointerEvents: "none", display: "flex", flexDirection: "column", gap: 7 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-start" }}>
             <div key={dial.tab + "_" + String(dial.sel)} style={{ animation: "wmFadeIn 420ms ease both", pointerEvents: "none", minWidth: 0, display: "inline-flex", alignItems: "center", gap: 7 }}>
@@ -10881,6 +11272,7 @@ export default function WorldMap() {
           <div data-dial-daily-row style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, pointerEvents: "none" }}>
             {compassEl}
             <div style={{ display: "flex", alignItems: "center", gap: 7, pointerEvents: "none" }}>
+              {mysteryBtn}
               {reviewBtn}
               {dailyBtn(false)}
             </div>
@@ -10902,7 +11294,7 @@ export default function WorldMap() {
         transition: "bottom 220ms cubic-bezier(.2,.8,.2,1)",
         display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 15,
       }}>
-        {!quiz && dial.tab !== "waters" && (
+        {!quiz && !mystery && dial.tab !== "waters" && (
           <button
             aria-label={T.takeMeSomewhere}
             title={T.takeMeSomewhere}
@@ -11006,9 +11398,9 @@ export default function WorldMap() {
         </div>
         <button aria-label={T.zoomIn} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom >= 6 ? 2.4 : 1.8, true)}>+</button>
         <button aria-label={T.zoomOut} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom > 8 ? 1 / 2.4 : 1 / 1.8, true)}>−</button>
-        {langSelector}
+        {!mystery && langSelector}
       </div>
-      {!quiz && !sel && !selWater && (
+      {!quiz && !mystery && !sel && !selWater && (
         <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", alignItems: "center", gap: 8, zIndex: 12 }}>
           <button aria-label={quizBtnLabel} data-quiz-open className="wm-ctl" onClick={startWheelQuiz} style={{ ...pillBtn, height: 42, maxWidth: "calc(100vw - 132px)", background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "0 0 auto" }}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
@@ -11105,6 +11497,10 @@ export default function WorldMap() {
       {h2hPassPanel}
       {h2hHud}
       {h2hWinnerPanel}
+      {mysteryHeader}
+      {mysteryBottom}
+      {mysteryReveal}
+      {mysterySummary}
     </div>
   );
 }
