@@ -373,7 +373,9 @@ type QuizMode =
   | { kind: "missed" }
   | { kind: "daily" }
   | { kind: "islands"; region: IslandRegion }
-  | { kind: "waters"; group: WaterGroup };
+  | { kind: "waters"; group: WaterGroup }
+  | { kind: "review" }
+  | { kind: "learn" };
 
 const ISLAND_REGIONS: { id: Exclude<IslandRegion, "all">; color: string; view: { lon: number; lat: number; zoom: number }; codes: string[] }[] = [
   { id: "caribbean", color: "#2cc7a8", view: { lon: -68.5, lat: 17.5, zoom: 4.1 }, codes: ["ATG","BHS","BRB","CUB","DMA","DOM","GRD","HTI","JAM","KNA","LCA","VCT","TTO"] },
@@ -545,6 +547,7 @@ type QuizState = {
   mode: QuizMode; prompt: QuizPromptMode; target: number; phase: "ask" | "correct" | "revealed"; tries: number;
   used: number[]; asked: number; correct: number; streak: number;
   dailyList?: number[]; dailyIdx?: number;
+  reviewList?: ReviewItem[]; reviewIdx?: number;
 };
 type DailySummary = { score: number; total: number; streak: number; best: number };
 type StampToast = { kind: "cont"; c: number; date: string } | { kind: "world"; date: string };
@@ -5602,6 +5605,159 @@ const VISA_INK = [
   { dark: "#f59142", light: "#b85512", code: "OCE" },
 ];
 
+// ================= v31: Smart Review (spaced repetition) =================
+const REVIEW_KEY = "worldmap.review.v1";
+type RvPrompt = "name" | "flag" | "capital";
+const RV_PROMPTS: RvPrompt[] = ["name", "flag", "capital"];
+type RvCard = { ef: number; iv: number; n: number; due: string; last: string };
+type ReviewData = { v: 1; seeded: boolean; cards: Record<string, RvCard>; streak: number; best: number; lastDate?: string; sessions: number };
+type ReviewItem = { i: number; p: RvPrompt };
+type ReviewSummary = { remembered: number; total: number; tomorrow: number; streak: number; best: number; learn: boolean };
+const REVIEW_SESSION_MAX = 10;
+const emptyReview = (): ReviewData => ({ v: 1, seeded: false, cards: {}, streak: 0, best: 0, sessions: 0 });
+let REVIEW_MEM: ReviewData | null = null;
+function loadReview(): ReviewData {
+  try {
+    const raw = window.localStorage.getItem(REVIEW_KEY);
+    if (!raw) return REVIEW_MEM ? REVIEW_MEM : emptyReview();
+    const d = JSON.parse(raw) as ReviewData;
+    return { ...emptyReview(), ...d, cards: d.cards && typeof d.cards === "object" ? d.cards : {} };
+  } catch { return REVIEW_MEM ? REVIEW_MEM : emptyReview(); }
+}
+function saveReview(d: ReviewData) {
+  REVIEW_MEM = d;
+  try { window.localStorage.setItem(REVIEW_KEY, JSON.stringify(d)); } catch { /* ignore */ }
+}
+function rvDayNum(iso: string): number {
+  const p = iso.split("-").map(Number);
+  return Math.round(Date.UTC(p[0], (p[1] || 1) - 1, p[2] || 1) / 86400000);
+}
+function rvAddDays(iso: string, n: number): string {
+  const d = new Date(rvDayNum(iso) * 86400000 + n * 86400000);
+  return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
+}
+const rvKey = (a3: string, p: RvPrompt) => a3 + ":" + p;
+const rvIdxByA3: Map<string, number> = (() => { const m = new Map<string, number>(); for (const i of QUIZ_POOL) m.set(ROWS[i].a3, i); return m; })();
+
+// Seed from existing quiz stats + mastery so earlier progress carries over.
+function seedReview(d: ReviewData, stats: QuizStats, mastery: MasteryMap, today: string): ReviewData {
+  if (d.seeded) return d;
+  const cards = { ...d.cards };
+  for (const i of QUIZ_POOL) {
+    const a3 = ROWS[i].a3;
+    const c = stats.c[a3];
+    const me = mastery[a3];
+    const attempts = c ? c.a : 0;
+    if (!attempts && !(me && (me.mastered || me.streak > 0))) continue;
+    const acc = attempts ? (c as CStat).f / attempts : 0.5;
+    let iv: number, n: number, due: string;
+    if (me && me.mastered) {
+      n = 3; iv = 7;
+      const base = me.masteredAt && /^\d{4}-\d{2}-\d{2}$/.test(me.masteredAt) ? me.masteredAt : today;
+      due = rvAddDays(base, iv);
+      if (due < today) due = today;
+    } else if (me && me.streak >= 3) { n = 2; iv = 3; due = rvAddDays(today, 2); }
+    else if (me && me.streak >= 1) { n = 1; iv = 1; due = rvAddDays(today, 1); }
+    else if (acc >= 0.6) { n = 1; iv = 1; due = today; }
+    else { n = 0; iv = 0; due = today; }
+    const ef = Math.max(1.3, Math.min(2.7, 1.7 + acc * 0.9));
+    const prompts: RvPrompt[] = ROWS[i].cap ? RV_PROMPTS : ["name", "flag"];
+    prompts.forEach((p, k) => {
+      const key = rvKey(a3, p);
+      if (cards[key]) return;
+      // Location reviews first; flag and capital follow a day or two later so sessions stay mixed but short.
+      let dd = rvAddDays(due, k);
+      if (dd < today) dd = today;
+      cards[key] = { ef, iv, n, due: dd, last: today };
+    });
+  }
+  return { ...d, seeded: true, cards };
+}
+
+// SM-2 style update. q: 5 first try, 3 correct after misses, 1 revealed/skipped.
+function scheduleReview(d: ReviewData, a3: string, p: RvPrompt, q: number, today: string): ReviewData {
+  if (!rvIdxByA3.has(a3)) return d;
+  if (p === "capital" && !ROWS[rvIdxByA3.get(a3) as number].cap) return d;
+  const key = rvKey(a3, p);
+  const c = d.cards[key] || { ef: 2.5, iv: 0, n: 0, due: today, last: today };
+  let { ef, iv, n } = c;
+  if (q < 3) { n = 0; iv = 1; }
+  else {
+    iv = n === 0 ? 1 : n === 1 ? 3 : Math.max(iv + 1, Math.round(iv * ef));
+    n += 1;
+  }
+  ef = Math.max(1.3, Math.min(2.8, ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))));
+  iv = Math.min(iv, 180);
+  return { ...d, cards: { ...d.cards, [key]: { ef, iv, n, due: rvAddDays(today, iv), last: today } } };
+}
+
+function dueReviewItems(d: ReviewData, stats: QuizStats, today: string): ReviewItem[] {
+  const out: { it: ReviewItem; over: number; ef: number; miss: number }[] = [];
+  for (const key of Object.keys(d.cards)) {
+    const c = d.cards[key];
+    if (!c || c.due > today) continue;
+    const [a3, p] = key.split(":") as [string, RvPrompt];
+    const i = rvIdxByA3.get(a3);
+    if (i === undefined || !RV_PROMPTS.includes(p)) continue;
+    const s = stats.c[a3];
+    out.push({ it: { i, p }, over: rvDayNum(today) - rvDayNum(c.due), ef: c.ef, miss: s && s.a ? s.m / s.a : 0 });
+  }
+  // Most at risk first: most overdue, then lowest ease, then most-missed.
+  out.sort((a, b) => b.over - a.over || a.ef - b.ef || b.miss - a.miss);
+  return out.map((x) => x.it);
+}
+function countDueOn(d: ReviewData, day: string): number {
+  let n = 0;
+  for (const key of Object.keys(d.cards)) if (d.cards[key] && d.cards[key].due === day && rvIdxByA3.has(key.split(":")[0])) n++;
+  return n;
+}
+function currentReviewStreak(d: ReviewData): number {
+  if (!d.lastDate || d.streak <= 0) return 0;
+  return d.lastDate === todayLocalISO(0) || d.lastDate === todayLocalISO(-1) ? d.streak : 0;
+}
+function recordReviewSession(prev: ReviewData): ReviewData {
+  const today = todayLocalISO(0);
+  if (prev.lastDate === today) return { ...prev, sessions: prev.sessions + 1 };
+  const streak = prev.lastDate === todayLocalISO(-1) ? prev.streak + 1 : 1;
+  return { ...prev, streak, best: Math.max(prev.best, streak), lastDate: today, sessions: prev.sessions + 1 };
+}
+// Unseen countries, spread across continents (round-robin, random within each continent).
+function pickNewCountries(d: ReviewData, stats: QuizStats, mastery: MasteryMap, count: number): number[] {
+  const seen = new Set<string>();
+  for (const key of Object.keys(d.cards)) seen.add(key.split(":")[0]);
+  const byC: number[][] = QUIZ_CONTINENTS.map(() => []);
+  for (const i of QUIZ_POOL) {
+    const a3 = ROWS[i].a3;
+    if (seen.has(a3) || stats.c[a3] || mastery[a3]) continue;
+    byC[Math.max(0, Math.min(5, ROWS[i].cont))].push(i);
+  }
+  for (const arr of byC) for (let k = arr.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); const t = arr[k]; arr[k] = arr[j]; arr[j] = t; }
+  const order = QUIZ_CONTINENTS.slice();
+  for (let k = order.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); const t = order[k]; order[k] = order[j]; order[j] = t; }
+  const out: number[] = [];
+  let guard = 0;
+  while (out.length < count && guard++ < 50) {
+    let any = false;
+    for (const c of order) { const v = byC[c].pop(); if (v !== undefined) { out.push(v); any = true; if (out.length >= count) break; } }
+    if (!any) break;
+  }
+  return out;
+}
+
+type RvStrings = {
+  review: string; dueN: string; nothingDue: string; learnNew: string; learnSub: string; practice: string; notNow: string;
+  reviewStop: string; learnStop: string; complete: string; learnComplete: string; remembered: string; tomorrow: string;
+  streakDays: string; day: string; days: string; allCaught: string; reviewStreak: string; dueToday: string; inReview: string; hook: string;
+};
+const RV_UI: Record<Lang, RvStrings> = {
+  en: { review: "Review", dueN: "{n} due", nothingDue: "Nothing due", learnNew: "Learn new", learnSub: "Meet a few countries you haven't explored yet. Look at each flag and capital, then try them.", practice: "Practice these ›", notNow: "Not now", reviewStop: "Smart Review · {i} / {n}", learnStop: "Learn new · {i} / {n}", complete: "Review Complete", learnComplete: "New Countries Learned", remembered: "{n} of {total} remembered", tomorrow: "{n} coming up tomorrow", streakDays: "Review streak", day: "day", days: "days", allCaught: "You're all caught up! Every country has been explored.", reviewStreak: "Review streak", dueToday: "Due today", inReview: "In review", hook: "{name} is in {cont}. Its capital is {cap}." },
+  es: { review: "Repaso", dueN: "{n} pendientes", nothingDue: "Nada pendiente", learnNew: "Aprender nuevos", learnSub: "Conoce algunos países que aún no has explorado. Mira cada bandera y capital, y luego inténtalo.", practice: "Practicar ›", notNow: "Ahora no", reviewStop: "Repaso inteligente · {i} / {n}", learnStop: "Aprender nuevos · {i} / {n}", complete: "Repaso completado", learnComplete: "Nuevos países aprendidos", remembered: "{n} de {total} recordados", tomorrow: "{n} para mañana", streakDays: "Racha de repaso", day: "día", days: "días", allCaught: "¡Estás al día! Has explorado todos los países.", reviewStreak: "Racha de repaso", dueToday: "Pendientes hoy", inReview: "En repaso", hook: "{name} · {cont} · capital: {cap}." },
+  pt: { review: "Revisão", dueN: "{n} pendentes", nothingDue: "Nada pendente", learnNew: "Aprender novos", learnSub: "Conheça alguns países que você ainda não explorou. Veja cada bandeira e capital e depois tente.", practice: "Praticar ›", notNow: "Agora não", reviewStop: "Revisão inteligente · {i} / {n}", learnStop: "Aprender novos · {i} / {n}", complete: "Revisão concluída", learnComplete: "Novos países aprendidos", remembered: "{n} de {total} lembrados", tomorrow: "{n} para amanhã", streakDays: "Sequência de revisão", day: "dia", days: "dias", allCaught: "Você está em dia! Todos os países foram explorados.", reviewStreak: "Sequência de revisão", dueToday: "Pendentes hoje", inReview: "Em revisão", hook: "{name} · {cont} · capital: {cap}." },
+  fr: { review: "Révision", dueN: "{n} à revoir", nothingDue: "Rien à revoir", learnNew: "Découvrir", learnSub: "Découvrez quelques pays pas encore explorés. Regardez chaque drapeau et capitale, puis essayez.", practice: "S'entraîner ›", notNow: "Plus tard", reviewStop: "Révision intelligente · {i} / {n}", learnStop: "Découvrir · {i} / {n}", complete: "Révision terminée", learnComplete: "Nouveaux pays découverts", remembered: "{n} sur {total} retenus", tomorrow: "{n} prévus demain", streakDays: "Série de révisions", day: "jour", days: "jours", allCaught: "Tout est à jour ! Tous les pays ont été explorés.", reviewStreak: "Série de révisions", dueToday: "À revoir aujourd'hui", inReview: "En révision", hook: "{name} · {cont} · capitale : {cap}." },
+  de: { review: "Wiederholen", dueN: "{n} fällig", nothingDue: "Nichts fällig", learnNew: "Neu lernen", learnSub: "Lerne ein paar Länder kennen, die du noch nicht erkundet hast. Sieh dir Flagge und Hauptstadt an und probier es dann.", practice: "Üben ›", notNow: "Später", reviewStop: "Kluge Wiederholung · {i} / {n}", learnStop: "Neu lernen · {i} / {n}", complete: "Wiederholung abgeschlossen", learnComplete: "Neue Länder gelernt", remembered: "{n} von {total} gemerkt", tomorrow: "{n} stehen morgen an", streakDays: "Wiederholungs-Serie", day: "Tag", days: "Tage", allCaught: "Alles erledigt! Alle Länder wurden erkundet.", reviewStreak: "Wiederholungs-Serie", dueToday: "Heute fällig", inReview: "In Wiederholung", hook: "{name} · {cont} · Hauptstadt: {cap}." },
+  zh: { review: "复习", dueN: "{n} 项待复习", nothingDue: "暂无待复习", learnNew: "学习新国家", learnSub: "认识几个你还没探索过的国家。看看它们的国旗和首都，然后来试试。", practice: "开始练习 ›", notNow: "以后再说", reviewStop: "智能复习 · {i} / {n}", learnStop: "学习新国家 · {i} / {n}", complete: "复习完成", learnComplete: "学会了新国家", remembered: "记住了 {total} 项中的 {n} 项", tomorrow: "明天有 {n} 项", streakDays: "复习连续天数", day: "天", days: "天", allCaught: "全部完成！所有国家都已探索过。", reviewStreak: "复习连续天数", dueToday: "今日待复习", inReview: "复习中", hook: "{name}位于{cont}，首都是{cap}。" },
+};
+
 function MasteryDots({ entry, dark, label, size = 7 }: { entry: MasteryEntry; dark: boolean; label: string; size?: number }) {
   const gold = dark ? "#f5c96b" : "#c78b18";
   const fill = entry.mastered ? gold : (dark ? "#4fd1c5" : "#0f8f86");
@@ -6582,6 +6738,18 @@ export default function WorldMap() {
   const [showPassport, setShowPassport] = useState(false);
   const [passportCont, setPassportCont] = useState<number | null>(null);
   const [dailySummary, setDailySummary] = useState<DailySummary | null>(null);
+  const [review, setReviewState] = useState<ReviewData>(() => {
+    const d0 = loadReview();
+    const d1 = seedReview(d0, loadQuizStats(), loadMastery(), todayLocalISO(0));
+    if (d1 !== d0) saveReview(d1);
+    return d1;
+  });
+  const reviewRef = useRef(review);
+  const setReview = (d: ReviewData) => { reviewRef.current = d; setReviewState(d); saveReview(d); };
+  const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
+  const [learnList, setLearnList] = useState<number[] | null>(null);
+  const reviewSessionRef = useRef<ReviewItem[] | null>(null);
+  const RT = RV_UI[lang];
   const [stampToast, setStampToast] = useState<StampToast | null>(null);
   const stampTimer = useRef<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -6758,6 +6926,31 @@ export default function WorldMap() {
     let dailyList: number[] | undefined;
     let dailyIdx: number | undefined;
 
+    if (mode.kind === "review" || mode.kind === "learn") {
+      const list = (prev && !fresh ? prev.reviewList : undefined) || reviewSessionRef.current || [];
+      const rIdx = prev ? (fresh ? (prev.reviewIdx ?? 0) : (prev.reviewIdx ?? 0) + 1) : 0;
+      if (rIdx >= list.length) {
+        const remembered = prev ? prev.correct : 0;
+        const rNext = recordReviewSession(reviewRef.current);
+        setReview(rNext);
+        setQuiz(null); setSelected(null); setHover(null);
+        flightArcRef.current = null; lastQuizStopRef.current = null;
+        setReviewSummary({ remembered, total: list.length, tomorrow: countDueOn(rNext, todayLocalISO(1)), streak: rNext.streak, best: rNext.best, learn: mode.kind === "learn" });
+        fireHaptic("stamp", hapticsRef.current);
+        return;
+      }
+      const item = list[rIdx];
+      setQuiz({
+        mode, prompt: item.p, target: item.i, phase: "ask", tries: 0, used: [],
+        asked: prev ? prev.asked : 0, correct: prev ? prev.correct : 0,
+        streak: prev ? prev.streak : statsRef.current.streak,
+        reviewList: list, reviewIdx: rIdx,
+      });
+      setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
+      if (continentRef.current !== null) { setContinent(null); continentRef.current = null; }
+      goWorld();
+      return;
+    }
     if (mode.kind === "daily") {
       dailyList = (prev && !fresh ? prev.dailyList : undefined) || getDailyCountries(todayLocalISO(0), prompt);
       dailyIdx = prev ? (fresh ? (prev.dailyIdx ?? 0) : (prev.dailyIdx ?? 0) + 1) : 0;
@@ -6821,7 +7014,7 @@ export default function WorldMap() {
   };
 
   const startQuiz = (mode: QuizMode) => {
-    setShowStats(false); setShowPassport(false); setDailySummary(null); setCompassOpen(false);
+    setShowStats(false); setShowPassport(false); setDailySummary(null); setCompassOpen(false); setReviewSummary(null); setLearnList(null);
     lastQuizStopRef.current = null;
     flightArcRef.current = null;
     setQuiz(null);
@@ -6892,6 +7085,7 @@ export default function WorldMap() {
     fireHaptic("tap", hapticsRef.current);
     const q = quizRef.current;
     if (!q) return;
+    if (q.mode.kind === "review" || q.mode.kind === "learn") return;
     if (q.mode.kind === "daily") {
       // Daily list depends on the prompt style; restart today's flight with the new style.
       startQuiz({ kind: "daily" });
@@ -6900,7 +7094,7 @@ export default function WorldMap() {
     startQuestion(q.mode, { ...q, prompt: pm }, true);
   };
 
-  const recordResult = (target: number, firstTry: boolean, misses: number, mode: QuizMode) => {
+  const recordResult = (target: number, firstTry: boolean, misses: number, mode: QuizMode, failed = false) => {
     const s0 = statsRef.current;
     const s: QuizStats = { ...s0, c: { ...s0.c }, cont: s0.cont.map((x) => ({ ...x })) };
     const key = ROWS[target].a3;
@@ -6913,6 +7107,10 @@ export default function WorldMap() {
     const conts = target === RUSSIA ? (mode.kind === "cont" ? [mode.c] : [1, 2]) : [ROWS[target].cont];
     for (const c of conts) { s.cont[c].a += 1; if (firstTry) s.cont[c].f += 1; }
     setStats(s);
+    if (mode.kind !== "waters") {
+      const q = firstTry ? 5 : failed ? 1 : 3;
+      setReview(scheduleReview(reviewRef.current, key, (quizRef.current ? quizRef.current.prompt : promptModeRef.current), q, todayLocalISO(0)));
+    }
 
     // Strict 5-in-a-row mastery + major stamp unlock detection
     if (QUIZ_POOL_SET.has(target)) {
@@ -6952,6 +7150,7 @@ export default function WorldMap() {
     lastQuizStopRef.current = q.target;
     setQuiz({ ...q, phase: "correct", asked: q.asked + 1, correct: q.correct + (firstTry ? 1 : 0), streak: nextStreak });
     if (isWater) setSelectedWater(q.target); else setSelected(q.target);
+    if (!isWater && (q.mode.kind === "review" || q.mode.kind === "learn")) focusCountry(q.target);
     setWrongFlash(null);
     if (nextTimer.current !== null) window.clearTimeout(nextTimer.current);
     nextTimer.current = window.setTimeout(() => { nextTimer.current = null; nextQuestion(); }, 2800);
@@ -6962,7 +7161,7 @@ export default function WorldMap() {
     if (!q || q.phase !== "ask") return;
     const isWater = q.mode.kind === "waters";
     const extra = q.tries === 0 ? 1 : 0;
-    const nextStreak = isWater ? 0 : recordResult(q.target, false, q.tries + extra, q.mode).streak;
+    const nextStreak = isWater ? 0 : recordResult(q.target, false, q.tries + extra, q.mode, true).streak;
     if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
       triggerFlightArc(lastQuizStopRef.current, q.target, isWater);
     }
@@ -8564,7 +8763,9 @@ export default function WorldMap() {
           boxShadow: "0 8px 24px rgba(0,0,0,0.35)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", animation: "wmFadeIn 320ms ease both",
         }}>
           <div style={{ fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: accent, fontWeight: 700 }}>
-            {quiz.mode.kind === "daily"
+            {quiz.mode.kind === "review" || quiz.mode.kind === "learn"
+              ? fmt(quiz.mode.kind === "learn" ? RT.learnStop : RT.reviewStop, { i: (quiz.reviewIdx ?? 0) + 1, n: quiz.reviewList?.length || 1 })
+              : quiz.mode.kind === "daily"
               ? (T.dailyFlight + " · " + fmt(T.dailyStop, { i: (quiz.dailyIdx ?? 0) + 1, n: quiz.dailyList?.length || 5 }))
               : (modeLabel(quiz.mode, lang) + " · " + (quiz.prompt === "flag" ? T.promptFlag : quiz.prompt === "capital" ? T.promptCapital : T.quizSuffix))}
           </div>
@@ -8587,7 +8788,7 @@ export default function WorldMap() {
             {quiz.phase === "ask" && quiz.tries > 0 && <span style={{ color: bad }}>{"  ·  " + (3 - quiz.tries) + " " + (3 - quiz.tries === 1 ? T.tryLeft : T.triesLeft)}</span>}
           </div>
         </div>
-        {!isWaterQuiz && (
+        {!isWaterQuiz && quiz.mode.kind !== "review" && quiz.mode.kind !== "learn" && (
         <div data-quiz-prompt-switch role="group" aria-label={T.quizPrompt} onPointerDown={stop} onPointerUp={stop} style={{
           pointerEvents: "auto", display: "inline-flex", gap: 2, padding: 3, borderRadius: 999,
           background: dark ? "rgba(8,20,38,0.82)" : "rgba(255,255,255,0.9)", border: "1px solid " + (dark ? "rgba(226,184,92,0.38)" : "rgba(138,95,20,0.32)"),
@@ -8738,7 +8939,7 @@ export default function WorldMap() {
           {ok && !firstTry && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>{quiz.tries + " " + (quiz.tries === 1 ? T.wrongTry : T.wrongTries)}</div>}
         </div>
         <button aria-label={T.nextQuestion} className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(ok ? good : accent, dark ? "#06121f" : "#ffffff"), height: 42, marginLeft: 4, flex: "0 0 auto" }}>
-          {quiz.mode.kind === "daily" && (quiz.dailyIdx ?? 0) + 1 >= (quiz.dailyList?.length || 5) ? T.finish : T.next}
+          {(quiz.mode.kind === "daily" && (quiz.dailyIdx ?? 0) + 1 >= (quiz.dailyList?.length || 5)) || ((quiz.mode.kind === "review" || quiz.mode.kind === "learn") && (quiz.reviewIdx ?? 0) + 1 >= (quiz.reviewList?.length || 1)) ? T.finish : T.next}
         </button>
       </div>
     );
@@ -8771,7 +8972,7 @@ export default function WorldMap() {
     const top = missedList.map((i) => ({ i, c: stats.c[ROWS[i].a3] })).sort((a, b) => (b.c.m / Math.max(1, b.c.a)) - (a.c.m / Math.max(1, a.c.a)) || b.c.m - a.c.m).slice(0, 6);
     return (
       <div data-quiz-stats onPointerDown={stop} onPointerUp={stop} onClick={() => setShowStats(false)} style={{
-        position: "absolute", inset: 0, zIndex: 6, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center",
+        position: "absolute", inset: 0, zIndex: 16, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center",
         padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 12px)",
         animation: "wmFadeIn 200ms ease both",
       }}>
@@ -8788,6 +8989,11 @@ export default function WorldMap() {
             {statBox(T.accuracy, pct(stats.first, stats.answered))}
             {statBox(T.streak, String(stats.streak))}
             {statBox(T.bestStreak, String(stats.best))}
+          </div>
+          <div data-review-stats style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+            {statBox(RT.reviewStreak, String(currentReviewStreak(review)))}
+            {statBox(RT.dueToday, String(dueReviewItems(review, stats, todayLocalISO(0)).length))}
+            {statBox(RT.inReview, String(new Set(Object.keys(review.cards).map((k) => k.split(":")[0])).size))}
           </div>
           <div style={{ display: "flex", gap: 16, marginTop: 14, flexDirection: land ? "row" : "column" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -8829,7 +9035,7 @@ export default function WorldMap() {
                 <>
                   <span style={{ fontSize: 13 }}>{T.resetQ}</span>
                   <button className="wm-ctl" onClick={() => setConfirmReset(false)} style={overlayBtn("transparent", P.pillText)}>{T.cancel}</button>
-                  <button data-quiz-reset-confirm className="wm-ctl" onClick={() => { setStats(emptyStats()); setMastery({}); setDaily(emptyDaily()); setConfirmReset(false); }} style={overlayBtn(bad, "#ffffff")}>{T.reset}</button>
+                  <button data-quiz-reset-confirm className="wm-ctl" onClick={() => { setStats(emptyStats()); setMastery({}); setDaily(emptyDaily()); setReview({ ...emptyReview(), seeded: true }); setConfirmReset(false); }} style={overlayBtn(bad, "#ffffff")}>{T.reset}</button>
                 </>
               ) : (
                 <button data-quiz-reset className="wm-ctl" onClick={() => setConfirmReset(true)} style={overlayBtn("transparent", bad)}>{T.resetStats}</button>
@@ -9033,6 +9239,156 @@ export default function WorldMap() {
       </div>
     );
   })();
+
+
+  const reviewDue = dueReviewItems(review, stats, todayLocalISO(0));
+  const reviewDueN = reviewDue.length;
+  const brassText = dark ? "#f5cb6c" : "#8a5a06";
+  const startReviewSession = () => {
+    fireHaptic("tap", hapticsRef.current);
+    const due = dueReviewItems(reviewRef.current, statsRef.current, todayLocalISO(0));
+    if (!due.length) {
+      setReviewSummary(null);
+      setLearnList(pickNewCountries(reviewRef.current, statsRef.current, masteryRef.current, 5));
+      return;
+    }
+    // Keep the session mixed: take the riskiest, but at most 5 of one prompt type when others are due.
+    const picked: ReviewItem[] = [];
+    const perP: Record<string, number> = {};
+    for (const it of due) { if (picked.length >= REVIEW_SESSION_MAX) break; if ((perP[it.p] || 0) >= 5) continue; picked.push(it); perP[it.p] = (perP[it.p] || 0) + 1; }
+    for (const it of due) { if (picked.length >= REVIEW_SESSION_MAX) break; if (!picked.includes(it)) picked.push(it); }
+    // Interleave prompt types so consecutive questions vary.
+    picked.sort((a, b) => due.indexOf(a) - due.indexOf(b));
+    const mixed: ReviewItem[] = [];
+    const buckets = RV_PROMPTS.map((p) => picked.filter((x) => x.p === p));
+    while (mixed.length < picked.length) for (const b of buckets) { const v = b.shift(); if (v) mixed.push(v); }
+    reviewSessionRef.current = mixed;
+    setQuizNote(null);
+    startQuiz({ kind: "review" });
+  };
+  const startLearnPractice = () => {
+    if (!learnList || !learnList.length) return;
+    fireHaptic("tap", hapticsRef.current);
+    const list: ReviewItem[] = [];
+    learnList.forEach((i, k) => { list.push({ i, p: "name" }); if (ROWS[i].cap) list.push({ i, p: k % 2 ? "capital" : "flag" }); else list.push({ i, p: "flag" }); });
+    // Introduce: schedule each new country for review tomorrow.
+    let d = reviewRef.current;
+    const tmr = todayLocalISO(1);
+    const cards = { ...d.cards };
+    for (const i of learnList) for (const p of RV_PROMPTS) { if (p === "capital" && !ROWS[i].cap) continue; const key = rvKey(ROWS[i].a3, p); if (!cards[key]) cards[key] = { ef: 2.5, iv: 0, n: 0, due: tmr, last: todayLocalISO(0) }; }
+    setReview({ ...d, cards });
+    reviewSessionRef.current = list;
+    setLearnList(null);
+    startQuiz({ kind: "learn" });
+  };
+  const reviewBtn = (
+    <button
+      data-review-btn
+      aria-label={RT.review + " · " + (reviewDueN ? fmt(RT.dueN, { n: reviewDueN }) : RT.learnNew)}
+      title={RT.review}
+      className="wm-ctl"
+      onPointerDown={stop}
+      onPointerUp={stop}
+      onClick={startReviewSession}
+      style={{
+        pointerEvents: "auto", position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5,
+        height: 36, padding: "0 11px 0 9px", borderRadius: 999, cursor: "pointer", touchAction: "manipulation", fontFamily: theme.font.family, whiteSpace: "nowrap",
+        border: "1px solid " + (dark ? "rgba(245,201,107,0.5)" : "rgba(168,109,8,0.42)"),
+        background: dark ? "linear-gradient(180deg, rgba(58,44,18,0.9), rgba(18,18,16,0.9))" : "linear-gradient(180deg, rgba(255,248,226,0.96), rgba(244,226,180,0.96))",
+        color: brassText, boxShadow: "0 3px 10px rgba(0,0,0,0.22)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+      }}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 8v4l3 2" />
+      </svg>
+      {size.w >= 380 && <span style={{ fontSize: 12.5, fontWeight: 750 as unknown as number, letterSpacing: 0.1 }}>{RT.review}</span>}
+      <span data-review-count aria-hidden="true" style={{
+        minWidth: 18, height: 18, padding: "0 5px", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box",
+        fontSize: 11, fontWeight: 900, lineHeight: 1,
+        background: reviewDueN ? (dark ? "#f5cb6c" : "#b87c10") : "transparent",
+        color: reviewDueN ? (dark ? "#1a1206" : "#fff") : brassText,
+        border: reviewDueN ? "none" : "1px solid " + (dark ? "rgba(245,201,107,0.5)" : "rgba(168,109,8,0.42)"),
+      }}>{reviewDueN ? reviewDueN : "+"}</span>
+    </button>
+  );
+
+  const reviewGold = dark ? "#f5cb6c" : "#a86d08";
+  const reviewSummaryPanel = reviewSummary && (
+    <div data-review-summary onPointerDown={stop} onPointerUp={stop} onClick={() => setReviewSummary(null)} style={{
+      position: "absolute", inset: 0, zIndex: 16, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center",
+      padding: "16px", animation: "wmFadeIn 220ms ease both",
+    }}>
+      <div onClick={(e) => e.stopPropagation()} style={{
+        width: "100%", maxWidth: 360, padding: 20, borderRadius: 22, textAlign: "center",
+        background: panelBg, border: "1px solid " + (dark ? "rgba(245,201,107,0.42)" : "rgba(184,124,16,0.32)"),
+        boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText,
+      }}>
+        <div style={{ width: 48, height: 48, borderRadius: 14, margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center", background: dark ? "rgba(245,201,107,0.16)" : "rgba(184,124,16,0.14)", color: reviewGold }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 8v4l3 2" />
+          </svg>
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: -0.3 }}>{reviewSummary.learn ? RT.learnComplete : RT.complete}</div>
+        <div data-review-remembered style={{ fontSize: 26, fontWeight: 800, color: good, marginTop: 6 }}>{fmt(RT.remembered, { n: reviewSummary.remembered, total: reviewSummary.total })}</div>
+        <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 12 }}>
+          {Array.from({ length: reviewSummary.total }).map((_, k) => (
+            <span key={k} style={{ width: 9, height: 9, borderRadius: "50%", background: k < reviewSummary.remembered ? good : (dark ? "rgba(255,255,255,0.16)" : "rgba(20,40,70,0.16)") }} />
+          )).slice(0, 15)}
+        </div>
+        <div data-review-tomorrow style={{ fontSize: 13.5, color: P.pillSub, marginTop: 12 }}>{fmt(RT.tomorrow, { n: reviewSummary.tomorrow })}</div>
+        <div data-review-streak style={{ fontSize: 14, color: reviewGold, fontWeight: 700, marginTop: 4 }}>
+          {"🔥 " + RT.streakDays + ": " + reviewSummary.streak + " " + (reviewSummary.streak === 1 ? RT.day : RT.days)}
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+          <button className="wm-ctl" onClick={() => { setReviewSummary(null); setShowStats(true); }} style={{ ...overlayBtn(accent, dark ? "#06121f" : "#ffffff"), flex: 1 }}>{T.quizStats}</button>
+          <button className="wm-ctl" onClick={() => setReviewSummary(null)} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{T.backToGlobe}</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const learnPanel = learnList && (
+    <div data-learn-new onPointerDown={stop} onPointerUp={stop} onClick={() => setLearnList(null)} style={{
+      position: "absolute", inset: 0, zIndex: 16, background: "rgba(2,8,16,0.62)", display: "flex", alignItems: "center", justifyContent: "center",
+      padding: "16px", animation: "wmFadeIn 220ms ease both",
+    }}>
+      <div onClick={(e) => e.stopPropagation()} style={{
+        width: "100%", maxWidth: 400, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: 18, borderRadius: 22,
+        background: panelBg, border: "1px solid " + (dark ? "rgba(245,201,107,0.42)" : "rgba(184,124,16,0.32)"),
+        boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText,
+      }}>
+        <div style={{ textAlign: "center" }}>
+          <div style={{ fontSize: 11, letterSpacing: 1.4, textTransform: "uppercase", color: reviewGold, fontWeight: 700 }}>{RT.nothingDue}</div>
+          <div style={{ fontSize: 21, fontWeight: 750 as unknown as number, letterSpacing: -0.3, marginTop: 2 }}>{RT.learnNew}</div>
+          <div style={{ fontSize: 13, color: P.pillSub, marginTop: 4, lineHeight: 1.35 }}>{learnList.length ? RT.learnSub : RT.allCaught}</div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+          {learnList.map((i) => {
+            const r = ROWS[i];
+            return (
+              <div key={i} data-learn-card={r.a3} style={{
+                display: "flex", alignItems: "center", gap: 12, padding: "8px 10px", borderRadius: 14,
+                border: "1px solid " + (dark ? "rgba(245,201,107,0.28)" : "rgba(168,109,8,0.24)"),
+                background: dark ? "rgba(245,201,107,0.06)" : "rgba(255,246,222,0.7)",
+              }}>
+                <FlagPicture code={r.flag} name={cname(r)} h={38} dark={dark} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.2 }}>{cname(r)}</div>
+                  <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 2, lineHeight: 1.3 }}>
+                    {fmt(RT.hook, { name: cname(r), cont: contName(r.cont), cap: r.cap ? capName(r.cap) : "—" })}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+          {learnList.length > 0 && <button data-learn-practice className="wm-ctl" onClick={startLearnPractice} style={{ ...overlayBtn(dark ? "#f5cb6c" : "#b87c10", dark ? "#1a1206" : "#ffffff"), flex: 1 }}>{RT.practice}</button>}
+          <button className="wm-ctl" onClick={() => setLearnList(null)} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{RT.notNow}</button>
+        </div>
+      </div>
+    </div>
+  );
 
   const dailySummaryPanel = dailySummary && (
     <div data-daily-summary onPointerDown={stop} onPointerUp={stop} onClick={() => setDailySummary(null)} style={{
@@ -9357,7 +9713,10 @@ export default function WorldMap() {
 
           <div data-dial-daily-row style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, pointerEvents: "none" }}>
             {compassEl}
-            {dailyBtn(false)}
+            <div style={{ display: "flex", alignItems: "center", gap: 7, pointerEvents: "none" }}>
+              {reviewBtn}
+              {dailyBtn(false)}
+            </div>
           </div>
         </div>
       )}
@@ -9550,6 +9909,8 @@ export default function WorldMap() {
       {statsPanel}
       {passportPanel}
       {dailySummaryPanel}
+      {reviewSummaryPanel}
+      {learnPanel}
       {stampToastEl}
     </div>
   );
