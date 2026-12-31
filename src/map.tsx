@@ -543,12 +543,15 @@ const WATER_GROUPS: { id: Exclude<WaterGroup, "all">; color: string; view: { lon
   { id: "seas", color: "#2dd4bf", view: { lon: 34, lat: 28, zoom: 1.35 } },
   { id: "rivers", color: "#60a5fa", view: { lon: 14, lat: 20, zoom: 1.15 } },
 ];
-type QuizPromptMode = "name" | "flag" | "capital";
+type QuizPromptMode = "name" | "flag" | "capital" | "silhouette" | "neighbors" | "compare";
 type QuizState = {
   mode: QuizMode; prompt: QuizPromptMode; target: number; phase: "ask" | "correct" | "revealed"; tries: number;
   used: number[]; asked: number; correct: number; streak: number;
   dailyList?: number[]; dailyIdx?: number;
   reviewList?: ReviewItem[]; reviewIdx?: number;
+  choices?: number[]; wrongChoices?: number[];
+  nbrNeed?: number[]; nbrFound?: number[];
+  cmpOther?: number; cmpMetric?: "pop" | "area"; cmpPicked?: number;
 };
 type DailySummary = { score: number; total: number; streak: number; best: number };
 type StampToast = { kind: "cont"; c: number; date: string } | { kind: "world"; date: string };
@@ -735,7 +738,8 @@ const PROMPT_KEY = "worldmap.prompt.v1";
 function loadPromptMode(): QuizPromptMode {
   try {
     const v = window.localStorage.getItem(PROMPT_KEY);
-    if (v === "name" || v === "flag" || v === "capital") return v;
+    if (v === "name" || v === "flag" || v === "capital" || v === "silhouette") return v;
+    if ((v === "neighbors" || v === "compare") && COUNTRIES_DATA) return v;
   } catch { /* ignore */ }
   return "name";
 }
@@ -1339,6 +1343,79 @@ const RELIEF_SRC: string = "surface.webp";
 // v24: high-detail borders, fetched after first paint.
 function loadDetailText(): Promise<string> { return fetch("detail.txt").then((r) => (r.ok ? r.text() : "")); }
 function loadRiversJson(): Promise<Record<string, [number, number][]> | null> { return fetch("rivers.json").then((r) => (r.ok ? r.json() : null)).catch(() => null); }
+// v33: Rich country knowledge (population & area: World Bank 2023-2024; languages, currencies & borders: mledoze/countries + Unicode CLDR).
+type CountryFact = { p: number; a: number; l: string[]; c: string; n: string[]; lm: string; h: string };
+type CountriesPayload = { v: number; src: string; L: Record<string, string[]>; C: Record<string, string[]>; d: Record<string, CountryFact> };
+let COUNTRIES_DATA: CountriesPayload | null = null;
+let COUNTRIES_STATE = 0; // 0 idle, 1 loading, 2 ready, -1 unavailable
+function loadCountriesJson(): Promise<CountriesPayload | null> { return fetch("countries.json").then((r) => (r.ok ? r.json() : null)).catch(() => null); }
+function loadCountries(onReady?: () => void) {
+  if (COUNTRIES_STATE) return;
+  COUNTRIES_STATE = 1;
+  loadCountriesJson().then((data) => {
+    if (!data || !data.d) { COUNTRIES_STATE = -1; return; }
+    COUNTRIES_DATA = data;
+    COUNTRIES_STATE = 2;
+    if (onReady) onReady();
+  }).catch(() => { COUNTRIES_STATE = -1; });
+}
+const ROW_BY_A3: Map<string, number> = (() => { const m = new Map<string, number>(); for (const r of ROWS) m.set(r.a3, r.i); return m; })();
+function fmtPop(n: number): string {
+  if (n >= 1e9) return "≈ " + (n / 1e9).toFixed(2).replace(/\.?0+$/, "") + " B";
+  if (n >= 1e6) return "≈ " + (n >= 1e7 ? Math.round(n / 1e6) : +(n / 1e6).toFixed(1)) + " M";
+  if (n >= 1e3) return "≈ " + Math.round(n / 1e3) + " K";
+  return "≈ " + n;
+}
+function fmtArea(n: number): string {
+  if (n < 10) return n.toFixed(1) + " km²";
+  return Math.round(n).toLocaleString("en-US") + " km²";
+}
+function langIdx6(l: Lang): number { return l === "en" ? 0 : l === "es" ? 1 : l === "pt" ? 2 : l === "fr" ? 3 : l === "de" ? 4 : 5; }
+type KnowStrings = {
+  pop: string; lang: string; curr: string; landmark: string; hook: string; neighbors: string;
+  noNbr: string; more: string; less: string;
+  pShape: string; pNbr: string; pCmp: string;
+  qShape: string; qNbr: string; qPop: string; qArea: string;
+  nbrLeft: string; nbrNoneScope: string; bigger: string;
+};
+const KNOW_TR: Record<Lang, KnowStrings> = {
+  en: { pop: "Population", lang: "Language", curr: "Currency", landmark: "Landmark", hook: "Memory hook", neighbors: "Land neighbors", noNbr: "Island nation — no land neighbors", more: "More", less: "Less", pShape: "Shape", pNbr: "Neighbors", pCmp: "Bigger", qShape: "Which country has this shape?", qNbr: "Tap all land neighbors of", qPop: "Which has a larger population?", qArea: "Which has a larger area?", nbrLeft: "found", nbrNoneScope: "No land borders in this group — showing world countries", bigger: "Larger" },
+  es: { pop: "Población", lang: "Idioma", curr: "Moneda", landmark: "Monumento", hook: "Truco", neighbors: "Vecinos terrestres", noNbr: "País insular — sin fronteras terrestres", more: "Más", less: "Menos", pShape: "Silueta", pNbr: "Vecinos", pCmp: "Mayor", qShape: "¿Qué país tiene esta silueta?", qNbr: "Toca todos los vecinos de", qPop: "¿Cuál tiene mayor población?", qArea: "¿Cuál tiene mayor superficie?", nbrLeft: "hallados", nbrNoneScope: "Sin fronteras en este grupo — mostrando el mundo", bigger: "Mayor" },
+  pt: { pop: "População", lang: "Idioma", curr: "Moeda", landmark: "Marco", hook: "Dica", neighbors: "Vizinhos terrestres", noNbr: "País insular — sem fronteiras terrestres", more: "Mais", less: "Menos", pShape: "Silhueta", pNbr: "Vizinhos", pCmp: "Maior", qShape: "Qual país tem esta silhueta?", qNbr: "Toque em todos os vizinhos de", qPop: "Qual tem maior população?", qArea: "Qual tem maior área?", nbrLeft: "achados", nbrNoneScope: "Sem fronteiras neste grupo — mostrando o mundo", bigger: "Maior" },
+  fr: { pop: "Population", lang: "Langue", curr: "Monnaie", landmark: "Lieu célèbre", hook: "Astuce", neighbors: "Voisins terrestres", noNbr: "État insulaire — aucun voisin terrestre", more: "Plus", less: "Moins", pShape: "Silhouette", pNbr: "Voisins", pCmp: "Plus grand", qShape: "Quel pays a cette silhouette ?", qNbr: "Touchez tous les voisins de", qPop: "Lequel est le plus peuplé ?", qArea: "Lequel a la plus grande superficie ?", nbrLeft: "trouvés", nbrNoneScope: "Aucune frontière ici — affichage mondial", bigger: "Plus grand" },
+  de: { pop: "Einwohner", lang: "Sprache", curr: "Währung", landmark: "Wahrzeichen", hook: "Merkhilfe", neighbors: "Nachbarländer", noNbr: "Inselstaat — keine Landgrenzen", more: "Mehr", less: "Weniger", pShape: "Umriss", pNbr: "Nachbarn", pCmp: "Größer", qShape: "Welches Land hat diesen Umriss?", qNbr: "Tippe alle Nachbarn von", qPop: "Welches Land hat mehr Einwohner?", qArea: "Welches Land hat die größere Fläche?", nbrLeft: "gefunden", nbrNoneScope: "Keine Landgrenzen hier — zeige Welt", bigger: "Größer" },
+  zh: { pop: "人口", lang: "语言", curr: "货币", landmark: "地标", hook: "记忆法", neighbors: "陆地邻国", noNbr: "岛国 — 无陆地邻国", more: "更多", less: "收起", pShape: "轮廓", pNbr: "邻国", pCmp: "大小", qShape: "这是哪个国家的轮廓？", qNbr: "点选所有陆地邻国：", qPop: "哪个国家人口更多？", qArea: "哪个国家面积更大？", nbrLeft: "已找到", nbrNoneScope: "该组无陆地邻国 — 已切换为全球", bigger: "更大" },
+};
+function buildSilhouetteChoices(target: number, pool: number[]): number[] {
+  const sameCont = pool.filter((i) => i !== target && ROWS[i].cont === ROWS[target].cont && !!getCountryOutlinePath(i));
+  const other = (pool.length >= 4 ? pool : QUIZ_POOL).filter((i) => i !== target && !sameCont.includes(i) && !!getCountryOutlinePath(i));
+  const picks: number[] = [target];
+  const takeFrom = (arr: number[]) => {
+    const a = arr.slice();
+    for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; }
+    for (const x of a) { if (picks.length >= 4) break; picks.push(x); }
+  };
+  takeFrom(sameCont);
+  if (picks.length < 4) takeFrom(other);
+  for (let k = picks.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [picks[k], picks[j]] = [picks[j], picks[k]]; }
+  return picks;
+}
+function pickComparePair(target: number, pool: number[], cd: CountriesPayload): { other: number; metric: "pop" | "area" } {
+  const metric: "pop" | "area" = Math.random() < 0.5 ? "pop" : "area";
+  const val = (i: number) => { const f = cd.d[ROWS[i].a3]; return f ? (metric === "pop" ? f.p : f.a) : 0; };
+  const tv = val(target);
+  const src = (pool.length >= 2 ? pool : QUIZ_POOL).filter((i) => i !== target && val(i) > 0 && val(i) !== tv);
+  const good = src.filter((i) => { const r = Math.max(tv, val(i)) / Math.max(1e-6, Math.min(tv, val(i))); return r >= 1.12 && r <= 12; });
+  const list = good.length ? good : src;
+  const other = list[Math.floor(Math.random() * list.length)] ?? QUIZ_POOL.find((i) => i !== target) ?? 0;
+  return { other, metric };
+}
+function neighborIndices(target: number, cd: CountriesPayload | null): number[] {
+  if (!cd) return [];
+  const f = cd.d[ROWS[target].a3];
+  if (!f || !f.n.length) return [];
+  return f.n.map((a3) => ROW_BY_A3.get(a3)).filter((v): v is number => v !== undefined);
+}
 
 // v14: high-resolution cloisonne enamel & gold passport medallions (transparent circular WebP).
 const STAMP_DATA: Record<string, string> = {};
@@ -6737,6 +6814,8 @@ export default function WorldMap() {
   const [langOpen, setLangOpen] = useState(false);
   const setLang = (l: Lang) => { setLangState(l); saveLang(l); setLangOpen(false); };
   const T = UI[lang];
+  const KT = KNOW_TR[lang];
+  const li6 = langIdx6(lang);
   const li = LANG_INDEX[lang];
   const cname = (r: Row) => (lang === "en" ? r.name : (NAME_I18N[r.a3] && NAME_I18N[r.a3][li]) || r.name);
   const capName = (c: string) => (lang === "en" || !c ? c : (CAPITAL_I18N[c] && CAPITAL_I18N[c][li]) || c);
@@ -6770,6 +6849,10 @@ export default function WorldMap() {
   selectedVolcanoRef.current = selectedVolcano;
   const [hoverWater, setHoverWater] = useState<number | null>(null);
   const [quizTipOpen, setQuizTipOpen] = useState(false);
+  const [cData, setCData] = useState<CountriesPayload | null>(COUNTRIES_DATA);
+  const [cardMore, setCardMore] = useState(false);
+  useEffect(() => { if (selected === null) setCardMore(false); }, [selected]);
+  useEffect(() => { loadCountries(() => setCData(COUNTRIES_DATA)); }, []);
   const waterName = (w: WaterFeature) => (lang === "en" ? w.name : w.i18n[li] || w.name);
   const waterKindLabel = (k: WaterKind) => (k === "ocean" ? T.waterOcean : k === "sea" ? T.waterSea : T.waterRiver);
   const continentRef = useRef<number | null>(null);
@@ -6914,7 +6997,11 @@ export default function WorldMap() {
     const mode: QuizMode = g.scope === null ? { kind: "h2h" } : { kind: "h2h", c: g.scope };
     clearQuizTimers();
     setWrongFlash(null);
-    setQuiz({ mode, prompt: g.prompt, target: item, phase: "ask", tries: 0, used: [], asked: Math.floor(g.turn / g.players.length), correct: g.correct[pid] || 0, streak: 0 });
+    const hPool = g.scope === null ? QUIZ_POOL : QUIZ_POOL.filter((i) => inQuizContinent(i, g.scope as number));
+    const qInit: QuizState = { mode, prompt: g.prompt, target: item, phase: "ask", tries: 0, used: [], asked: Math.floor(g.turn / g.players.length), correct: g.correct[pid] || 0, streak: 0 };
+    if (g.prompt === "silhouette") { qInit.choices = buildSilhouetteChoices(item, hPool); qInit.wrongChoices = []; }
+    if (g.prompt === "compare" && COUNTRIES_DATA) { const pr = pickComparePair(item, hPool, COUNTRIES_DATA); qInit.cmpOther = pr.other; qInit.cmpMetric = pr.metric; }
+    setQuiz(qInit);
     setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
     if (g.scope !== null) { if (continentRef.current !== g.scope) goToContinent(g.scope); }
     else if (continentRef.current !== null) { setContinent(null); continentRef.current = null; goWorld(); }
@@ -6955,8 +7042,9 @@ export default function WorldMap() {
     for (const c of conts) { if (s.cont[c]) { s.cont[c].a += 1; if (firstTry && !revealed) s.cont[c].f += 1; } }
     setStats(s);
     if (firstTry && !revealed) {
-      setReview(scheduleReview(reviewRef.current, key, g.prompt, 5, todayLocalISO(0)));
-      if (QUIZ_POOL_SET.has(q.target)) {
+      const rvP: RvPrompt = g.prompt === "flag" || g.prompt === "capital" ? g.prompt : "name";
+      setReview(scheduleReview(reviewRef.current, key, rvP, 5, todayLocalISO(0)));
+      if (QUIZ_POOL_SET.has(q.target) && (g.prompt === "name" || g.prompt === "flag" || g.prompt === "capital")) {
         const m0 = masteryRef.current;
         const { next: m1, newlyMastered } = applyMasteryResult(m0, key, true);
         if (m1 !== m0) setMastery(m1);
@@ -7168,7 +7256,8 @@ export default function WorldMap() {
     setWrongFlash(null);
     setQuizTipOpen(false);
     if (prev && flightArcRef.current) fadeOutFlightArc();
-    const prompt: QuizPromptMode = mode.kind === "waters" ? "name" : (prev && !fresh ? prev.prompt : promptModeRef.current);
+    let prompt: QuizPromptMode = mode.kind === "waters" ? "name" : (prev && !fresh ? prev.prompt : promptModeRef.current);
+    if ((prompt === "neighbors" || prompt === "compare") && !COUNTRIES_DATA) prompt = "name";
 
     let target: number;
     let used: number[];
@@ -7221,6 +7310,15 @@ export default function WorldMap() {
     } else {
       let pool = quizPool(mode, statsRef.current);
       if (prompt === "capital") pool = pool.filter((i) => !!ROWS[i].cap);
+      if (prompt === "silhouette") pool = pool.filter((i) => !!getCountryOutlinePath(i));
+      if (prompt === "neighbors" && COUNTRIES_DATA) {
+        const np = pool.filter((i) => neighborIndices(i, COUNTRIES_DATA).length > 0);
+        if (np.length) pool = np;
+        else { pool = QUIZ_POOL.filter((i) => neighborIndices(i, COUNTRIES_DATA).length > 0); showQuizNote(KNOW_TR[lang].nbrNoneScope); }
+      }
+      if (prompt === "compare" && COUNTRIES_DATA) {
+        pool = pool.filter((i) => !!COUNTRIES_DATA!.d[ROWS[i].a3]);
+      }
       if (!pool.length) return;
       used = prev ? prev.used.filter((u) => pool.includes(u)) : [];
       let cand = pool.filter((i) => !used.includes(i));
@@ -7241,8 +7339,21 @@ export default function WorldMap() {
       streak: prev ? prev.streak : statsRef.current.streak,
       dailyList, dailyIdx,
     };
+    const scopePool = quizPool(mode, statsRef.current);
+    if (prompt === "silhouette") {
+      q.choices = buildSilhouetteChoices(target, scopePool);
+      q.wrongChoices = [];
+    } else if (prompt === "neighbors" && COUNTRIES_DATA) {
+      q.nbrNeed = neighborIndices(target, COUNTRIES_DATA);
+      q.nbrFound = [];
+    } else if (prompt === "compare" && COUNTRIES_DATA) {
+      const pr = pickComparePair(target, scopePool, COUNTRIES_DATA);
+      q.cmpOther = pr.other;
+      q.cmpMetric = pr.metric;
+    }
     setQuiz(q);
-    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
+    setSelected(prompt === "neighbors" ? target : null); setHover(null); setSelectedWater(null); setHoverWater(null);
+    if (prompt === "neighbors") { const gc = GLOBE_COUNTRIES[target]; if (gc) { const z = gc.maxR < 2 ? 4.2 : gc.maxR < 6 ? 3.2 : Math.max(1.5, Math.min(2.8, 22 / gc.maxR)); animateGlobeTo(quatFromLonLat(gc.cLon, gc.cLat), z, 720); } else focusCountry(target); return; }
     const revealed = !!prev && prev.phase === "revealed" && !fresh;
     if (mode.kind === "cont") {
       if (!prev || revealed || continentRef.current !== mode.c) goToContinent(mode.c);
@@ -7357,13 +7468,15 @@ export default function WorldMap() {
     const conts = target === RUSSIA ? (mode.kind === "cont" ? [mode.c] : [1, 2]) : [ROWS[target].cont];
     for (const c of conts) { s.cont[c].a += 1; if (firstTry) s.cont[c].f += 1; }
     setStats(s);
+    const curP = quizRef.current ? quizRef.current.prompt : promptModeRef.current;
     if (mode.kind !== "waters") {
       const q = firstTry ? 5 : failed ? 1 : 3;
-      setReview(scheduleReview(reviewRef.current, key, (quizRef.current ? quizRef.current.prompt : promptModeRef.current), q, todayLocalISO(0)));
+      const rvP: RvPrompt = curP === "flag" || curP === "capital" ? curP : "name";
+      setReview(scheduleReview(reviewRef.current, key, rvP, q, todayLocalISO(0)));
     }
 
-    // Strict 5-in-a-row mastery + major stamp unlock detection
-    if (QUIZ_POOL_SET.has(target)) {
+    // Strict 5-in-a-row mastery + major stamp unlock detection (untouched: only for find-the-country modes)
+    if (QUIZ_POOL_SET.has(target) && (curP === "name" || curP === "flag" || curP === "capital")) {
       const m0 = masteryRef.current;
       const { next: m1, newlyMastered } = applyMasteryResult(m0, key, firstTry);
       setMastery(m1);
@@ -7424,11 +7537,60 @@ export default function WorldMap() {
     setWrongFlash(null);
   };
 
+  const pickSilhouette = (ci: number) => {
+    const q = quizRef.current;
+    if (!q || q.phase !== "ask" || q.prompt !== "silhouette") return;
+    if (ci === q.target) {
+      focusCountry(q.target);
+      finishCorrect();
+      return;
+    }
+    fireHaptic("tap", hapticsRef.current);
+    const tries = q.tries + 1;
+    const wc = q.wrongChoices ? [...q.wrongChoices, ci] : [ci];
+    setQuiz({ ...q, tries, wrongChoices: wc });
+    if (tries >= 2) {
+      wrongTimer.current = window.setTimeout(() => { wrongTimer.current = null; revealAnswer(); }, 650);
+    }
+  };
+
+  const pickCompare = (ci: number) => {
+    const q = quizRef.current;
+    if (!q || q.phase !== "ask" || q.prompt !== "compare" || q.cmpOther === undefined || !q.cmpMetric || !COUNTRIES_DATA) return;
+    const a = COUNTRIES_DATA.d[ROWS[q.target].a3], b = COUNTRIES_DATA.d[ROWS[q.cmpOther].a3];
+    if (!a || !b) return;
+    const va = q.cmpMetric === "pop" ? a.p : a.a;
+    const vb = q.cmpMetric === "pop" ? b.p : b.a;
+    const winner = va >= vb ? q.target : q.cmpOther;
+    const ok = ci === winner;
+    const qUpd = { ...q, cmpPicked: ci };
+    quizRef.current = qUpd;
+    setQuiz(qUpd);
+    if (ok) { focusCountry(winner); finishCorrect(); }
+    else { fireHaptic("tap", hapticsRef.current); revealAnswer(); }
+  };
+
   const quizTap = (hit: number | null) => {
     const q = quizRef.current;
     if (!q || q.phase !== "ask" || hit === null) return;
+    if (q.prompt === "silhouette" || q.prompt === "compare") return;
     if (q.mode.kind !== "waters" && hit === FG_SEL) hit = FRANCE_IDX;
-    if (hit === q.target) { finishCorrect(); return; }
+    if (q.prompt === "neighbors") {
+      const need = q.nbrNeed || [];
+      const found = q.nbrFound || [];
+      if (hit === q.target || found.includes(hit)) { fireHaptic("tap", hapticsRef.current); return; }
+      if (need.includes(hit)) {
+        const nextFound = [...found, hit];
+        fireHaptic("good", hapticsRef.current);
+        const qNext = { ...q, nbrFound: nextFound };
+        quizRef.current = qNext;
+        setQuiz(qNext);
+        scheduleGlobeDraw();
+        if (nextFound.length >= need.length) finishCorrect();
+        return;
+      }
+    }
+    if (q.prompt !== "neighbors" && hit === q.target) { finishCorrect(); return; }
     fireHaptic("tap", hapticsRef.current);
     const tries = q.tries + 1;
     setQuiz({ ...q, tries });
@@ -7932,9 +8094,16 @@ export default function WorldMap() {
     if (wf && wf.i !== selected) {
       fillCountryTint(wf.i, dark ? "#ff4d6d" : "#e0243f");
     }
+    if (qz && qz.prompt === "neighbors") {
+      const found = qz.nbrFound || [];
+      for (const ni of found) fillCountryTint(ni, dark ? "#5ee896" : "#22c55e");
+      if (qz.phase === "revealed" && qz.nbrNeed) {
+        for (const ni of qz.nbrNeed) if (!found.includes(ni)) fillCountryTint(ni, dark ? "#5ee8d8" : "#14b8a6");
+      }
+    }
     if (selected !== null) {
       const selFill = qz
-        ? (qz.phase === "revealed" ? (dark ? "#5ee8d8" : "#14b8a6") : (dark ? "#5ee896" : "#22c55e"))
+        ? (qz.prompt === "neighbors" ? (dark ? "#f5c96b" : "#d99b1e") : qz.phase === "revealed" ? (dark ? "#5ee8d8" : "#14b8a6") : (dark ? "#5ee896" : "#22c55e"))
         : mix(selected === FG_SEL ? fgColor : landColors[selected], "#fffdf2", dark ? 0.54 : 0.44);
       fillCountryTint(selected, selFill);
     }
@@ -8056,9 +8225,16 @@ export default function WorldMap() {
     if (wf && wf.i !== selected) {
       drawHighlightStroke(wf.i, "#ffffff", "rgba(255,77,109,0.88)", borderW * 1.9);
     }
+    if (qz && qz.prompt === "neighbors") {
+      const found = qz.nbrFound || [];
+      for (const ni of found) drawHighlightStroke(ni, "#ffffff", "rgba(125,255,171,0.9)", borderW * 1.9);
+      if (qz.phase === "revealed" && qz.nbrNeed) {
+        for (const ni of qz.nbrNeed) if (!found.includes(ni)) drawHighlightStroke(ni, "#ffffff", "rgba(127,245,230,0.9)", borderW * 1.9);
+      }
+    }
     if (selected !== null) {
       const selGlow = qz
-        ? (qz.phase === "revealed" ? "rgba(127,245,230,0.92)" : "rgba(125,255,171,0.92)")
+        ? (qz.prompt === "neighbors" ? "rgba(245,201,107,0.92)" : qz.phase === "revealed" ? "rgba(127,245,230,0.92)" : "rgba(125,255,171,0.92)")
         : (dark ? "rgba(255,246,207,0.92)" : "rgba(29,43,68,0.48)");
       drawHighlightStroke(selected, P.selStroke, selGlow, borderW * 2.1);
     }
@@ -9032,6 +9208,21 @@ export default function WorldMap() {
             <div data-quiz-prompt="capital" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
               <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.capitalPrompt + " "}</span>{capName(ROWS[quiz.target].cap)}
             </div>
+          ) : !isWaterQuiz && quiz.prompt === "silhouette" ? (
+            <div data-quiz-prompt="silhouette" style={{ fontSize: land ? 19 : 16.5, fontWeight: 700, letterSpacing: -0.2, color: P.pillText, lineHeight: 1.2, textAlign: "center" }}>
+              {KT.qShape}
+            </div>
+          ) : !isWaterQuiz && quiz.prompt === "neighbors" ? (
+            <div data-quiz-prompt="neighbors" style={{ fontSize: land ? 18 : 15.5, fontWeight: 700, letterSpacing: -0.2, color: P.pillText, lineHeight: 1.22, textAlign: "center", overflowWrap: "anywhere" }}>
+              <span style={{ color: P.pillSub, fontWeight: 500 }}>{KT.qNbr + " "}</span>{cname(ROWS[quiz.target])}
+              <span data-nbr-progress style={{ marginLeft: 7, fontSize: 12.5, fontWeight: 800, padding: "2px 7px", borderRadius: 999, background: dark ? "rgba(94,232,150,0.18)" : "rgba(22,163,74,0.14)", color: dark ? "#7df7b0" : "#15803d" }}>
+                {(quiz.nbrFound?.length || 0) + "/" + (quiz.nbrNeed?.length || 0)}
+              </span>
+            </div>
+          ) : !isWaterQuiz && quiz.prompt === "compare" ? (
+            <div data-quiz-prompt="compare" style={{ fontSize: land ? 19 : 16.5, fontWeight: 700, letterSpacing: -0.2, color: P.pillText, lineHeight: 1.2, textAlign: "center" }}>
+              {quiz.cmpMetric === "area" ? KT.qArea : KT.qPop}
+            </div>
           ) : (
             <div data-quiz-prompt="name" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
               <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.find + " "}</span>{isWaterQuiz ? waterName(WATER_FEATURES[quiz.target]) : cname(ROWS[quiz.target])}
@@ -9044,19 +9235,19 @@ export default function WorldMap() {
         </div>
         {!isWaterQuiz && quiz.mode.kind !== "review" && quiz.mode.kind !== "learn" && quiz.mode.kind !== "h2h" && (
         <div data-quiz-prompt-switch role="group" aria-label={T.quizPrompt} onPointerDown={stop} onPointerUp={stop} style={{
-          pointerEvents: "auto", display: "inline-flex", gap: 2, padding: 3, borderRadius: 999,
-          background: dark ? "rgba(8,20,38,0.82)" : "rgba(255,255,255,0.9)", border: "1px solid " + (dark ? "rgba(226,184,92,0.38)" : "rgba(138,95,20,0.32)"),
+          pointerEvents: "auto", display: "inline-flex", flexWrap: "wrap", justifyContent: "center", gap: 2, padding: 3, borderRadius: 16, maxWidth: "min(96vw, 440px)",
+          background: dark ? "rgba(8,20,38,0.84)" : "rgba(255,255,255,0.92)", border: "1px solid " + (dark ? "rgba(226,184,92,0.38)" : "rgba(138,95,20,0.32)"),
           boxShadow: "0 4px 12px rgba(0,0,0,0.25)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
         }}>
-          {(["name", "flag", "capital"] as QuizPromptMode[]).map((pm) => {
+          {((cData ? ["name", "flag", "capital", "silhouette", "neighbors", "compare"] : ["name", "flag", "capital", "silhouette"]) as QuizPromptMode[]).map((pm) => {
             const active = quiz.prompt === pm;
-            const lbl = pm === "name" ? T.promptName : pm === "flag" ? T.promptFlag : T.promptCapital;
+            const lbl = pm === "name" ? T.promptName : pm === "flag" ? T.promptFlag : pm === "capital" ? T.promptCapital : pm === "silhouette" ? KT.pShape : pm === "neighbors" ? KT.pNbr : KT.pCmp;
             return (
               <button key={pm} data-prompt-opt={pm} aria-pressed={active} className="wm-ctl" onClick={() => switchPrompt(pm)} style={{
                 border: "1px solid " + (active ? (dark ? "rgba(246,214,140,0.7)" : "rgba(138,95,20,0.55)") : "transparent"),
                 background: active ? (dark ? "linear-gradient(180deg, rgba(120,90,30,0.85), rgba(70,52,16,0.9))" : "linear-gradient(180deg, rgba(255,240,200,0.98), rgba(236,210,150,0.98))") : "transparent",
                 color: active ? (dark ? "#fbe9b0" : "#4a3008") : P.pillSub,
-                borderRadius: 999, padding: "4px 12px", fontSize: 12.5, fontWeight: active ? 750 as unknown as number : 550 as unknown as number, cursor: "pointer",
+                borderRadius: 999, padding: "4px 7px", fontSize: 11.5, whiteSpace: "nowrap", fontWeight: active ? 750 as unknown as number : 550 as unknown as number, cursor: "pointer",
                 fontFamily: theme.font.family, touchAction: "manipulation", lineHeight: 1.3,
               }}>{lbl}</button>
             );
@@ -9105,7 +9296,113 @@ export default function WorldMap() {
     </div>
   );
 
-  const skipBtn = quiz && quiz.phase === "ask" && (
+  const choiceCard = quiz && !isWaterQuiz && (() => {
+    if (quiz.prompt === "silhouette" && quiz.phase === "ask" && quiz.choices) {
+      const pathD = getCountryOutlinePath(quiz.target);
+      const wc = quiz.wrongChoices || [];
+      return (
+        <div data-silhouette-card onPointerDown={stop} onPointerUp={stop} style={{
+          position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)", transform: "translateX(-50%)",
+          width: Math.min(size.w - 28, 390), boxSizing: "border-box", padding: "14px 14px 12px", borderRadius: 20, zIndex: 18,
+          background: dark ? "linear-gradient(180deg, rgba(14,36,62,0.95), rgba(5,16,31,0.96))" : P.pill, color: P.pillText,
+          border: "1px solid " + (dark ? "rgba(150,215,255,0.34)" : P.pillEdge),
+          boxShadow: "0 14px 36px rgba(0,0,0,0.45)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
+          display: "flex", flexDirection: "column", alignItems: "center", gap: 12, animation: "wmCardIn 280ms cubic-bezier(.2,.8,.2,1) both",
+        }}>
+          <div style={{ width: 152, height: 118, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 14,
+            background: dark ? "rgba(255,255,255,0.04)" : "rgba(12,38,72,0.05)", border: "1px solid " + (dark ? "rgba(255,255,255,0.10)" : "rgba(12,38,72,0.10)") }}>
+            {pathD && (
+              <svg width="136" height="106" viewBox="0 0 56 46" aria-hidden="true" style={{ filter: dark ? "drop-shadow(0 3px 8px rgba(0,0,0,0.55))" : "drop-shadow(0 2px 4px rgba(0,0,0,0.18))" }}>
+                <path d={pathD} fill={landColors[quiz.target]} stroke={dark ? "rgba(255,255,255,0.88)" : "rgba(18,38,68,0.65)"} strokeWidth="1.05" strokeLinejoin="round" />
+              </svg>
+            )}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, width: "100%" }}>
+            {quiz.choices.map((ci) => {
+              const badHit = wc.includes(ci);
+              return (
+                <button key={ci} data-sil-choice={ROWS[ci].a3} disabled={badHit} className="wm-ctl" onClick={() => pickSilhouette(ci)} style={{
+                  padding: "10px 8px", borderRadius: 12, cursor: badHit ? "default" : "pointer", fontFamily: theme.font.family,
+                  fontSize: 13.5, fontWeight: 650 as unknown as number, lineHeight: 1.2, textAlign: "center", touchAction: "manipulation",
+                  background: badHit ? (dark ? "rgba(255,77,109,0.22)" : "rgba(224,36,63,0.14)") : (dark ? "rgba(255,255,255,0.08)" : "rgba(16,42,76,0.06)"),
+                  color: badHit ? (dark ? "#ffb4c1" : "#9c142a") : P.pillText,
+                  border: "1px solid " + (badHit ? bad : (dark ? "rgba(255,255,255,0.16)" : "rgba(16,42,76,0.14)")),
+                  opacity: badHit ? 0.65 : 1,
+                }}>{cname(ROWS[ci])}</button>
+              );
+            })}
+          </div>
+          <button aria-label={T.skipReveal} className="wm-ctl" onClick={revealAnswer} style={{ ...pillBtn, height: 34, fontSize: 12.5, padding: "0 14px" }}>{T.skip}</button>
+        </div>
+      );
+    }
+    if (quiz.prompt === "compare" && quiz.cmpOther !== undefined && quiz.cmpMetric && cData) {
+      const aIdx = quiz.target, bIdx = quiz.cmpOther;
+      const fa = cData.d[ROWS[aIdx].a3], fb = cData.d[ROWS[bIdx].a3];
+      if (!fa || !fb) return null;
+      const va = quiz.cmpMetric === "pop" ? fa.p : fa.a;
+      const vb = quiz.cmpMetric === "pop" ? fb.p : fb.a;
+      const winner = va >= vb ? aIdx : bIdx;
+      const done = quiz.phase !== "ask";
+      const fmtVal = (v: number) => quiz.cmpMetric === "pop" ? fmtPop(v) : fmtArea(v);
+      const pair = [aIdx, bIdx];
+      return (
+        <div data-compare-card onPointerDown={stop} onPointerUp={stop} style={{
+          position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)", transform: "translateX(-50%)",
+          width: Math.min(size.w - 28, 420), boxSizing: "border-box", padding: "12px", borderRadius: 20, zIndex: 18,
+          background: dark ? "linear-gradient(180deg, rgba(14,36,62,0.95), rgba(5,16,31,0.96))" : P.pill, color: P.pillText,
+          border: "1px solid " + (done ? (quiz.phase === "correct" ? good : bad) : (dark ? "rgba(150,215,255,0.34)" : P.pillEdge)),
+          boxShadow: "0 14px 36px rgba(0,0,0,0.45)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
+          display: "flex", flexDirection: "column", gap: 10, animation: "wmCardIn 280ms cubic-bezier(.2,.8,.2,1) both",
+        }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            {pair.map((ci) => {
+              const r = ROWS[ci];
+              const v = ci === aIdx ? va : vb;
+              const isWin = ci === winner;
+              const isPicked = quiz.cmpPicked === ci;
+              const ol = getCountryOutlinePath(ci);
+              const bdr = !done ? (dark ? "rgba(255,255,255,0.18)" : "rgba(16,42,76,0.16)") : isWin ? good : isPicked ? bad : (dark ? "rgba(255,255,255,0.10)" : "rgba(16,42,76,0.10)");
+              const bg = !done ? (dark ? "rgba(255,255,255,0.07)" : "rgba(16,42,76,0.05)") : isWin ? (dark ? "rgba(34,197,94,0.18)" : "rgba(22,163,74,0.12)") : isPicked ? (dark ? "rgba(255,77,109,0.18)" : "rgba(224,36,63,0.12)") : (dark ? "rgba(255,255,255,0.03)" : "rgba(16,42,76,0.03)");
+              return (
+                <button key={ci} data-cmp-choice={r.a3} disabled={done} className="wm-ctl" onClick={() => pickCompare(ci)} style={{
+                  display: "flex", flexDirection: "column", alignItems: "center", gap: 7, padding: "12px 8px", borderRadius: 14,
+                  cursor: done ? "default" : "pointer", fontFamily: theme.font.family, touchAction: "manipulation",
+                  background: bg, border: "1.5px solid " + bdr, color: P.pillText,
+                }}>
+                  <FlagPicture code={r.flag} name={cname(r)} alt={fmt(T.flagOf, { name: cname(r) })} h={36} dark={dark} />
+                  {ol && (
+                    <svg width="52" height="40" viewBox="0 0 56 46" aria-hidden="true" style={{ opacity: 0.9 }}>
+                      <path d={ol} fill={landColors[ci]} stroke={dark ? "rgba(255,255,255,0.75)" : "rgba(18,38,68,0.5)"} strokeWidth="1.2" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                  <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.18, textAlign: "center" }}>{cname(r)}</div>
+                  {done && (
+                    <div data-cmp-val={r.a3} style={{ fontSize: 13, fontWeight: 800, color: isWin ? good : P.pillSub }}>
+                      {fmtVal(v)}{isWin ? " ★" : ""}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {done && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 750 as unknown as number, color: quiz.phase === "correct" ? good : bad }}>
+                {quiz.phase === "correct" ? T.correct : T.answer} · {cname(ROWS[winner])}
+              </span>
+              <button aria-label={T.nextQuestion} className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(quiz.phase === "correct" ? good : accent, dark ? "#06121f" : "#ffffff"), height: 38, padding: "0 16px" }}>
+                {T.next}
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+    return null;
+  })();
+
+  const skipBtn = quiz && quiz.phase === "ask" && quiz.prompt !== "silhouette" && quiz.prompt !== "compare" && (
     <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", alignItems: "center", gap: 8 }}>
       <button aria-label={T.skipReveal} className="wm-ctl" onClick={revealAnswer} style={{ ...pillBtn, height: 42 }}>{T.skip}</button>
       {isIslandsQuiz && quizTargetTip && (
@@ -9163,6 +9460,7 @@ export default function WorldMap() {
         </div>
       );
     }
+    if (quiz.prompt === "compare") return null;
     const t = ROWS[quiz.target];
     return (
       <div key={"r" + quiz.target + quiz.asked} data-quiz-result={ok ? "correct" : "revealed"} style={{
@@ -9179,7 +9477,7 @@ export default function WorldMap() {
           </div>
           <div style={{ fontSize: t.name.length > 22 ? 16 : 19, fontWeight: 650 as unknown as number, letterSpacing: -0.2, lineHeight: 1.18 }}>{cname(t)}</div>
           {t.cap && <div style={{ fontSize: 13, color: P.pillSub, marginTop: 2 }}>{T.capital + (lang === "zh" ? "：" : ": ") + capName(t.cap)}</div>}
-          {QUIZ_POOL_SET.has(t.i) && (() => {
+          {QUIZ_POOL_SET.has(t.i) && (quiz.prompt === "name" || quiz.prompt === "flag" || quiz.prompt === "capital") && (() => {
             const me = getMastery(mastery, t.a3);
             return (
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
@@ -9190,6 +9488,11 @@ export default function WorldMap() {
               </div>
             );
           })()}
+          {quiz.prompt === "neighbors" && quiz.nbrNeed && (
+            <div style={{ fontSize: 12, color: P.pillSub, marginTop: 3, lineHeight: 1.3 }}>
+              {KT.neighbors}: {quiz.nbrNeed.map((ni) => cname(ROWS[ni])).join(", ")}
+            </div>
+          )}
           {ok && !firstTry && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>{quiz.tries + " " + (quiz.tries === 1 ? T.wrongTry : T.wrongTries)}</div>}
         </div>
         <button aria-label={T.nextQuestion} className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(ok ? good : accent, dark ? "#06121f" : "#ffffff"), height: 42, marginLeft: 4, flex: "0 0 auto" }}>
@@ -9471,6 +9774,8 @@ export default function WorldMap() {
                 {famChip(T.promptName, h2hPrompt === "name", () => setH2hPrompt("name"), { "data-h2h-mode": "name" })}
                 {famChip(T.promptFlag, h2hPrompt === "flag", () => setH2hPrompt("flag"), { "data-h2h-mode": "flag" })}
                 {famChip(T.promptCapital, h2hPrompt === "capital", () => setH2hPrompt("capital"), { "data-h2h-mode": "capital" })}
+              {famChip(KT.pShape, h2hPrompt === "silhouette", () => setH2hPrompt("silhouette"), { "data-h2h-mode": "silhouette" })}
+              {cData && famChip(KT.pCmp, h2hPrompt === "compare", () => setH2hPrompt("compare"), { "data-h2h-mode": "compare" })}
               </div>
               <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, margin: "12px 0 6px" }}>{FT.scope}</div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -10183,13 +10488,18 @@ export default function WorldMap() {
           </div>
         )}
 
-        {sel && !quiz && (
-          <div key={"card" + selected} data-card={sel.a3} style={{
+        {sel && !quiz && (() => {
+          const cf = cData?.d[sel.a3] || null;
+          const langText = cf && cData ? cf.l.map((k) => cData.L[k]?.[li6] || k).join(", ") : "";
+          const currText = cf && cData ? (cData.C[cf.c]?.[li6] || cf.c) : "";
+          const nbrIdx = cf ? neighborIndices(sel.i, cData) : [];
+          return (
+          <div key={"card" + selected} data-card={sel.a3} onPointerDown={stop} onPointerUp={stop} style={{
             position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
-            transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "none",
-            display: "flex", flexDirection: "column", gap: 8, padding: "10px 14px",
-            width: ISLAND_TIPS[sel.a3] && size.h > size.w ? Math.min(size.w - 28, 362) : undefined,
-            maxWidth: Math.max(240, Math.min(size.w - (size.h > size.w ? 28 : 150), 470)), boxSizing: "border-box",
+            transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "auto",
+            display: "flex", flexDirection: "column", gap: 7, padding: "10px 14px", zIndex: 18,
+            width: (cf || ISLAND_TIPS[sel.a3]) && size.h > size.w ? Math.min(size.w - 28, 372) : undefined,
+            maxWidth: Math.max(260, Math.min(size.w - (size.h > size.w ? 28 : 150), 460)), maxHeight: "54vh", overflowY: "auto", boxSizing: "border-box",
             background: dark ? "linear-gradient(180deg, rgba(14,36,62,0.94), rgba(5,16,31,0.94))" : P.pill, color: P.pillText,
             border: "1px solid " + (dark ? "rgba(150,215,255,0.30)" : P.pillEdge), borderRadius: 18,
             boxShadow: "0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.10)",
@@ -10220,16 +10530,62 @@ export default function WorldMap() {
                 </svg>
               )}
             </div>
-            {ISLAND_TIPS[sel.a3] && (
-              <div data-island-tip style={{ fontSize: 12, lineHeight: 1.38, padding: "5px 9px", borderRadius: 10, textAlign: "left",
+            {cf && (
+              <div data-card-facts style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px", fontSize: 12, color: P.pillSub, lineHeight: 1.35, paddingTop: 2, borderTop: "1px solid " + (dark ? "rgba(255,255,255,0.10)" : "rgba(16,42,76,0.10)") }}>
+                <span data-card-pop><strong style={{ color: P.pillText, fontWeight: 650 as unknown as number }}>{KT.pop}:</strong> {fmtPop(cf.p)}</span>
+                {currText && <span data-card-curr><strong style={{ color: P.pillText, fontWeight: 650 as unknown as number }}>{KT.curr}:</strong> {currText}</span>}
+                {langText && <span data-card-lang><strong style={{ color: P.pillText, fontWeight: 650 as unknown as number }}>{KT.lang}:</strong> {langText}</span>}
+              </div>
+            )}
+            {(cf?.h || ISLAND_TIPS[sel.a3]) && (
+              <div data-card-hook style={{ fontSize: 12, lineHeight: 1.36, padding: "5px 9px", borderRadius: 10, textAlign: "left",
                 background: dark ? "rgba(245,201,107,0.12)" : "rgba(168,109,8,0.09)",
                 border: "1px solid " + (dark ? "rgba(245,201,107,0.28)" : "rgba(168,109,8,0.22)"),
                 color: dark ? "#f7df9e" : "#704a06" }}>
-                <span style={{ fontWeight: 800, marginRight: 5 }}>💡 {T.tip}:</span>{ISLAND_TIPS[sel.a3]}
+                <span style={{ fontWeight: 700, marginRight: 5 }}>💡</span>{cf?.h || ISLAND_TIPS[sel.a3]}
+              </div>
+            )}
+            {cf && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <button data-card-more aria-expanded={cardMore} className="wm-ctl" onClick={() => { fireHaptic("tap", hapticsRef.current); setCardMore((v) => !v); }} style={{
+                  alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 10px", borderRadius: 999,
+                  fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: theme.font.family, touchAction: "manipulation",
+                  background: dark ? "rgba(255,255,255,0.08)" : "rgba(16,42,76,0.07)",
+                  border: "1px solid " + (dark ? "rgba(255,255,255,0.16)" : "rgba(16,42,76,0.14)"),
+                  color: dark ? "#cde6ff" : "#18385e",
+                }}>
+                  <span>{cardMore ? KT.less + " ▴" : KT.more + " · " + KT.landmark + " & " + KT.neighbors + " (" + nbrIdx.length + ") ▾"}</span>
+                </button>
+                {cardMore && (
+                  <div data-card-extra style={{ display: "flex", flexDirection: "column", gap: 6, textAlign: "left", animation: "wmFadeIn 180ms ease both" }}>
+                    <div data-card-landmark style={{ fontSize: 12.2, color: P.pillSub, lineHeight: 1.35 }}>
+                      <strong style={{ color: P.pillText, fontWeight: 650 as unknown as number }}>🏛️ {KT.landmark}:</strong> {cf.lm}
+                    </div>
+                    <div data-card-neighbors style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: P.pillSub }}>{KT.neighbors}{nbrIdx.length ? " (" + nbrIdx.length + ")" : ""}</div>
+                      {nbrIdx.length > 0 ? (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                          {nbrIdx.map((ni) => (
+                            <button key={ni} data-nbr-chip={ROWS[ni].a3} className="wm-ctl" onClick={() => { fireHaptic("tap", hapticsRef.current); setSelected(ni); focusCountry(ni); }} style={{
+                              padding: "4px 9px", borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                              fontFamily: theme.font.family, touchAction: "manipulation",
+                              background: dark ? "rgba(80,190,255,0.14)" : "rgba(12,115,180,0.10)",
+                              border: "1px solid " + (dark ? "rgba(120,210,255,0.34)" : "rgba(12,115,180,0.28)"),
+                              color: dark ? "#dff2ff" : "#0b4e7a",
+                            }}>{cname(ROWS[ni])}</button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 12, color: P.pillSub, fontStyle: "italic" }}>{KT.noNbr}</div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {!quiz && (
@@ -10310,9 +10666,11 @@ export default function WorldMap() {
 
       <div data-bottom-right-stack style={{
         position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)",
-        bottom: (sel || selWater || selectedVolcano !== null || (quiz && quiz.phase !== "ask")) && size.w < 640
-          ? (selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE ? "calc(env(safe-area-inset-bottom, 0px) + 270px)" : sel && ISLAND_TIPS[sel.a3]
-              ? "calc(env(safe-area-inset-bottom, 0px) + 196px)"
+        bottom: (sel || selWater || selectedVolcano !== null || (quiz && (quiz.phase !== "ask" || quiz.prompt === "silhouette" || quiz.prompt === "compare"))) && size.w < 640
+          ? (selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE ? "calc(env(safe-area-inset-bottom, 0px) + 270px)"
+              : quiz && (quiz.prompt === "silhouette" || quiz.prompt === "compare") ? "calc(env(safe-area-inset-bottom, 0px) + 310px)"
+              : sel && !quiz && cData?.d[sel.a3] ? ("calc(env(safe-area-inset-bottom, 0px) + " + (cardMore ? 360 : 235) + "px)")
+              : sel && ISLAND_TIPS[sel.a3] ? "calc(env(safe-area-inset-bottom, 0px) + 196px)"
               : "calc(env(safe-area-inset-bottom, 0px) + 166px)")
           : "calc(env(safe-area-inset-bottom, 0px) + 18px)",
         transition: "bottom 220ms cubic-bezier(.2,.8,.2,1)",
@@ -10489,6 +10847,7 @@ export default function WorldMap() {
           )}
         </div>
       )}
+      {choiceCard}
       {skipBtn}
       {resultCard}
       {statsPanel}
