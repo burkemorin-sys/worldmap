@@ -1068,6 +1068,95 @@ const fmt = (t: string, vars: Record<string, string | number>) => t.replace(/\{(
 
 // Localized country names: a3 -> [es, pt, fr, de, zh]. English uses the name in the map data.
 const NAME_I18N: Record<string, string[]> = {"GUF":["Guayana Francesa","Guiana Francesa","Guyane française","Französisch-Guayana","法属圭亚那"],"IDN":["Indonesia","Indonésia","Indonésie","Indonesien","印度尼西亚"],"MYS":["Malasia","Malásia","Malaisie","Malaysia","马来西亚"],"CHL":["Chile","Chile","Chili","Chile","智利"],"BOL":["Bolivia","Bolívia","Bolivie","Bolivien","玻利维亚"],"PER":["Perú","Peru","Pérou","Peru","秘鲁"],"ARG":["Argentina","Argentina","Argentine","Argentinien","阿根廷"],"ESB":["Dhekelia","Dhekelia","Dhekelia","Dhekelia","泽凯利亚"],"CYP":["Chipre","Chipre","Chypre","Zypern","塞浦路斯"],"IND":["India","Índia","Inde","Indien","印度"],"CHN":["China","China","Chine","China","中国"],"ISR":["Israel","Israel","Israël","Israel","以色列"],"PSX":["Palestina","Palestina","Palestine","Palästina","巴勒斯坦"],"LBN":["Líbano","Líbano","Liban","Libanon","黎巴嫩"],"ETH":["Etiopía","Etiópia","Éthiopie","Äthiopien","埃塞俄比亚"],"SDS":["Sudán del Sur","Sudão do Sul","Soudan du Sud","Südsudan","南苏丹"],"SOM":["Somalia","Somália","Somalie","Somalia","索马里"],"KEN":["Kenia","Quênia","Kenya","Kenia","肯尼亚"],"MWI":["Malaui","Malaui","Malawi","Malawi","马拉维"],"TZA":["Tanzania","Tanzânia","Tanzanie","Tansania","坦桑尼亚"],"SYR":["Siria","Síria","Syrie","Syrien","叙利亚"],"SOL":["Somalilandia","Somalilândia","Somaliland","Somaliland","索马里兰"],"FRA":["Francia","França","France","Frankreich","法国"],"SUR":["Surinam","Suriname","Suriname","Suriname","苏里南"],"GUY":["Guyana","Guiana","Guyana","Guyana","圭亚那"],"KOR":["Corea del Sur","Coreia do Sul","Corée du Sud","Südkorea","韩国"],"PRK":["Corea del Norte","Coreia do Norte","Corée du Nord","Nordkorea","朝鲜"],"MAR":["Marruecos","Marrocos","Maroc","Marokko","摩洛哥"],"SAH":["Sáhara Occidental","Saara Ocidental","Sahara occidental","Westsahara","西撒哈拉"],"CRI":["Costa Rica","Costa Rica","Costa Rica","Costa Rica","哥斯达黎加"],"NIC":["Nicaragua","Nicarágua","Nicaragua","Nicaragua","尼加拉瓜"],"COG":["República del Congo","República do Congo","République du Congo","Republik Kongo","刚果共和国"],"COD":["República Democrática del Congo","República Democrática do Congo","République démocratique du Congo","Demokratische Republik Kongo","刚果民主共和国"],"BTN":["Bután","Butão","Bhoutan","Bhutan","不丹"],"UKR":["Ucrania","Ucrânia","Ukraine","Ukraine","乌克兰"],"BLR":["Bielorrusia","Bielorrússia","Biélorussie","Belarus","白俄罗斯"],"NAM":["Namibia","Namíbia","Namibie","Namibia","纳米比亚"],"ZAF":["Sudáfrica","África do Sul","Afrique du Sud","Südafrika","南非"],"MAF":["San Martín","São Martinho","Saint-Martin","Sankt Martin","法属圣马丁"],"SXM":["Sint Maarten","Sint Maarten","Saint-Martin (partie néerlandaise)","Sint Maarten","荷属圣马丁"],"OMN":["Omán","Omã","Oman","Oman","阿曼"],"UZB":["Uzbekistán","Uzbequistão","Ouzbékistan","Usbekistan","乌兹别克斯坦"],"KAZ":["Kazajistán","Cazaquistão","Kazakhstan","Kasachstan","哈萨克斯坦"],"TJK":["Tayikistán","Tadjiquistão","Tadjikistan","Tadschikistan","塔吉克斯坦"],"LTU":["Lituania","Lituânia","Lituanie","Litauen","立陶宛"],"BRA":["Brasil","Brasil","Brésil","Brasilien","巴西"],"URY":["Uruguay","Uruguai","Uruguay","Uruguay","乌拉圭"],"MNG":["Mongolia","Mongólia","Mongolie","Mongolei","蒙古"],"RUS":["Rusia","Rússia","Russie","Russland","俄罗斯"],"CZE":["Chequia","Chéquia","Tchéquie","Tschechien","捷克"],"DEU":["Alemania","Alemanha","Allemagne","Deutschland","德国"],"EST":["Estonia","Estônia","Estonie","Estland","爱沙尼亚"],"LVA":["Letonia","Letônia","Lettonie","Lettland","拉脱维亚"],"NOR":["Noruega","Noruega","Norvège","Norwegen","挪威"],"SWE":["Suecia","Suécia","Suède","Schweden","瑞典"],"FIN":["Finlandia","Finlândia","Finlande","Finnland","芬兰"],"VNM":["Vietnam","Vietnã","Viêt Nam","Vietnam","越南"],"KHM":["Camboya","Camboja","Cambodge","Kambodscha","柬埔寨"],"LUX":["Luxemburgo","Luxemburgo","Luxembourg","Luxemburg","卢森堡"],"ARE":["Emiratos Árabes Unidos","Emirados Árabes Unidos","Émirats arabes unis","Vereinigte Arabische Emirate","阿拉伯联合酋长国"],"BEL":["Bélgica","Bélgica","Belgique","Belgien","比利时"],"GEO":["Georgia","Geórgia","Géorgie","Georgien","格鲁吉亚"],"MKD":["Macedonia del Norte","Macedônia do Norte","Macédoine du Nord","Nordmazedonien","北马其顿"],"ALB":["Albania","Albânia","Albanie","Albanien","阿尔巴尼亚"],"AZE":["Azerbaiyán","Azerbaijão","Azerbaïdjan","Aserbaidschan","阿塞拜疆"],"KOS":["Kosovo","Kosovo","Kosovo","Kosovo","科索沃"],"TUR":["Turquía","Turquia","Turquie","Türkei","土耳其"],"ESP":["España","Espanha","Espagne","Spanien","西班牙"],"LAO":["Laos","Laos","Laos","Laos","老挝"],"KGZ":["Kirguistán","Quirguistão","Kirghizstan","Kirgisistan","吉尔吉斯斯坦"],"ARM":["Armenia","Armênia","Arménie","Armenien","亚美尼亚"],"DNK":["Dinamarca","Dinamarca","Danemark","Dänemark","丹麦"],"LBY":["Libia","Líbia","Libye","Libyen","利比亚"],"TUN":["Túnez","Tunísia","Tunisie","Tunesien","突尼斯"],"ROU":["Rumanía","Romênia","Roumanie","Rumänien","罗马尼亚"],"HUN":["Hungría","Hungria","Hongrie","Ungarn","匈牙利"],"SVK":["Eslovaquia","Eslováquia","Slovaquie","Slowakei","斯洛伐克"],"POL":["Polonia","Polônia","Pologne","Polen","波兰"],"IRL":["Irlanda","Irlanda","Irlande","Irland","爱尔兰"],"GBR":["Reino Unido","Reino Unido","Royaume-Uni","Vereinigtes Königreich","英国"],"GRC":["Grecia","Grécia","Grèce","Griechenland","希腊"],"ZMB":["Zambia","Zâmbia","Zambie","Sambia","赞比亚"],"SLE":["Sierra Leona","Serra Leoa","Sierra Leone","Sierra Leone","塞拉利昂"],"GIN":["Guinea","Guiné","Guinée","Guinea","几内亚"],"LBR":["Liberia","Libéria","Liberia","Liberia","利比里亚"],"CAF":["República Centroafricana","República Centro-Africana","République centrafricaine","Zentralafrikanische Republik","中非共和国"],"SDN":["Sudán","Sudão","Soudan","Sudan","苏丹"],"DJI":["Yibuti","Djibuti","Djibouti","Dschibuti","吉布提"],"ERI":["Eritrea","Eritreia","Érythrée","Eritrea","厄立特里亚"],"AUT":["Austria","Áustria","Autriche","Österreich","奥地利"],"IRQ":["Irak","Iraque","Irak","Irak","伊拉克"],"ITA":["Italia","Itália","Italie","Italien","意大利"],"CHE":["Suiza","Suíça","Suisse","Schweiz","瑞士"],"IRN":["Irán","Irã","Iran","Iran","伊朗"],"NLD":["Países Bajos","Países Baixos","Pays-Bas","Niederlande","荷兰"],"LIE":["Liechtenstein","Liechtenstein","Liechtenstein","Liechtenstein","列支敦士登"],"CIV":["Costa de Marfil","Costa do Marfim","Côte d'Ivoire","Elfenbeinküste","科特迪瓦"],"SRB":["Serbia","Sérvia","Serbie","Serbien","塞尔维亚"],"MLI":["Mali","Mali","Mali","Mali","马里"],"SEN":["Senegal","Senegal","Sénégal","Senegal","塞内加尔"],"NGA":["Nigeria","Nigéria","Nigeria","Nigeria","尼日利亚"],"BEN":["Benín","Benin","Bénin","Benin","贝宁"],"AGO":["Angola","Angola","Angola","Angola","安哥拉"],"HRV":["Croacia","Croácia","Croatie","Kroatien","克罗地亚"],"SVN":["Eslovenia","Eslovênia","Slovénie","Slowenien","斯洛文尼亚"],"QAT":["Catar","Catar","Qatar","Katar","卡塔尔"],"SAU":["Arabia Saudí","Arábia Saudita","Arabie saoudite","Saudi-Arabien","沙特阿拉伯"],"BWA":["Botsuana","Botsuana","Botswana","Botsuana","博茨瓦纳"],"ZWE":["Zimbabue","Zimbábue","Zimbabwe","Simbabwe","津巴布韦"],"PAK":["Pakistán","Paquistão","Pakistan","Pakistan","巴基斯坦"],"BGR":["Bulgaria","Bulgária","Bulgarie","Bulgarien","保加利亚"],"THA":["Tailandia","Tailândia","Thaïlande","Thailand","泰国"],"SMR":["San Marino","San Marino","Saint-Marin","San Marino","圣马力诺"],"HTI":["Haití","Haiti","Haïti","Haiti","海地"],"DOM":["República Dominicana","República Dominicana","République dominicaine","Dominikanische Republik","多米尼加共和国"],"TCD":["Chad","Chade","Tchad","Tschad","乍得"],"KWT":["Kuwait","Kuwait","Koweït","Kuwait","科威特"],"SLV":["El Salvador","El Salvador","Salvador","El Salvador","萨尔瓦多"],"GTM":["Guatemala","Guatemala","Guatemala","Guatemala","危地马拉"],"TLS":["Timor-Leste","Timor-Leste","Timor oriental","Timor-Leste","东帝汶"],"BRN":["Brunéi","Brunei","Brunei","Brunei Darussalam","文莱"],"MCO":["Mónaco","Mônaco","Monaco","Monaco","摩纳哥"],"DZA":["Argelia","Argélia","Algérie","Algerien","阿尔及利亚"],"MOZ":["Mozambique","Moçambique","Mozambique","Mosambik","莫桑比克"],"SWZ":["Esuatini","Essuatíni","Eswatini","Eswatini","斯威士兰"],"BDI":["Burundi","Burundi","Burundi","Burundi","布隆迪"],"RWA":["Ruanda","Ruanda","Rwanda","Ruanda","卢旺达"],"MMR":["Myanmar","Mianmar","Myanmar","Myanmar","缅甸"],"BGD":["Bangladés","Bangladesh","Bangladesh","Bangladesch","孟加拉国"],"AND":["Andorra","Andorra","Andorre","Andorra","安道尔"],"AFG":["Afganistán","Afeganistão","Afghanistan","Afghanistan","阿富汗"],"MNE":["Montenegro","Montenegro","Monténégro","Montenegro","黑山"],"BIH":["Bosnia y Herzegovina","Bósnia e Herzegovina","Bosnie-Herzégovine","Bosnien und Herzegowina","波斯尼亚和黑塞哥维那"],"UGA":["Uganda","Uganda","Ouganda","Uganda","乌干达"],"CUB":["Cuba","Cuba","Cuba","Kuba","古巴"],"HND":["Honduras","Honduras","Honduras","Honduras","洪都拉斯"],"ECU":["Ecuador","Equador","Équateur","Ecuador","厄瓜多尔"],"COL":["Colombia","Colômbia","Colombie","Kolumbien","哥伦比亚"],"PRY":["Paraguay","Paraguai","Paraguay","Paraguay","巴拉圭"],"PRT":["Portugal","Portugal","Portugal","Portugal","葡萄牙"],"MDA":["Moldavia","Moldávia","Moldavie","Republik Moldau","摩尔多瓦"],"TKM":["Turkmenistán","Turcomenistão","Turkménistan","Turkmenistan","土库曼斯坦"],"JOR":["Jordania","Jordânia","Jordanie","Jordanien","约旦"],"NPL":["Nepal","Nepal","Népal","Nepal","尼泊尔"],"LSO":["Lesoto","Lesoto","Lesotho","Lesotho","莱索托"],"CMR":["Camerún","Camarões","Cameroun","Kamerun","喀麦隆"],"GAB":["Gabón","Gabão","Gabon","Gabun","加蓬"],"NER":["Níger","Níger","Niger","Niger","尼日尔"],"BFA":["Burkina Faso","Burquina Faso","Burkina Faso","Burkina Faso","布基纳法索"],"TGO":["Togo","Togo","Togo","Togo","多哥"],"GHA":["Ghana","Gana","Ghana","Ghana","加纳"],"GNB":["Guinea-Bisáu","Guiné-Bissau","Guinée-Bissau","Guinea-Bissau","几内亚比绍"],"GIB":["Gibraltar","Gibraltar","Gibraltar","Gibraltar","直布罗陀"],"USA":["Estados Unidos de América","Estados Unidos da América","États-Unis d'Amérique","Vereinigte Staaten von Amerika","美利坚合众国"],"CAN":["Canadá","Canadá","Canada","Kanada","加拿大"],"MEX":["México","México","Mexique","Mexiko","墨西哥"],"BLZ":["Belice","Belize","Belize","Belize","伯利兹"],"PAN":["Panamá","Panamá","Panama","Panama","巴拿马"],"VEN":["Venezuela","Venezuela","Venezuela","Venezuela","委内瑞拉"],"PNG":["Papúa Nueva Guinea","Papua-Nova Guiné","Papouasie-Nouvelle-Guinée","Papua-Neuguinea","巴布亚新几内亚"],"EGY":["Egipto","Egito","Égypte","Ägypten","埃及"],"YEM":["Yemen","Iêmen","Yémen","Jemen","也门"],"MRT":["Mauritania","Mauritânia","Mauritanie","Mauretanien","毛里塔尼亚"],"GNQ":["Guinea Ecuatorial","Guiné Equatorial","Guinée équatoriale","Äquatorialguinea","赤道几内亚"],"GMB":["Gambia","Gâmbia","Gambie","Gambia","冈比亚"],"HKG":["Hong Kong","Hong Kong","Hong Kong","Hongkong","香港"],"VAT":["Ciudad del Vaticano","Cidade do Vaticano","Vatican","Vatikanstadt","梵蒂冈"],"CYN":["Chipre del Norte","Chipre do Norte","Chypre du Nord","Nordzypern","北塞浦路斯"],"KAS":["Glaciar de Siachen","Glaciar de Siachen","Glacier de Siachen","Siachengletscher","锡亚琴冰川"],"WSB":["Acrotiri","Acrotiri","Akrotiri","Akrotiri","阿克罗蒂里"],"ATA":["Antártida","Antártida","Antarctique","Antarktis","南极洲"],"AUS":["Australia","Austrália","Australie","Australien","澳大利亚"],"GRL":["Groenlandia","Groenlândia","Groenland","Grönland","格陵兰"],"FJI":["Fiyi","Fiji","Fidji","Fidschi","斐济"],"NZL":["Nueva Zelanda","Nova Zelândia","Nouvelle-Zélande","Neuseeland","新西兰"],"NCL":["Nueva Caledonia","Nova Caledônia","Nouvelle-Calédonie","Neukaledonien","新喀里多尼亚"],"MDG":["Madagascar","Madagascar","Madagascar","Madagaskar","马达加斯加"],"PHL":["Filipinas","Filipinas","Philippines","Philippinen","菲律宾"],"LKA":["Sri Lanka","Sri Lanka","Sri Lanka","Sri Lanka","斯里兰卡"],"CUW":["Curazao","Curaçao","Curaçao","Curaçao","库拉索"],"ABW":["Aruba","Aruba","Aruba","Aruba","阿鲁巴"],"BHS":["Bahamas","Bahamas","Bahamas","Bahamas","巴哈马"],"TCA":["Islas Turcas y Caicos","Ilhas Turcas e Caicos","Îles Turques-et-Caïques","Turks- und Caicosinseln","特克斯和凯科斯群岛"],"TWN":["Taiwán","Taiwan","Taïwan","Taiwan","台湾"],"JPN":["Japón","Japão","Japon","Japan","日本"],"SPM":["San Pedro y Miquelón","São Pedro e Miquelão","Saint-Pierre-et-Miquelon","Saint-Pierre und Miquelon","圣皮埃尔和密克隆群岛"],"ISL":["Islandia","Islândia","Islande","Island","冰岛"],"PCN":["Islas Pitcairn","Ilhas Pitcairn","Îles Pitcairn","Pitcairninseln","皮特凯恩群岛"],"PYF":["Polinesia Francesa","Polinésia Francesa","Polynésie française","Französisch-Polynesien","法属波利尼西亚"],"ATF":["Tierras Australes y Antárticas Francesas","Terras Austrais e Antárticas Francesas","Terres australes et antarctiques françaises","Französische Süd- und Antarktisgebiete","法属南方和南极领地"],"SYC":["Seychelles","Seicheles","Seychelles","Seychellen","塞舌尔"],"KIR":["Kiribati","Quiribati","Kiribati","Kiribati","基里巴斯"],"MHL":["Islas Marshall","Ilhas Marshall","Îles Marshall","Marshallinseln","马绍尔群岛"],"TTO":["Trinidad y Tobago","Trinidad e Tobago","Trinité-et-Tobago","Trinidad und Tobago","特立尼达和多巴哥"],"GRD":["Granada","Granada","Grenade","Grenada","格林纳达"],"VCT":["San Vicente y las Granadinas","São Vicente e Granadinas","Saint-Vincent-et-les Grenadines","Sankt Vincent und die Grenadinen","圣文森特和格林纳丁斯"],"BRB":["Barbados","Barbados","Barbade","Barbados","巴巴多斯"],"LCA":["Santa Lucía","Santa Lúcia","Sainte-Lucie","Sankt Lucia","圣卢西亚"],"DMA":["Dominica","Dominica","Dominique","Dominica","多米尼克"],"MSR":["Montserrat","Montserrat","Montserrat","Montserrat","蒙特塞拉特"],"ATG":["Antigua y Barbuda","Antígua e Barbuda","Antigua-et-Barbuda","Antigua und Barbuda","安提瓜和巴布达"],"KNA":["San Cristóbal y Nieves","São Cristóvão e Névis","Saint-Christophe-et-Niévès","Sankt Kitts und Nevis","圣基茨和尼维斯"],"VIR":["Islas Vírgenes de EE. UU.","Ilhas Virgens Americanas","Îles Vierges des États-Unis","Amerikanische Jungferninseln","美属维尔京群岛"],"BLM":["San Bartolomé","São Bartolomeu","Saint-Barthélemy","Saint-Barthélemy","圣巴泰勒米"],"PRI":["Puerto Rico","Porto Rico","Porto Rico","Puerto Rico","波多黎各"],"AIA":["Anguila","Anguila","Anguilla","Anguilla","安圭拉"],"VGB":["Islas Vírgenes Británicas","Ilhas Virgens Britânicas","Îles Vierges britanniques","Britische Jungferninseln","英属维尔京群岛"],"JAM":["Jamaica","Jamaica","Jamaïque","Jamaika","牙买加"],"CYM":["Islas Caimán","Ilhas Cayman","Îles Caïmans","Kaimaninseln","开曼群岛"],"BMU":["Bermudas","Bermudas","Bermudes","Bermuda","百慕大"],"HMD":["Islas Heard y McDonald","Ilhas Heard e McDonald","Îles Heard-et-MacDonald","Heard und McDonaldinseln","赫德岛和麦克唐纳群岛"],"SHN":["Santa Elena","Santa Helena","Sainte-Hélène","Sankt Helena","圣赫勒拿"],"MUS":["Mauricio","Maurício","Maurice","Mauritius","毛里求斯"],"COM":["Comoras","Comores","Comores","Komoren","科摩罗"],"STP":["Santo Tomé y Príncipe","São Tomé e Príncipe","Sao Tomé-et-Principe","São Tomé und Príncipe","圣多美和普林西比"],"CPV":["Cabo Verde","Cabo Verde","Cap-Vert","Cabo Verde","佛得角"],"MLT":["Malta","Malta","Malte","Malta","马耳他"],"JEY":["Jersey","Jersey","Jersey","Jersey","泽西岛"],"GGY":["Guernesey","Guernsey","Guernesey","Guernsey","根西岛"],"IMN":["Isla de Man","Ilha de Man","Île de Man","Isle of Man","马恩岛"],"ALD":["Åland","Åland","Åland","Åland","奥兰"],"FRO":["Islas Feroe","Ilhas Faroé","Îles Féroé","Färöer","法罗群岛"],"IOA":["Territorios australianos del océano Índico","Territórios australianos do Oceano Índico","Territoires australiens de l'océan Indien","Australische Territorien im Indischen Ozean","澳大利亚印度洋领地"],"IOT":["Territorio Británico del Océano Índico","Território Britânico do Oceano Índico","Territoire britannique de l'océan Indien","Britisches Territorium im Indischen Ozean","英属印度洋领地"],"SGP":["Singapur","Singapura","Singapour","Singapur","新加坡"],"NFK":["Isla Norfolk","Ilha Norfolk","Île Norfolk","Norfolkinsel","诺福克岛"],"COK":["Islas Cook","Ilhas Cook","Îles Cook","Cookinseln","库克群岛"],"TON":["Tonga","Tonga","Tonga","Tonga","汤加"],"WLF":["Wallis y Futuna","Wallis e Futuna","Wallis-et-Futuna","Wallis und Futuna","瓦利斯和富图纳"],"WSM":["Samoa","Samoa","Samoa","Samoa","萨摩亚"],"SLB":["Islas Salomón","Ilhas Salomão","Îles Salomon","Salomonen","所罗门群岛"],"TUV":["Tuvalu","Tuvalu","Tuvalu","Tuvalu","图瓦卢"],"MDV":["Maldivas","Maldivas","Maldives","Malediven","马尔代夫"],"NRU":["Nauru","Nauru","Nauru","Nauru","瑙鲁"],"FSM":["Estados Federados de Micronesia","Estados Federados da Micronésia","États fédérés de Micronésie","Föderierte Staaten von Mikronesien","密克罗尼西亚联邦"],"SGS":["Islas Georgia del Sur y Sandwich del Sur","Ilhas Geórgia do Sul e Sandwich do Sul","Géorgie du Sud-et-les Îles Sandwich du Sud","Südgeorgien und die Südlichen Sandwichinseln","南乔治亚和南桑威奇群岛"],"FLK":["Islas Malvinas","Ilhas Malvinas","Îles Malouines","Falklandinseln","福克兰群岛"],"VUT":["Vanuatu","Vanuatu","Vanuatu","Vanuatu","瓦努阿图"],"NIU":["Niue","Niue","Niue","Niue","纽埃"],"ASM":["Samoa Americana","Samoa Americana","Samoa américaines","Amerikanisch-Samoa","美属萨摩亚"],"PLW":["Palaos","Palau","Palaos","Palau","帕劳"],"GUM":["Guam","Guam","Guam","Guam","关岛"],"MNP":["Islas Marianas del Norte","Ilhas Marianas do Norte","Îles Mariannes du Nord","Nördliche Marianen","北马里亚纳群岛"],"BHR":["Baréin","Barein","Bahreïn","Bahrain","巴林"],"CLP":["Isla Clipperton","Ilha de Clipperton","Île Clipperton","Clipperton-Insel","克利珀顿岛"],"MAC":["Macao","Macau","Macao","Macau","澳门"],"ATC":["Islas Ashmore y Cartier","Ilhas Ashmore e Cartier","Îles Ashmore-et-Cartier","Ashmore- und Cartierinseln","阿什莫尔和卡捷群岛"]};
+
+// ---- v36: settings sheet + country search ----
+type SettingsStrings = { settings: string; close: string; search: string; searchPh: string; noResults: string; clear: string; dayNight: string; clouds: string; sound: string; done: string };
+const SET_UI: Record<Lang, SettingsStrings> = {
+  en: { settings: "Settings", close: "Close", search: "Search countries", searchPh: "Search for a country…", noResults: "No countries found", clear: "Clear", dayNight: "Day & night", clouds: "Clouds", sound: "Sound", done: "Done" },
+  es: { settings: "Ajustes", close: "Cerrar", search: "Buscar países", searchPh: "Busca un país…", noResults: "No se encontraron países", clear: "Borrar", dayNight: "Día y noche", clouds: "Nubes", sound: "Sonido", done: "Listo" },
+  pt: { settings: "Definições", close: "Fechar", search: "Pesquisar países", searchPh: "Pesquise um país…", noResults: "Nenhum país encontrado", clear: "Limpar", dayNight: "Dia e noite", clouds: "Nuvens", sound: "Som", done: "Concluído" },
+  fr: { settings: "Réglages", close: "Fermer", search: "Rechercher un pays", searchPh: "Rechercher un pays…", noResults: "Aucun pays trouvé", clear: "Effacer", dayNight: "Jour et nuit", clouds: "Nuages", sound: "Son", done: "Terminé" },
+  de: { settings: "Einstellungen", close: "Schließen", search: "Länder suchen", searchPh: "Land suchen…", noResults: "Keine Länder gefunden", clear: "Löschen", dayNight: "Tag & Nacht", clouds: "Wolken", sound: "Ton", done: "Fertig" },
+  zh: { settings: "设置", close: "关闭", search: "搜索国家", searchPh: "搜索国家…", noResults: "未找到国家", clear: "清除", dayNight: "昼夜", clouds: "云层", sound: "声音", done: "完成" },
+};
+const SEARCH_ALIASES: Record<string, string[]> = {
+  USA: ["USA", "US", "U.S.", "U.S.A.", "United States", "America", "EEUU", "EE. UU.", "EE.UU.", "Estados Unidos", "États-Unis", "美国"],
+  GBR: ["UK", "U.K.", "Britain", "Great Britain", "England", "Scotland", "Wales", "Reino Unido", "Royaume-Uni", "英国"],
+  NLD: ["Holland", "Holanda", "Hollande", "荷兰"],
+  MMR: ["Burma", "Birmania", "Birmanie", "缅甸"],
+  CIV: ["Ivory Coast", "Cote d'Ivoire", "Costa de Marfil", "Costa do Marfim", "科特迪瓦"],
+  CZE: ["Czechia", "Chequia", "Tchéquie", "Tschechien", "捷克"],
+  SWZ: ["Swaziland", "Suazilandia", "Suazilândia"],
+  MKD: ["Macedonia", "Macedonia del Norte", "Macédoine"],
+  TLS: ["Timor-Leste", "Timor Oriental"],
+  CPV: ["Cabo Verde"],
+  TUR: ["Türkiye", "Turkiye", "Turquía", "Turquie", "Türkei"],
+  COD: ["DRC", "DR Congo", "Congo-Kinshasa", "Congo Kinshasa"],
+  COG: ["Congo-Brazzaville", "Congo Brazzaville", "Republic of Congo"],
+  ARE: ["UAE", "Emirates", "EAU", "Emiratos"],
+  VAT: ["Vatican", "Holy See", "Vaticano"],
+  KOR: ["Korea", "Republic of Korea", "Corea", "Corée"],
+  PRK: ["DPRK", "Korea", "Corea del Norte"],
+  RUS: ["Russian Federation", "Rusia", "Russie"],
+  DEU: ["Deutschland", "Alemania", "Allemagne"],
+  IRN: ["Persia"],
+  LKA: ["Ceylon", "Ceilán"],
+  THA: ["Siam"],
+  KHM: ["Kampuchea"],
+  BFA: ["Upper Volta"],
+  ZWE: ["Rhodesia"],
+  TWN: ["Republic of China", "Formosa"],
+  CHN: ["PRC", "People's Republic of China"],
+  IRL: ["Eire", "Éire"],
+  NZL: ["Aotearoa"],
+  BIH: ["Bosnia", "Bosnia-Herzegovina"],
+  FSM: ["Micronesia"],
+  STP: ["Sao Tome", "Santo Tomé"],
+  TTO: ["Trinidad", "Tobago"],
+  ATG: ["Antigua"],
+  KNA: ["Saint Kitts", "St Kitts", "St. Kitts"],
+  VCT: ["Saint Vincent", "St Vincent", "St. Vincent"],
+  LCA: ["St Lucia", "St. Lucia"],
+  BRN: ["Brunei Darussalam"],
+  LAO: ["Lao PDR"],
+  MDA: ["Moldavia"],
+  BLR: ["Byelorussia", "Bielorrusia"],
+  PSX: ["Palestine", "Palestina"],
+  SAH: ["Western Sahara"],
+  FLK: ["Malvinas", "Falklands"],
+  GRL: ["Groenlandia"],
+  HKG: ["Hongkong"],
+  MAC: ["Macao"],
+};
+const foldSearch = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'’`´\-_,()]/g, " ").replace(/\s+/g, " ").trim();
+const SEARCH_INDEX: { i: number; keys: string[] }[] = ROWS.map((r) => {
+  const keys = new Set<string>();
+  keys.add(foldSearch(r.name));
+  const tr = NAME_I18N[r.a3];
+  if (tr) for (const n of tr) if (n) keys.add(foldSearch(n));
+  for (const a of SEARCH_ALIASES[r.a3] || []) keys.add(foldSearch(a));
+  keys.add(r.a3.toLowerCase());
+  return { i: r.i, keys: Array.from(keys).filter((k) => k.length > 0) };
+});
+function searchCountries(q: string, limit = 12): number[] {
+  const f = foldSearch(q);
+  if (!f) return [];
+  const fc = f.replace(/ /g, "");
+  const scored: { i: number; s: number }[] = [];
+  for (const e of SEARCH_INDEX) {
+    let best = 99;
+    for (const k of e.keys) {
+      const kc = k.replace(/ /g, "");
+      if (k === f || kc === fc) { best = 0; break; }
+      if (k.startsWith(f) || kc.startsWith(fc)) best = Math.min(best, 1);
+      else if (k.split(" ").some((w) => w.startsWith(f))) best = Math.min(best, 2);
+      else if (f.length >= 3 && k.includes(f)) best = Math.min(best, 3);
+    }
+    if (best < 99) scored.push({ i: e.i, s: best });
+  }
+  scored.sort((a, b) => a.s - b.s || (QUIZ_POOL_SET.has(b.i) ? 1 : 0) - (QUIZ_POOL_SET.has(a.i) ? 1 : 0) || ROWS[a.i].name.localeCompare(ROWS[b.i].name));
+  return scored.slice(0, limit).map((x) => x.i);
+}
 // Localized capital names: English capital -> [es, pt, fr, de, zh].
 const CAPITAL_I18N: Record<string, string[]> = {"Jakarta":["Yakarta","Jacarta","Jakarta","Jakarta","雅加达"],"New Delhi":["Nueva Delhi","Nova Déli","New Delhi","Neu-Delhi","新德里"],"Beijing":["Pekín","Pequim","Pékin","Peking","北京"],"Jerusalem":["Jerusalén","Jerusalém","Jérusalem","Jerusalem","耶路撒冷"],"Addis Ababa":["Adís Abeba","Adis Abeba","Addis-Abeba","Addis Abeba","亚的斯亚贝巴"],"Mogadishu":["Mogadiscio","Mogadíscio","Mogadiscio","Mogadischu","摩加迪沙"],"Damascus":["Damasco","Damasco","Damas","Damaskus","大马士革"],"Seoul":["Seúl","Seul","Séoul","Seoul","首尔"],"Pyongyang":["Pionyang","Pyongyang","Pyongyang","Pjöngjang","平壤"],"Kyiv":["Kiev","Kiev","Kiev","Kiew","基辅"],"Moscow":["Moscú","Moscou","Moscou","Moskau","莫斯科"],"Prague":["Praga","Praga","Prague","Prag","布拉格"],"Copenhagen":["Copenhague","Copenhague","Copenhague","Kopenhagen","哥本哈根"],"Brussels":["Bruselas","Bruxelas","Bruxelles","Brüssel","布鲁塞尔"],"Warsaw":["Varsovia","Varsóvia","Varsovie","Warschau","华沙"],"London":["Londres","Londres","Londres","London","伦敦"],"Athens":["Atenas","Atenas","Athènes","Athen","雅典"],"Vienna":["Viena","Viena","Vienne","Wien","维也纳"],"Rome":["Roma","Roma","Rome","Rom","罗马"],"Bern":["Berna","Berna","Berne","Bern","伯尔尼"],"Tehran":["Teherán","Teerã","Téhéran","Teheran","德黑兰"],"Algiers":["Argel","Argel","Alger","Algier","阿尔及尔"],"Lisbon":["Lisboa","Lisboa","Lisbonne","Lissabon","里斯本"],"Kuwait City":["Ciudad de Kuwait","Cidade do Kuwait","Koweït","Kuwait-Stadt","科威特城"],"Guatemala City":["Ciudad de Guatemala","Cidade da Guatemala","Guatemala","Guatemala-Stadt","危地马拉城"],"Mexico City":["Ciudad de México","Cidade do México","Mexico","Mexiko-Stadt","墨西哥城"],"Panama City":["Ciudad de Panamá","Cidade do Panamá","Panama","Panama-Stadt","巴拿马城"],"Cairo":["El Cairo","Cairo","Le Caire","Kairo","开罗"],"Washington, D.C.":["Washington D. C.","Washington, D.C.","Washington","Washington, D.C.","华盛顿"],"Nicosia":["Nicosia","Nicósia","Nicosie","Nikosia","尼科西亚"],"Beirut":["Beirut","Beirute","Beyrouth","Beirut","贝鲁特"],"Havana":["La Habana","Havana","La Havane","Havanna","哈瓦那"],"Singapore":["Singapur","Singapura","Singapour","Singapur","新加坡"],"Tokyo":["Tokio","Tóquio","Tokyo","Tokio","东京"],"Luxembourg":["Luxemburgo","Luxemburgo","Luxembourg","Luxemburg","卢森堡"],"Djibouti":["Yibuti","Djibuti","Djibouti","Dschibuti","吉布提"],"Baghdad":["Bagdad","Bagdá","Bagdad","Bagdad","巴格达"],"Riyadh":["Riad","Riade","Riyad","Riad","利雅得"],"Khartoum":["Jartum","Cartum","Khartoum","Khartum","喀土穆"],"Port-of-Spain":["Puerto España","Porto de Espanha","Port-d'Espagne","Port of Spain","西班牙港"],"Yamoussoukro":["Yamusukro","Iamussucro","Yamoussoukro","Yamoussoukro","亚穆苏克罗"],"N'Djamena":["Yamena","N'Djamena","N'Djaména","N'Djamena","恩贾梅纳"],"Bucharest":["Bucarest","Bucareste","Bucarest","Bukarest","布加勒斯特"],"Belgrade":["Belgrado","Belgrado","Belgrade","Belgrad","贝尔格莱德"],"Tunis":["Túnez","Tunes","Tunis","Tunis","突尼斯城"],"Tripoli":["Trípoli","Trípoli","Tripoli","Tripolis","的黎波里"],"Muscat":["Mascate","Mascate","Mascate","Maskat","马斯喀特"],"Tashkent":["Taskent","Tashkent","Tachkent","Taschkent","塔什干"],"Dushanbe":["Dusambé","Duchambe","Douchanbé","Duschanbe","杜尚别"],"Bishkek":["Biskek","Bisqueque","Bichkek","Bischkek","比什凯克"],"Ashgabat":["Asjabad","Asgabate","Achgabat","Aschgabat","阿什哈巴德"],"Yerevan":["Ereván","Erevan","Erevan","Jerewan","埃里温"],"Tbilisi":["Tiflis","Tbilisi","Tbilissi","Tiflis","第比利斯"],"Baku":["Bakú","Baku","Bakou","Baku","巴库"],"Kabul":["Kabul","Cabul","Kaboul","Kabul","喀布尔"],"Dhaka":["Daca","Daca","Dacca","Dhaka","达卡"],"Kathmandu":["Katmandú","Catmandu","Katmandou","Kathmandu","加德满都"],"Thimphu":["Timbu","Timbu","Thimphou","Thimphu","廷布"],"Vientiane":["Vientián","Vientiane","Vientiane","Vientiane","万象"],"Phnom Penh":["Nom Pen","Phnom Penh","Phnom Penh","Phnom Penh","金边"],"Hanoi":["Hanói","Hanói","Hanoï","Hanoi","河内"],"Manila":["Manila","Manila","Manille","Manila","马尼拉"],"Ulaanbaatar":["Ulán Bator","Ulan Bator","Oulan-Bator","Ulaanbaatar","乌兰巴托"],"Astana":["Astaná","Astana","Astana","Astana","阿斯塔纳"],"Vatican City":["Ciudad del Vaticano","Cidade do Vaticano","Cité du Vatican","Vatikanstadt","梵蒂冈城"],"Hong Kong":["Hong Kong","Hong Kong","Hong Kong","Hongkong","香港"],"Macau":["Macao","Macau","Macao","Macau","澳门"],"Reykjavík":["Reikiavik","Reykjavík","Reykjavik","Reykjavík","雷克雅未克"],"Nouméa":["Numea","Nouméa","Nouméa","Nouméa","努美阿"],"Taipei":["Taipéi","Taipé","Taipei","Taipeh","台北"],"Sanaa":["Saná","Sana","Sanaa","Sanaa","萨那"],"Nouakchott":["Nuakchot","Nouakchott","Nouakchott","Nouakchott","努瓦克肖特"],"Antananarivo":["Antananarivo","Antananarivo","Antananarivo","Antananarivo","塔那那利佛"],"Conakry":["Conakri","Conacri","Conakry","Conakry","科纳克里"],"Yaoundé":["Yaundé","Iaundé","Yaoundé","Jaunde","雅温得"],"Ouagadougou":["Uagadugú","Uagadugu","Ouagadougou","Ouagadougou","瓦加杜古"],"Pretoria":["Pretoria","Pretória","Pretoria","Pretoria","比勒陀利亚"],"Lusaka":["Lusaka","Lusaca","Lusaka","Lusaka","卢萨卡"],"Lilongwe":["Lilongüe","Lilongué","Lilongwe","Lilongwe","利隆圭"],"Monrovia":["Monrovia","Monróvia","Monrovia","Monrovia","蒙罗维亚"],"Nairobi":["Nairobi","Nairóbi","Nairobi","Nairobi","内罗毕"],"Accra":["Acra","Acra","Accra","Accra","阿克拉"],"Rabat":["Rabat","Rabat","Rabat","Rabat","拉巴特"],"Malé":["Malé","Malé","Malé","Malé","马累"],"Suva":["Suva","Suva","Suva","Suva","苏瓦"],"Port Moresby":["Puerto Moresby","Port Moresby","Port Moresby","Port Moresby","莫尔兹比港"],"Canberra":["Canberra","Camberra","Canberra","Canberra","堪培拉"],"Wellington":["Wellington","Wellington","Wellington","Wellington","惠灵顿"],"Ottawa":["Ottawa","Ottawa","Ottawa","Ottawa","渥太华"],"Bogotá":["Bogotá","Bogotá","Bogota","Bogotá","波哥大"],"Asunción":["Asunción","Assunção","Asunción","Asunción","亚松森"],"Brasília":["Brasilia","Brasília","Brasilia","Brasília","巴西利亚"],"Quito":["Quito","Quito","Quito","Quito","基多"],"Lima":["Lima","Lima","Lima","Lima","利马"],"Santiago":["Santiago","Santiago","Santiago","Santiago de Chile","圣地亚哥"],"Buenos Aires":["Buenos Aires","Buenos Aires","Buenos Aires","Buenos Aires","布宜诺斯艾利斯"],"Montevideo":["Montevideo","Montevidéu","Montevideo","Montevideo","蒙得维的亚"],"Caracas":["Caracas","Caracas","Caracas","Caracas","加拉加斯"],"La Paz":["La Paz","La Paz","La Paz","La Paz","拉巴斯"],"Georgetown":["Georgetown","Georgetown","Georgetown","Georgetown","乔治敦"],"Paramaribo":["Paramaribo","Paramaribo","Paramaribo","Paramaribo","帕拉马里博"],"San José":["San José","San José","San José","San José","圣何塞"],"Managua":["Managua","Manágua","Managua","Managua","马那瓜"],"Tegucigalpa":["Tegucigalpa","Tegucigalpa","Tegucigalpa","Tegucigalpa","特古西加尔巴"],"San Salvador":["San Salvador","San Salvador","San Salvador","San Salvador","圣萨尔瓦多"],"Belmopan":["Belmopán","Belmopan","Belmopan","Belmopan","贝尔莫潘"],"Santo Domingo":["Santo Domingo","Santo Domingo","Saint-Domingue","Santo Domingo","圣多明各"],"Port-au-Prince":["Puerto Príncipe","Porto Príncipe","Port-au-Prince","Port-au-Prince","太子港"],"Nassau":["Nasáu","Nassau","Nassau","Nassau","拿骚"],"Kingston":["Kingston","Kingston","Kingston","Kingston","金斯敦"],"Saint George's":["Saint George","Saint George's","Saint-Georges","St. George's","圣乔治"],"Kingstown":["Kingstown","Kingstown","Kingstown","Kingstown","金斯敦"],"Bridgetown":["Bridgetown","Bridgetown","Bridgetown","Bridgetown","布里奇敦"],"Castries":["Castries","Castries","Castries","Castries","卡斯特里"],"Roseau":["Roseau","Roseau","Roseau","Roseau","罗索"],"Saint John's":["Saint John's","Saint John's","Saint John's","St. John's","圣约翰"],"Basseterre":["Basseterre","Basseterre","Basseterre","Basseterre","巴斯特尔"],"San Juan":["San Juan","San Juan","San Juan","San Juan","圣胡安"],"Hagåtña":["Hagåtña","Hagåtña","Hagåtña","Hagåtña","阿加尼亚"],"Pago Pago":["Pago Pago","Pago Pago","Pago Pago","Pago Pago","帕果帕果"],"Capitol Hill":["Capitol Hill","Capitol Hill","Capitol Hill","Capitol Hill","国会山"],"Charlotte Amalie":["Charlotte Amalie","Charlotte Amalie","Charlotte Amalie","Charlotte Amalie","夏洛特阿马利亚"],"Nuuk":["Nuuk","Nuuk","Nuuk","Nuuk","努克"],"Tórshavn":["Tórshavn","Tórshavn","Tórshavn","Tórshavn","托尔斯港"],"Mariehamn":["Mariehamn","Mariehamn","Mariehamn","Mariehamn","玛丽港"],"Douglas":["Douglas","Douglas","Douglas","Douglas","道格拉斯"],"Saint Helier":["Saint Helier","Saint Helier","Saint-Hélier","Saint Helier","圣赫利尔"],"Saint Peter Port":["Saint Peter Port","Saint Peter Port","Saint-Pierre-Port","Saint Peter Port","圣彼得港"],"Gibraltar":["Gibraltar","Gibraltar","Gibraltar","Gibraltar","直布罗陀"],"Hamilton":["Hamilton","Hamilton","Hamilton","Hamilton","哈密尔顿"],"George Town":["George Town","George Town","George Town","George Town","乔治敦"],"The Valley":["The Valley","The Valley","The Valley","The Valley","瓦利"],"Road Town":["Road Town","Road Town","Road Town","Road Town","罗德城"],"Gustavia":["Gustavia","Gustavia","Gustavia","Gustavia","古斯塔维亚"],"Marigot":["Marigot","Marigot","Marigot","Marigot","马里戈特"],"Philipsburg":["Philipsburg","Philipsburg","Philipsburg","Philipsburg","菲利普斯堡"],"Willemstad":["Willemstad","Willemstad","Willemstad","Willemstad","威廉斯塔德"],"Oranjestad":["Oranjestad","Oranjestad","Oranjestad","Oranjestad","奥拉涅斯塔德"],"Plymouth":["Plymouth","Plymouth","Plymouth","Plymouth","普利茅斯"],"Grand Turk":["Grand Turk","Grand Turk","Grand Turk","Grand Turk","大特克"],"Saint-Pierre":["San Pedro","Saint-Pierre","Saint-Pierre","Saint-Pierre","圣皮埃尔"],"Adamstown":["Adamstown","Adamstown","Adamstown","Adamstown","亚当斯敦"],"Papeete":["Papeete","Papeete","Papeete","Papeete","帕皮提"],"Victoria":["Victoria","Victoria","Victoria","Victoria","维多利亚"],"Tarawa":["Tarawa","Tarawa","Tarawa","Tarawa","塔拉瓦"],"Majuro":["Majuro","Majuro","Majuro","Majuro","马朱罗"],"Port Louis":["Port Louis","Port Louis","Port-Louis","Port Louis","路易港"],"Moroni":["Moroni","Moroni","Moroni","Moroni","莫罗尼"],"São Tomé":["Santo Tomé","São Tomé","São Tomé","São Tomé","圣多美"],"Praia":["Praia","Praia","Praia","Praia","普拉亚"],"Valletta":["La Valeta","Valeta","La Valette","Valletta","瓦莱塔"],"Avarua":["Avarua","Avarua","Avarua","Avarua","阿瓦鲁阿"],"Nuku'alofa":["Nukualofa","Nuku'alofa","Nuku'alofa","Nuku'alofa","努库阿洛法"],"Mata-Utu":["Mata-Utu","Mata-Utu","Mata-Utu","Mata-Utu","马塔乌图"],"Apia":["Apia","Apia","Apia","Apia","阿皮亚"],"Honiara":["Honiara","Honiara","Honiara","Honiara","霍尼亚拉"],"Funafuti":["Funafuti","Funafuti","Funafuti","Funafuti","富纳富提"],"Yaren":["Yaren","Yaren","Yaren","Yaren","亚伦"],"Palikir":["Palikir","Palikir","Palikir","Palikir","帕利基尔"],"Grytviken":["Grytviken","Grytviken","Grytviken","Grytviken","古利德维肯"],"Stanley":["Stanley","Stanley","Stanley","Stanley","斯坦利"],"Port Vila":["Port Vila","Port Vila","Port-Vila","Port Vila","维拉港"],"Alofi":["Alofi","Alofi","Alofi","Alofi","阿洛菲"],"Ngerulmud":["Ngerulmud","Ngerulmud","Ngerulmud","Ngerulmud","恩吉鲁穆德"],"Manama":["Manama","Manama","Manama","Manama","麦纳麦"],"Dili":["Dili","Díli","Dili","Dili","帝力"],"Bandar Seri Begawan":["Bandar Seri Begawan","Bandar Seri Begauã","Bandar Seri Begawan","Bandar Seri Begawan","斯里巴加湾市"],"Monaco":["Mónaco","Mônaco","Monaco","Monaco","摩纳哥"],"Andorra la Vella":["Andorra la Vieja","Andorra-a-Velha","Andorre-la-Vieille","Andorra la Vella","安道尔城"],"Vaduz":["Vaduz","Vaduz","Vaduz","Vaduz","瓦杜兹"],"San Marino":["San Marino","San Marino","Saint-Marin","San Marino","圣马力诺"],"Podgorica":["Podgorica","Podgorica","Podgorica","Podgorica","波德戈里察"],"Sarajevo":["Sarajevo","Sarajevo","Sarajevo","Sarajevo","萨拉热窝"],"Skopje":["Skopie","Skopje","Skopje","Skopje","斯科普里"],"Tirana":["Tirana","Tirana","Tirana","Tirana","地拉那"],"Pristina":["Pristina","Pristina","Pristina","Priština","普里什蒂纳"],"Ankara":["Ankara","Ancara","Ankara","Ankara","安卡拉"],"Sofia":["Sofía","Sófia","Sofia","Sofia","索非亚"],"Zagreb":["Zagreb","Zagrebe","Zagreb","Zagreb","萨格勒布"],"Ljubljana":["Liubliana","Liubliana","Ljubljana","Ljubljana","卢布尔雅那"],"Bratislava":["Bratislava","Bratislava","Bratislava","Bratislava","布拉迪斯拉发"],"Budapest":["Budapest","Budapeste","Budapest","Budapest","布达佩斯"],"Vilnius":["Vilnius","Vilnius","Vilnius","Vilnius","维尔纽斯"],"Riga":["Riga","Riga","Riga","Riga","里加"],"Tallinn":["Tallin","Tallinn","Tallinn","Tallinn","塔林"],"Helsinki":["Helsinki","Helsinque","Helsinki","Helsinki","赫尔辛基"],"Stockholm":["Estocolmo","Estocolmo","Stockholm","Stockholm","斯德哥尔摩"],"Oslo":["Oslo","Oslo","Oslo","Oslo","奥斯陆"],"Dublin":["Dublín","Dublin","Dublin","Dublin","都柏林"],"Amsterdam":["Ámsterdam","Amsterdã","Amsterdam","Amsterdam","阿姆斯特丹"],"Paris":["París","Paris","Paris","Paris","巴黎"],"Madrid":["Madrid","Madrid","Madrid","Madrid","马德里"],"Berlin":["Berlín","Berlim","Berlin","Berlin","柏林"],"Chișinău":["Chisináu","Chișinău","Chișinău","Chișinău","基希讷乌"],"Minsk":["Minsk","Minsk","Minsk","Minsk","明斯克"],"Islamabad":["Islamabad","Islamabade","Islamabad","Islamabad","伊斯兰堡"],"Kuala Lumpur":["Kuala Lumpur","Kuala Lumpur","Kuala Lumpur","Kuala Lumpur","吉隆坡"],"Bangkok":["Bangkok","Bangcoc","Bangkok","Bangkok","曼谷"],"Naypyidaw":["Naipyidó","Nepiedó","Naypyidaw","Naypyidaw","内比都"],"Sri Jayawardenepura Kotte":["Sri Jayawardenapura Kotte","Sri Jayawardenapura-Kotte","Sri Jayawardenapura Kotte","Sri Jayewardenepura Kotte","斯里贾亚瓦德纳普拉科特"],"Abu Dhabi":["Abu Dabi","Abu Dhabi","Abou Dabi","Abu Dhabi","阿布扎比"],"Doha":["Doha","Doha","Doha","Doha","多哈"],"Amman":["Ammán","Amã","Amman","Amman","安曼"],"Ramallah":["Ramala","Ramallah","Ramallah","Ramallah","拉姆安拉"],"Gitega":["Gitega","Gitega","Gitega","Gitega","基特加"],"Kigali":["Kigali","Kigali","Kigali","Kigali","基加利"],"Kampala":["Kampala","Campala","Kampala","Kampala","坎帕拉"],"Juba":["Yuba","Juba","Djouba","Juba","朱巴"],"Dodoma":["Dodoma","Dodoma","Dodoma","Dodoma","多多马"],"Mbabane":["Mbabane","Mbabane","Mbabane","Mbabane","姆巴巴内"],"Maseru":["Maseru","Maseru","Maseru","Maseru","马塞卢"],"Maputo":["Maputo","Maputo","Maputo","Maputo","马普托"],"Harare":["Harare","Harare","Harare","Harare","哈拉雷"],"Gaborone":["Gaborone","Gaborone","Gaborone","Gaborone","哈博罗内"],"Windhoek":["Windhoek","Windhoek","Windhoek","Windhoek","温得和克"],"Luanda":["Luanda","Luanda","Luanda","Luanda","罗安达"],"Kinshasa":["Kinsasa","Kinshasa","Kinshasa","Kinshasa","金沙萨"],"Brazzaville":["Brazzaville","Brazzaville","Brazzaville","Brazzaville","布拉柴维尔"],"Libreville":["Libreville","Libreville","Libreville","Libreville","利伯维尔"],"Ciudad de la Paz":["Ciudad de la Paz","Cidade da Paz","Ciudad de la Paz","Ciudad de la Paz","和平城"],"Bangui":["Bangui","Bangui","Bangui","Bangui","班吉"],"Niamey":["Niamey","Niamey","Niamey","Niamey","尼亚美"],"Bamako":["Bamako","Bamako","Bamako","Bamako","巴马科"],"Dakar":["Dakar","Dakar","Dakar","Dakar","达喀尔"],"Banjul":["Banjul","Banjul","Banjul","Banjul","班珠尔"],"Bissau":["Bisáu","Bissau","Bissau","Bissau","比绍"],"Freetown":["Freetown","Freetown","Freetown","Freetown","弗里敦"],"Lomé":["Lomé","Lomé","Lomé","Lomé","洛美"],"Porto-Novo":["Porto Novo","Porto-Novo","Porto-Novo","Porto-Novo","波多诺伏"],"Abuja":["Abuya","Abuja","Abuja","Abuja","阿布贾"],"Asmara":["Asmara","Asmara","Asmara","Asmara","阿斯马拉"],"Hargeisa":["Hargeisa","Hargeisa","Hargeisa","Hargeisa","哈尔格萨"],"Bir Lehlou":["Bir Lehlu","Bir Lehlou","Bir Lahlou","Bir Lahlou","比尔莱卢"],"Jamestown":["Jamestown","Jamestown","Jamestown","Jamestown","詹姆斯敦"]};
 
@@ -7155,6 +7244,9 @@ export default function WorldMap() {
     return () => window.removeEventListener("pointerdown", close);
   }, [launchMenuOpen]);
   const [langOpen, setLangOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
   const setLang = (l: Lang) => { setLangState(l); saveLang(l); setLangOpen(false); };
   const T = UI[lang];
   const KT = KNOW_TR[lang];
@@ -9740,7 +9832,7 @@ export default function WorldMap() {
   );
   const mysterySummary = mystery && mystery.phase === "done" && (
     <div data-mystery-summary onPointerDown={stop} onPointerUp={stop} style={{
-      position: "absolute", inset: 0, zIndex: 7, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", animation: "wmFadeIn 220ms ease both" }}>
+      position: "absolute", inset: 0, zIndex: 17, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px", animation: "wmFadeIn 220ms ease both" }}>
       <div style={{ width: "100%", maxWidth: 360, padding: 18, borderRadius: 22, textAlign: "center", background: panelBg, border: "1px solid " + (dark ? "rgba(127,220,255,0.42)" : "rgba(14,110,150,0.32)"), boxShadow: "0 20px 50px rgba(0,0,0,0.5)", color: P.pillText }}>
         <div style={{ fontSize: 20, fontWeight: 700 }}>{MT.summary}</div>
         <div data-mystery-total style={{ fontSize: 28, fontWeight: 800, color: good, marginTop: 4 }}>{fmt(MT.totalScore, { n: myNum(mystery.results.reduce((a, r) => a + r.pts, 0)) })}</div>
@@ -10898,7 +10990,7 @@ export default function WorldMap() {
 
   const dailySummaryPanel = dailySummary && (
     <div data-daily-summary onPointerDown={stop} onPointerUp={stop} onClick={() => setDailySummary(null)} style={{
-      position: "absolute", inset: 0, zIndex: 7, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center",
+      position: "absolute", inset: 0, zIndex: 17, background: "rgba(2,8,16,0.6)", display: "flex", alignItems: "center", justifyContent: "center",
       padding: "16px", animation: "wmFadeIn 220ms ease both",
     }}>
       <div onClick={(e) => e.stopPropagation()} style={{
@@ -10951,11 +11043,161 @@ export default function WorldMap() {
     </div>
   );
 
+  const ST = SET_UI[lang];
+  const settingsSwitch = (on: boolean, label: string, toggle: () => void, key: string, icon: any) => (
+    <button key={key} role="switch" aria-checked={on} aria-label={label} data-settings-toggle={key} data-on={on ? "1" : "0"} className="wm-ctl" onClick={() => { toggle(); }} style={{
+      display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "9px 12px", borderRadius: 14, border: "none", cursor: "pointer", textAlign: "left",
+      background: "transparent", color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation", minHeight: 46, boxSizing: "border-box" }}>
+      <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 10, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto",
+        background: on ? (dark ? "rgba(79,209,197,0.16)" : "rgba(15,143,134,0.12)") : (dark ? "rgba(255,255,255,0.06)" : "rgba(20,40,70,0.06)"), color: on ? accent : P.pillSub }}>{icon}</span>
+      <span style={{ flex: 1, fontSize: 15.5, fontWeight: 600 }}>{label}</span>
+      <span aria-hidden="true" style={{ width: 46, height: 27, borderRadius: 999, position: "relative", flex: "0 0 auto", transition: "background 180ms ease",
+        background: on ? (dark ? "linear-gradient(90deg, #2bb5a8, #4fd1c5)" : "#0f8f86") : (dark ? "rgba(255,255,255,0.16)" : "rgba(20,40,70,0.18)"),
+        boxShadow: on ? "0 0 10px rgba(79,209,197,0.35)" : "inset 0 1px 2px rgba(0,0,0,0.18)" }}>
+        <span style={{ position: "absolute", top: 3, left: on ? 22 : 3, width: 21, height: 21, borderRadius: 999, background: "#ffffff", transition: "left 180ms cubic-bezier(.2,.8,.2,1)", boxShadow: "0 1px 3px rgba(0,0,0,0.35)" }} />
+      </span>
+    </button>
+  );
+  const settingsIcon = {
+    viva: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="15" r="6.5" /><path d="M5.8 13.5c2.5 1.2 4 .2 5.2 2s3.5.8 3.5 3M12 8.5V5" /><path d="M12 6C12 3.5 14 2.5 16.5 2.5 16.5 5 14.5 6 12 6ZM12 6.5C11.5 4.5 10 3.8 8 4c.3 2 2 2.8 4 2.5Z" fill="currentColor" /></svg>,
+    dayNight: <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6.5 6.5 0 0 0 9 9 9 9 0 1 1-9-9Z" /><circle cx="17.5" cy="6.5" r="1.4" fill="currentColor" stroke="none" /></svg>,
+    clouds: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M17.5 18H7a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 8.6 3.5 3.5 0 0 1 17.5 18Z" /></svg>,
+    sound: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4Z" fill="currentColor" /><path d="M15.5 9a4 4 0 0 1 0 6" /><path d="M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>,
+    haptics: <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="5" width="8" height="14" rx="2" /><path d="M4.5 9v6M2 10.5v3M19.5 9v6M22 10.5v3" /></svg>,
+  };
+  const sheetBg = dark ? "linear-gradient(180deg, rgba(12,32,56,0.97), rgba(5,16,31,0.98))" : "linear-gradient(180deg, rgba(255,255,255,0.98), rgba(238,246,252,0.98))";
+  const settingsSheet = settingsOpen && (
+    <div data-settings-sheet onPointerDown={stop} onPointerUp={stop} onClick={(e) => { if (e.target === e.currentTarget) { setSettingsOpen(false); setConfirmReset(false); } }} style={{
+      position: "absolute", inset: 0, zIndex: 40, background: "rgba(2,8,16,0.55)", display: "flex", alignItems: "flex-end", justifyContent: "center",
+      animation: "wmFadeIn 180ms ease both" }}>
+      <div role="dialog" aria-modal="true" aria-label={ST.settings} style={{
+        width: "100%", maxWidth: 460, maxHeight: "calc(100% - " + safeTop + " - 24px)", overflowY: "auto", boxSizing: "border-box",
+        padding: "8px 14px calc(env(safe-area-inset-bottom, 0px) + 16px)", borderRadius: "24px 24px 0 0",
+        background: sheetBg, border: "1px solid " + (dark ? "rgba(232,198,125,0.32)" : "rgba(184,124,16,0.26)"), borderBottom: "none",
+        boxShadow: "0 -18px 50px rgba(0,0,0,0.5)", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", color: P.pillText,
+        animation: "tnSheetUp 260ms cubic-bezier(.2,.8,.2,1) both" }}>
+        <div aria-hidden="true" style={{ width: 40, height: 5, borderRadius: 999, margin: "2px auto 8px", background: dark ? "rgba(255,255,255,0.22)" : "rgba(20,40,70,0.2)" }} />
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 4px 6px" }}>
+          <div style={{ fontFamily: "'Cinzel', 'Didot', 'Bodoni MT', 'Baskerville', 'Palatino Linotype', 'Georgia', serif", fontSize: 19, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", color: dark ? "#f1ca69" : "#8a5c0c" }}>{ST.settings}</div>
+          <button aria-label={ST.close} data-settings-close className="wm-ctl" onClick={() => { setSettingsOpen(false); setConfirmReset(false); }} style={{ ...btnStyle, width: 34, height: 34, borderRadius: 999, fontSize: 18, lineHeight: "30px" }}>×</button>
+        </div>
+        <div style={{ borderRadius: 16, padding: "2px 0", background: dark ? "rgba(255,255,255,0.035)" : "rgba(20,40,70,0.035)", border: "1px solid " + P.pillEdge }}>
+          {settingsSwitch(viva, "Terra Viva", toggleViva, "viva", settingsIcon.viva)}
+          {settingsSwitch(dayNight, ST.dayNight, toggleDayNight, "daynight", settingsIcon.dayNight)}
+          {settingsSwitch(clouds, ST.clouds, toggleClouds, "clouds", settingsIcon.clouds)}
+          {settingsSwitch(soundOn, ST.sound, toggleSound, "sound", settingsIcon.sound)}
+          {settingsSwitch(haptics, T.haptics, toggleHaptics, "haptics", settingsIcon.haptics)}
+        </div>
+        <div style={{ marginTop: 10, borderRadius: 16, padding: "10px 12px 12px", background: dark ? "rgba(255,255,255,0.035)" : "rgba(20,40,70,0.035)", border: "1px solid " + P.pillEdge }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: P.pillSub, marginBottom: 8 }}>{T.language}</div>
+          <div role="listbox" aria-label={T.language} data-settings-langs style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+            {LANGS.map((l) => {
+              const on = l.code === lang;
+              return (
+                <button key={l.code} role="option" aria-selected={on} data-lang-opt={l.code} lang={l.code === "zh" ? "zh-Hans" : l.code} className="wm-ctl" onClick={() => setLang(l.code)}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1, padding: "7px 4px", borderRadius: 12, cursor: "pointer", fontFamily: theme.font.family, touchAction: "manipulation",
+                    border: "1px solid " + (on ? (dark ? "rgba(245,201,107,0.7)" : "rgba(184,124,16,0.6)") : P.pillEdge),
+                    background: on ? (dark ? "rgba(245,201,107,0.14)" : "rgba(184,124,16,0.1)") : "transparent", color: P.pillText }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.4, color: on ? (dark ? "#f5cb6c" : "#a86d08") : P.pillSub }}>{l.short}</span>
+                  <span style={{ fontSize: 13.5, fontWeight: on ? 700 : 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{l.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <button data-settings-family className="wm-ctl" onClick={() => { setSettingsOpen(false); setConfirmReset(false); setFamEdit(null); setFamDel(null); setFamOpen("players"); fireHaptic("tap", hapticsRef.current); }} style={{
+          marginTop: 10, display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "8px 12px", borderRadius: 16, cursor: "pointer", textAlign: "left", minHeight: 50, boxSizing: "border-box",
+          background: dark ? "rgba(255,255,255,0.035)" : "rgba(20,40,70,0.035)", border: "1px solid " + P.pillEdge, color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation" }}>
+          {famAvatar(activePlayer, 32, true)}
+          <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <span style={{ fontSize: 15.5, fontWeight: 600 }}>{FT.family}</span>
+            <span style={{ fontSize: 12.5, color: P.pillSub }}>{famName(activePlayer)}</span>
+          </span>
+          <span aria-hidden="true" style={{ fontSize: 18, opacity: 0.55 }}>›</span>
+        </button>
+        <div style={{ marginTop: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap", minHeight: 36 }}>
+          {confirmReset ? (
+            <>
+              <span style={{ fontSize: 13 }}>{T.resetQ}</span>
+              <button className="wm-ctl" onClick={() => setConfirmReset(false)} style={overlayBtn("transparent", P.pillText)}>{T.cancel}</button>
+              <button data-settings-reset-confirm className="wm-ctl" onClick={() => { setStats(emptyStats()); setMastery({}); setDaily(emptyDaily()); setReview({ ...emptyReview(), seeded: true }); setConfirmReset(false); }} style={overlayBtn(bad, "#ffffff")}>{T.reset}</button>
+            </>
+          ) : (
+            <button data-settings-reset className="wm-ctl" onClick={() => setConfirmReset(true)} style={{ ...overlayBtn("transparent", bad), height: 34, fontSize: 13 }}>{T.resetStats}</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+  const searchResults = searchOpen ? searchCountries(searchQ) : [];
+  const pickSearchResult = (i: number) => {
+    fireHaptic("tap", hapticsRef.current);
+    setSearchOpen(false); setSearchQ("");
+    setContinent(null); continentRef.current = null;
+    setSelectedWater(null); setSelectedVolcano(null); setHover(null);
+    setCardMore(false);
+    setSelected(i);
+    focusCountry(i);
+  };
+  const searchOverlay = searchOpen && !quiz && !mystery && (
+    <div data-search-overlay onPointerDown={stop} onPointerUp={stop} onClick={(e) => { if (e.target === e.currentTarget) { setSearchOpen(false); setSearchQ(""); } }} style={{
+      position: "absolute", inset: 0, zIndex: 41, background: "rgba(2,8,16,0.45)", animation: "wmFadeIn 160ms ease both" }}>
+      <div role="dialog" aria-modal="true" aria-label={ST.search} style={{
+        position: "absolute", top: "calc(" + safeTop + " + 8px)", left: "calc(env(safe-area-inset-left, 0px) + 10px)", right: "calc(env(safe-area-inset-right, 0px) + 10px)",
+        maxWidth: 520, margin: "0 auto", borderRadius: 20, overflow: "hidden", boxSizing: "border-box",
+        background: sheetBg, border: "1px solid " + (dark ? "rgba(232,198,125,0.34)" : "rgba(184,124,16,0.26)"),
+        boxShadow: "0 18px 50px rgba(0,0,0,0.5)", backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)", color: P.pillText, animation: "tnSearchIn 220ms cubic-bezier(.2,.8,.2,1) both" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 8px 8px 14px" }}>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke={dark ? "#f1ca69" : "#8a5c0c"} strokeWidth="2.1" strokeLinecap="round" aria-hidden="true" style={{ flex: "0 0 auto" }}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.8-3.8" /></svg>
+          <input data-search-input autoFocus type="text" inputMode="search" enterKeyHint="go" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+            aria-label={ST.search} placeholder={ST.searchPh} value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && searchResults.length) { e.preventDefault(); pickSearchResult(searchResults[0]); } else if (e.key === "Escape") { setSearchOpen(false); setSearchQ(""); } }}
+            style={{ flex: 1, minWidth: 0, height: 40, border: "none", outline: "none", background: "transparent", color: P.pillText, fontSize: 16, fontFamily: theme.font.family, WebkitAppearance: "none", appearance: "none" } as CSSProperties} />
+          {searchQ && <button aria-label={ST.clear} data-search-clear className="wm-ctl" onClick={() => { setSearchQ(""); const el = document.querySelector<HTMLInputElement>("[data-search-input]"); if (el) el.focus(); }} style={{ ...btnStyle, width: 30, height: 30, borderRadius: 999, fontSize: 15, lineHeight: "26px", boxShadow: "none" }}>×</button>}
+          <button aria-label={ST.close} data-search-close className="wm-ctl" onClick={() => { setSearchOpen(false); setSearchQ(""); }} style={{ ...btnStyle, height: 34, width: "auto", padding: "0 12px", borderRadius: 999, fontSize: 13.5, fontWeight: 650 as unknown as number, lineHeight: "32px" }}>{ST.done}</button>
+        </div>
+        {searchQ.trim() && (
+          <div data-search-results role="listbox" aria-label={ST.search} style={{ maxHeight: "min(52vh, 420px)", overflowY: "auto", borderTop: "1px solid " + P.pillEdge, padding: 6, WebkitOverflowScrolling: "touch" } as CSSProperties}>
+            {searchResults.length === 0 && <div data-search-empty style={{ padding: "14px 12px", fontSize: 14, color: P.pillSub, textAlign: "center" }}>{ST.noResults}</div>}
+            {searchResults.map((i) => {
+              const r = ROWS[i];
+              const nm = cname(r);
+              const sub = lang !== "en" && nm !== r.name ? r.name : (r.note ? noteText(r.note) : "");
+              return (
+                <button key={r.a3} role="option" aria-selected={false} data-search-result={r.a3} className="wm-ctl" onClick={() => pickSearchResult(i)} style={{
+                  display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "8px 10px", borderRadius: 12, border: "none", cursor: "pointer", textAlign: "left",
+                  background: "transparent", color: P.pillText, fontFamily: theme.font.family, touchAction: "manipulation", minHeight: 44, boxSizing: "border-box" }}>
+                  <span style={{ width: 34, display: "inline-flex", justifyContent: "center", flex: "0 0 auto" }}><FlagPicture code={r.flag} name={nm} h={22} dark={dark} /></span>
+                  <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+                    <span style={{ fontSize: 15.5, fontWeight: 650 as unknown as number, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nm}</span>
+                    {sub && <span style={{ fontSize: 12, color: P.pillSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sub}</span>}
+                  </span>
+                  <span aria-hidden="true" style={{ fontSize: 17, opacity: 0.5 }}>›</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  const searchButton = !quiz && !mystery && (
+    <button aria-label={ST.search} title={ST.search} data-search-btn className="wm-ctl" onPointerDown={stop} onPointerUp={stop}
+      onClick={() => { setSearchQ(""); setSearchOpen(true); fireHaptic("tap", hapticsRef.current); }} style={{
+        pointerEvents: "auto", flex: "0 0 auto", marginLeft: "auto", width: 34, height: 34, padding: 0, borderRadius: 999, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", touchAction: "manipulation",
+        border: "1px solid " + (dark ? "rgba(232,198,125,0.32)" : "rgba(20,50,80,0.16)"), background: dark ? "rgba(8,20,38,0.78)" : "rgba(255,255,255,0.86)",
+        color: dark ? "#f5cb6c" : "#a86d08", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", boxShadow: "0 3px 10px rgba(0,0,0,0.18)" }}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.8-3.8" /></svg>
+    </button>
+  );
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 380, background: P.oceanBottom, color: P.title, fontFamily: theme.font.family, overflow: "hidden" }}>
       <style>{
         "@keyframes wmCardIn { 0% { opacity: 0; transform: translate(-50%, 16px) scale(0.96); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
         "@keyframes wmFadeIn { 0% { opacity: 0; transform: translateY(-4px); } 100% { opacity: 1; transform: translateY(0); } }" +
+        "@keyframes tnSheetUp { 0% { transform: translateY(40px); opacity: 0.4; } 100% { transform: translateY(0); opacity: 1; } }" +
+        "@keyframes tnSearchIn { 0% { transform: translateY(-10px) scale(0.98); opacity: 0; } 100% { transform: translateY(0) scale(1); opacity: 1; } }" +
         "@keyframes tnCompassFade { 0% { opacity: 0; } 100% { opacity: 1; } }" +
         "@keyframes tnCompassIn { 0% { opacity: 0; transform: scale(0.55) rotate(-24deg); } 100% { opacity: 1; transform: scale(1) rotate(0deg); } }" +
         "@keyframes wmWrongIn { 0% { opacity: 0; transform: translate(-50%, 6px) scale(0.92); } 45% { transform: translate(-50%, 0) scale(1.03); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
@@ -11227,6 +11469,7 @@ export default function WorldMap() {
               <span aria-hidden="true" style={{ fontSize: land ? 13 : 11, color: dark ? "#f1ca69" : "#9b6c16", opacity: 0.9, filter: dark ? "drop-shadow(0 1px 4px rgba(0,0,0,0.65))" : "none" }}>✦</span>
             </div>
           </div>
+          {searchButton}
 
           <div style={{ display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}>
             {famButton}
@@ -11319,7 +11562,6 @@ export default function WorldMap() {
               Terra Viva · {VIVA_STATE[lang === "en" ? 0 : (li ?? 0) + 1][viva ? 0 : 1]}
             </div>
           )}
-          <div style={{ display: "flex", flexDirection: "column", borderRadius: 13, overflow: "hidden", border: "1px solid " + P.btnEdge, background: P.btn, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", boxShadow: "0 4px 14px rgba(0,0,0,0.22)" }}>
         <button
           aria-label={VIVA_LABEL[lang === "en" ? 0 : (li ?? 0) + 1]}
           aria-pressed={viva}
@@ -11327,7 +11569,7 @@ export default function WorldMap() {
           data-viva-btn
           className="wm-ctl"
           onClick={toggleViva}
-          style={{  ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none", border: "none", display: "flex", alignItems: "center", justifyContent: "center",
+          style={{  ...btnStyle, width: 40, height: 38, display: "flex", alignItems: "center", justifyContent: "center",
             color: viva ? (dark ? "#8fe39a" : "#2a7d3a") : P.btnText, opacity: viva ? 1 : 0.72 }}
         >
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -11337,68 +11579,17 @@ export default function WorldMap() {
             {!viva && <path d="M4 4l16 16" strokeWidth="2.1" />}
           </svg>
         </button>
-        <button
-          aria-label={dayNight ? T.dayNightOn : T.dayNightOff}
-          aria-pressed={dayNight}
-          title={dayNight ? T.dayNightOn : T.dayNightOff}
-          data-daynight-btn
-          className="wm-ctl"
-          onClick={toggleDayNight}
-          style={{
-             ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none",
-            display: "flex", alignItems: "center", justifyContent: "center",
-                        color: dayNight ? (dark ? "#ffd580" : "#b06e08") : P.btnText,
-            opacity: dayNight ? 1 : 0.72,
-          }}
-        >
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 3a6.5 6.5 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-            {dayNight && <circle cx="17.5" cy="6.5" r="1.4" fill="currentColor" stroke="none" />}
-          </svg>
-        </button>
-        <button
-          aria-label={clouds ? T.cloudsOn : T.cloudsOff}
-          aria-pressed={clouds}
-          title={clouds ? T.cloudsOn : T.cloudsOff}
-          data-clouds-btn
-          className="wm-ctl"
-          onClick={toggleClouds}
-          style={{
-             ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none",
-            display: "flex", alignItems: "center", justifyContent: "center",
-                        color: clouds ? (dark ? "#c8f0ff" : "#0e6ea8") : P.btnText,
-            opacity: clouds ? 1 : 0.72,
-          }}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M17.5 18H7a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 8.6 3.5 3.5 0 0 1 17.5 18Z" />
-            {!clouds && <path d="M4 4l16 16" strokeWidth="2.1" />}
-          </svg>
-        </button>
-          <button
-            aria-label={SOUND_LABEL[lang === "en" ? 0 : (li ?? 0) + 1][soundOn ? 0 : 1]}
-            aria-pressed={soundOn}
-            title={SOUND_LABEL[lang === "en" ? 0 : (li ?? 0) + 1][soundOn ? 0 : 1]}
-            data-sound-btn
-            className="wm-ctl"
-            onClick={toggleSound}
-            style={{
-               ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              color: soundOn ? (dark ? "#f5cb6c" : "#a86d08") : P.btnText,
-              opacity: soundOn ? 1 : 0.72,
-            }}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4Z" fill={soundOn ? "currentColor" : "none"} />
-              {soundOn ? <><path d="M15.5 9a4 4 0 0 1 0 6" /><path d="M18 6.5a7.5 7.5 0 0 1 0 11" /></> : <path d="M16 9.5l5 5M21 9.5l-5 5" />}
-            </svg>
-          </button>
-          </div>
         </div>
+        <button aria-label={SET_UI[lang].settings} title={SET_UI[lang].settings} aria-haspopup="dialog" aria-expanded={settingsOpen} data-settings-btn className="wm-ctl"
+          onClick={() => { setSettingsOpen(true); setConfirmReset(false); setLangOpen(false); fireHaptic("tap", hapticsRef.current); }}
+          style={{ ...btnStyle, display: "flex", alignItems: "center", justifyContent: "center", color: settingsOpen ? (dark ? "#f5cb6c" : "#a86d08") : P.btnText }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.1" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03Z" />
+          </svg>
+        </button>
         <button aria-label={T.zoomIn} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom >= 6 ? 2.4 : 1.8, true)}>+</button>
         <button aria-label={T.zoomOut} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom > 8 ? 1 / 2.4 : 1 / 1.8, true)}>−</button>
-        {!mystery && langSelector}
       </div>
       {!quiz && !mystery && !sel && !selWater && (
         <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", alignItems: "center", gap: 8, zIndex: 12 }}>
@@ -11501,6 +11692,8 @@ export default function WorldMap() {
       {mysteryBottom}
       {mysteryReveal}
       {mysterySummary}
+      {settingsSheet}
+      {searchOverlay}
     </div>
   );
 }
