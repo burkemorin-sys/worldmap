@@ -1255,6 +1255,7 @@ const GLOBE_DATA = `
 const RELIEF_SRC: string = "surface.webp";
 // v24: high-detail borders, fetched after first paint.
 function loadDetailText(): Promise<string> { return fetch("detail.txt").then((r) => (r.ok ? r.text() : "")); }
+function loadRiversJson(): Promise<Record<string, [number, number][]> | null> { return fetch("rivers.json").then((r) => (r.ok ? r.json() : null)).catch(() => null); }
 
 // v14: high-resolution cloisonne enamel & gold passport medallions (transparent circular WebP).
 const STAMP_DATA: Record<string, string> = {};
@@ -1466,38 +1467,44 @@ const SURFACE_FS = [
   "      float win = uSeason.y * (gp2.y > 0.0 ? 1.0 : -1.0);",
   "      float sn = iNoise(w.xz * 9.0 + w.y * 7.0) * 0.65 + iNoise(gp2 * 0.45) * 0.35;",
   "      float fadeS = 1.0 - 0.5 * smoothstep(20.0, 80.0, uZoom);",
-  "      // forest canopy",
+  "      // forest canopy (v30: softer multi-scale crowns, less high-frequency grain)",
   "      float fk = smoothstep(6.0, 14.0, uZoom) * uDeep;",
   "      if (fk > 0.01) {",
   "        float fm = forestAt(gp2 + (sn - 0.5) * 6.0) * fk * (1.0 - smoothstep(0.35, 0.6, elev));",
   "        if (fm > 0.01) {",
   "          vec2 cq = uRot * rel;",
-  "          float gustW = sin(dot(cq, vec2(0.8, 0.6)) * uLod.x * 1.3 - uTime * 1.1 + micro.x * 3.0) * uSeason.w;",
-  "          vec3 cn = nD(uB1 + cq * uLod.x * 4.0 + vec2(gustW * 0.12, gustW * 0.06));",
-  "          float crown = smoothstep(0.35, 0.75, cn.x);",
-  "          float cl2 = clamp(dot(cn.yz, vec2(0.7, -0.7)) * 0.6, -1.0, 1.0);",
-  "          over(lc, la, vec3(0.06, 0.20, 0.10), fm * (0.20 - 0.12 * crown));",
-  "          over(lc, la, cl2 > 0.0 ? vec3(0.75, 0.95, 0.55) : vec3(0.02, 0.10, 0.05), fm * abs(cl2) * 0.28);",
-  "          over(lc, la, vec3(0.80, 1.0, 0.70), fm * crown * max(gustW, 0.0) * 0.07);",
+  "          float gustW = sin(dot(cq, vec2(0.8, 0.6)) * uLod.x * 1.1 - uTime * 1.0 + micro.x * 2.2) * uSeason.w;",
+  "          vec3 cn1 = nD(uB0.zw + cq * uLod.x * 2.1 + vec2(gustW * 0.09, gustW * 0.05));",
+  "          vec3 cn2 = nD(uB1 + cq * uLod.x * 3.6 + vec2(gustW * 0.11, -gustW * 0.04));",
+  "          float cx = cn1.x * 0.65 + cn2.x * 0.35;",
+  "          vec2 cg = cn1.yz * 0.65 + cn2.yz * 0.35;",
+  "          float crown = smoothstep(0.30, 0.80, cx);",
+  "          float cl2 = clamp(dot(cg, vec2(0.7, -0.7)) * 0.45, -1.0, 1.0);",
+  "          over(lc, la, vec3(0.06, 0.20, 0.11), fm * (0.14 - 0.08 * crown));",
+  "          over(lc, la, cl2 > 0.0 ? vec3(0.72, 0.92, 0.56) : vec3(0.02, 0.10, 0.05), fm * abs(cl2) * 0.15);",
+  "          over(lc, la, vec3(0.78, 0.98, 0.68), fm * crown * max(gustW, 0.0) * 0.05);",
   "        }",
   "      }",
-  "      // mid-latitude vegetation: browner in winter, greener in summer",
+  "      // mid-latitude vegetation: subtle seasonal warmth/greening that keeps continent palettes vivid",
   "      float midL = smoothstep(24.0, 34.0, alat) * (1.0 - smoothstep(62.0, 70.0, alat));",
   "      float desert = max(ell(gp2, vec2(30.0, 25.0), vec2(48.0, 10.0)), max(ell(gp2, vec2(132.0, -25.0), vec2(14.0, 7.0)), ell(gp2, vec2(-110.0, 32.0), vec2(8.0, 7.0))));",
   "      float veg = midL * (1.0 - desert) * fadeS;",
-  "      over(lc, la, vec3(0.55, 0.42, 0.26), veg * max(win, 0.0) * 0.30);",
-  "      over(lc, la, vec3(0.20, 0.55, 0.22), veg * max(-win, 0.0) * 0.20);",
+  "      over(lc, la, vec3(0.55, 0.42, 0.26), veg * max(win, 0.0) * 0.14);",
+  "      over(lc, la, vec3(0.20, 0.55, 0.22), veg * max(-win, 0.0) * 0.16);",
   "      // monsoon / wet-season belts",
   "      float mon = max(max(ell(gp2, vec2(15.0, 11.0), vec2(32.0, 5.0)), ell(gp2, vec2(85.0, 20.0), vec2(18.0, 9.0))), max(ell(gp2, vec2(26.0, -15.0), vec2(14.0, 8.0)), max(ell(gp2, vec2(134.0, -16.0), vec2(14.0, 5.0)), ell(gp2, vec2(-50.0, -15.0), vec2(10.0, 7.0))))) * fadeS;",
-  "      over(lc, la, vec3(0.18, 0.55, 0.20), mon * max(-win, 0.0) * 0.28);",
-  "      over(lc, la, vec3(0.62, 0.50, 0.30), mon * max(win, 0.0) * 0.24);",
-  "      // seasonal snow",
+  "      over(lc, la, vec3(0.18, 0.55, 0.20), mon * max(-win, 0.0) * 0.20);",
+  "      over(lc, la, vec3(0.62, 0.50, 0.30), mon * max(win, 0.0) * 0.13);",
+  "      // v30 seasonal snow: dusts high ridges & polar fringe while preserving country color families & neighbor contrast",
   "      float europe = ell(gp2, vec2(8.0, 50.0), vec2(22.0, 20.0));",
-  "      float line = mix(68.0, 44.0, win * 0.5 + 0.5) + europe * 9.0 - elev * 9.0 + (sn - 0.5) * 10.0;",
+  "      float line = mix(68.0, 45.0, win * 0.5 + 0.5) + europe * 10.0 - elev * 10.0 + (sn - 0.5) * 10.0;",
   "      if (gp2.y < 0.0) line += 6.0;",
-  "      float snowA = smoothstep(line - 4.0, line + 8.0, alat) * (1.0 - smoothstep(60.0, 66.0, -gp2.y));",
-  "      snowA *= 0.75 + 0.25 * (1.0 - forestAt(gp2) * 0.8);",
-  "      over(lc, la, dk ? vec3(0.90, 0.94, 1.0) : vec3(0.98, 0.99, 1.0), snowA * 0.55 * fadeS);",
+  "      float snowA = smoothstep(line - 4.0, line + 9.0, alat) * (1.0 - smoothstep(60.0, 66.0, -gp2.y));",
+  "      snowA *= 0.60 + 0.40 * (1.0 - forestAt(gp2) * 0.75);",
+  "      float ridgeSnow = smoothstep(0.16, 0.55, elev) * 0.22 + crest * 0.10;",
+  "      float arcticBoost = smoothstep(60.0, 75.0, alat) * 0.16;",
+  "      float snowOp = clamp((0.15 + arcticBoost + ridgeSnow) * (0.65 + 0.35 * sn), 0.0, 0.40);",
+  "      over(lc, la, dk ? vec3(0.90, 0.95, 1.0) : vec3(0.98, 0.99, 1.0), snowA * snowOp * fadeS);",
   "    }",
   "    over(lc, la, shC, cav * aoK * (dk ? 0.26 : 0.18));",
   "    over(lc, la, shC, shA);",
@@ -1580,35 +1587,34 @@ const SURFACE_FS = [
   "        // faint crests",
   "        float cr = smoothstep(0.6, 1.2, sw.x * gust) * 0.05 * k;",
   "        over(oc, oa, dk ? vec3(0.70, 0.90, 1.0) : vec3(1.0), cr);",
-  "        // sun glint gathered around the globe's own highlight; sparse sparkle across sunlit water up close",
-  "        float lobe = pow(max(0.0, dot(Ns, H)), 10.0);",
-  "        float sp = pow(max(0.0, dot(Nwave, H)), 90.0);",
-  "        vec2 gq = uB1 + rq * f0 * 4.0;",
-  "        vec2 gi = floor(gq); float gh = h2(mod(gi, 4096.0));",
-  "        vec2 gc2 = fract(gq) - 0.5 - (vec2(gh, fract(gh * 7.31)) - 0.5) * 0.5;",
-  "float tw = sin(zt * (1.5 + gh * 2.0) + gh * 60.0);",
-  "        float spark = (1.0 - smoothstep(0.04, 0.2, length(gc2))) * smoothstep(0.55, 1.0, tw) * step(0.6, fract(gh * 13.7)) * (0.4 + 0.6 * smoothstep(-0.2, 0.6, sw.x));",
-  "        float gA = (sp * 0.4 * lobe * (1.0 - detW) + spark * (0.08 + 0.6 * lobe + 0.4 * detW)) * dayL * amp * (0.6 + 0.4 * detW);",
-  "        over(oc, oa, vec3(1.0, 0.97, 0.90), clamp(gA, 0.0, 0.6));",
-  "        // coastal swell rolling shoreward and broken surf foam",
-  "        float coastZ = smoothstep(3.0, 7.0, uZoom) * uDeep;",
+  "        // v30: natural anisotropic wave-facet sun shimmer (replaces dotty grid sparkles)",
+  "        float lobe = pow(max(0.0, dot(Ns, H)), 9.0);",
+  "        vec3 sCap = swellOct(uB1 * 0.65 + rq * f0 * 2.6 + warp * 0.55, zt * 1.6, 1.3);",
+  "        vec2 gShim = ((sw.yz * 0.55 + sCap.yz * 0.65) * gust + nz.yz * 0.35) * uRot;",
+  "        vec3 Nshim = normalize((w + (Te * gShim.x + Bn * gShim.y) * (0.15 + 0.11 * detW)) * uInv);",
+  "        float spWave = pow(max(0.0, dot(Nwave, H)), 38.0);",
+  "        float spFacet = pow(max(0.0, dot(Nshim, H)), 72.0);",
+  "        float crestMask = smoothstep(0.10, 0.85, sw.x * 0.55 + sCap.x * 0.55);",
+  "        float shimmer = spFacet * (0.28 + 0.72 * crestMask) * (0.16 + 0.84 * lobe) + spWave * lobe * 0.32;",
+  "        float gA = shimmer * dayL * amp * (0.55 + 0.35 * detW);",
+  "        over(oc, oa, vec3(1.0, 0.975, 0.92), clamp(gA, 0.0, 0.48));",
+  "        // v30: delicate shore-hugging surf & broken foam (fewer concentric rings on tiny islands)",
+  "        float coastZ = smoothstep(3.5, 8.0, uZoom) * uDeep;",
   "        if (coastZ > 0.01) {",
   "          vec2 mu = (vec2(sx, sy) - uMaskXf.xy) * uMaskXf.zw;",
-  "          vec2 mo = uMaskXf.zw * 2.5;",
+  "          vec2 mo = uMaskXf.zw * 2.0;",
   "          float prox = (texture2D(uMask, mu).g * 2.0 + texture2D(uMask, mu + mo).g + texture2D(uMask, mu - mo).g + texture2D(uMask, mu + vec2(mo.x, -mo.y)).g + texture2D(uMask, mu + vec2(-mo.x, mo.y)).g) / 6.0;",
-  "          if (prox > 0.01) {",
-  "            float ph = prox * 15.0 - zt * 1.7 + nz.x * 3.0;",
+  "          if (prox > 0.08) {",
+  "            float ph = prox * 11.0 - zt * 1.5 + nz.x * 3.4;",
   "            float wv = fract(ph / 6.2832);",
-  "            float crest = smoothstep(0.55, 0.92, wv) * (1.0 - smoothstep(0.92, 1.0, wv));",
-  "            float trough = smoothstep(0.1, 0.5, wv) * (1.0 - smoothstep(0.5, 0.75, wv));",
-  "            float band = smoothstep(0.04, 0.35, prox) * (1.0 - smoothstep(0.75, 0.95, prox));",
-  "            float brk = smoothstep(0.3, 0.7, nz.x + 0.2 * s1.x);",
+  "            float crest = smoothstep(0.58, 0.92, wv) * (1.0 - smoothstep(0.92, 1.0, wv));",
+  "            float band = smoothstep(0.20, 0.55, prox) * (1.0 - smoothstep(0.80, 0.96, prox));",
+  "            float brk = smoothstep(0.32, 0.76, nz.x + 0.22 * s1.x);",
   "            float ck = coastZ * amp * (0.15 + 0.85 * dayL);",
-  "            over(oc, oa, dk ? vec3(0.0, 0.08, 0.2) : vec3(0.2, 0.45, 0.68), trough * band * 0.10 * ck);",
-  "            over(oc, oa, vec3(0.86, 0.97, 1.0), crest * band * (0.12 + 0.88 * brk) * (0.16 + 0.3 * prox) * ck);",
-  "            float wash = 0.70 + 0.08 * sin(zt * 1.7 + nz.x * 4.0);",
-  "            float foam = smoothstep(wash, wash + 0.22, prox + (nz.x - 0.5) * 0.12) * (0.4 + 0.6 * brk);",
-  "            over(oc, oa, vec3(0.95, 0.99, 1.0), foam * 0.5 * ck);",
+  "            over(oc, oa, vec3(0.86, 0.97, 1.0), crest * band * (0.15 + 0.85 * brk) * (0.09 + 0.19 * prox) * ck);",
+  "            float wash = 0.74 + 0.07 * sin(zt * 1.5 + nz.x * 4.2);",
+  "            float foam = smoothstep(wash, wash + 0.22, prox + (nz.x - 0.5) * 0.16) * (0.35 + 0.65 * brk);",
+  "            over(oc, oa, vec3(0.95, 0.99, 1.0), foam * 0.36 * ck);",
   "          }",
   "        }",
   "      }",
@@ -2089,14 +2095,16 @@ function drawSurfaceOnGlobe(
     const ms = Math.min(1.5, gdpr);
     const mw = Math.max(1, Math.round((gw / gdpr) * ms)), mh = Math.max(1, Math.round((gh / gdpr) * ms));
     const mc = st.maskCv;
-    const surf = waveK > 0 && zoom > 3;
-    const key = [M.m00, M.m11, M.m20, M.m21, R, cx, cy, mw, mh, surf ? 1 : 0, DETAIL_STATE].join();
-    // Reuse the mask while the view is still (idle animation frames).
-    if (key === MASK_KEY && MASK_AGE < 45) {
+    const viewKey = [M.m00.toFixed(5), M.m11.toFixed(5), M.m20.toFixed(5), M.m21.toFixed(5), Math.round(R), Math.round(cx), Math.round(cy), mw, mh, DETAIL_STATE].join();
+    const settled = viewKey === MASK_KEY.split("|")[0];
+    const surf = waveK > 0 && zoom > 3.5 && (settled || MASK_AGE === 0);
+    const key = viewKey + "|" + (surf ? 1 : 0);
+    // Reuse the mask while the view is still (idle animation frames); skip surf strokes mid-pan.
+    if (key === MASK_KEY && MASK_AGE < 600) {
       MASK_AGE++;
       gl.uniform4f(st.uS.uMaskXf, x0 / gdpr, y0 / gdpr, gdpr / gw, gdpr / gh);
     } else {
-    MASK_KEY = key; MASK_AGE = 0;
+    MASK_KEY = key; MASK_AGE = settled ? 1 : 2;
     if (mc.width !== mw || mc.height !== mh) { mc.width = mw; mc.height = mh; }
     const mctx = mc.getContext("2d");
     if (mctx) {
@@ -2105,12 +2113,12 @@ function drawSurfaceOnGlobe(
       const kx = (mw * gdpr) / gw, ky = (mh * gdpr) / gh;
       mctx.setTransform(kx, 0, 0, ky, (-x0 / gdpr) * kx, (-y0 / gdpr) * ky);
       if (surf) {
-        // Green channel: soft distance-to-shore ramp for the surf (stacked strokes; Safari has no canvas blur).
+        // Green channel: tight distance-to-shore ramp (4 strokes, slimmer reach to avoid rings on tiny islands).
         mctx.lineJoin = "round";
-        const reachPx = Math.min(24, 12 + zoom * 0.6);
-        for (let i = 6; i >= 1; i--) {
-          mctx.strokeStyle = "rgb(0," + Math.round(255 * (1 - (i - 1) / 6.5)) + ",0)";
-          mctx.lineWidth = (reachPx * 2 * i) / 6;
+        const reachPx = Math.min(13, 6 + zoom * 0.35);
+        for (let i = 4; i >= 1; i--) {
+          mctx.strokeStyle = "rgb(0," + Math.round(255 * (1 - (i - 1) / 4.4)) + ",0)";
+          mctx.lineWidth = (reachPx * 2 * i) / 4;
           mctx.stroke(landPath);
         }
       }
@@ -3405,12 +3413,51 @@ const RIVER_LOOK: Record<string, RiverLook> = {
 };
 type RiverGeo = { id: string; look: RiverLook; path: SpherePath; seed: number; dir: RGB };
 const RIVER_GEO: Record<number, RiverGeo> = {};
+let RIVERS_STATE = 0; // 0 idle, 1 loading, 2 ready
+function rebuildWaterXyz(w: WaterFeature) {
+  if (!w.pts || w.pts.length < 2) return;
+  const sub: number[] = [];
+  for (let i = 0; i < w.pts.length - 1; i++) {
+    const [lo0, la0] = w.pts[i], [lo1, la1] = w.pts[i + 1];
+    const steps = Math.max(1, Math.ceil(Math.hypot(lo1 - lo0, la1 - la0) / 1.8));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const lo = (lo0 + (lo1 - lo0) * t) * (Math.PI / 180);
+      const la = (la0 + (la1 - la0) * t) * (Math.PI / 180);
+      const c = Math.cos(la);
+      sub.push(c * Math.sin(lo), Math.sin(la), c * Math.cos(lo));
+    }
+  }
+  const last = w.pts[w.pts.length - 1];
+  const lo = last[0] * (Math.PI / 180), la = last[1] * (Math.PI / 180), c = Math.cos(la);
+  sub.push(c * Math.sin(lo), Math.sin(la), c * Math.cos(lo));
+  w.xyz = new Float32Array(sub);
+}
+function loadRivers(onReady?: () => void) {
+  if (RIVERS_STATE) return;
+  RIVERS_STATE = 1;
+  loadRiversJson().then((data) => {
+    if (!data) { RIVERS_STATE = 0; return; }
+    for (const idx of WATER_POOLS.rivers) {
+      const w = WATER_FEATURES[idx];
+      const pts = data[w.id];
+      if (pts && pts.length > 2) {
+        w.pts = pts;
+        rebuildWaterXyz(w);
+        delete RIVER_GEO[idx];
+      }
+    }
+    RIVERS_STATE = 2;
+    if (onReady) onReady();
+  }).catch(() => { RIVERS_STATE = 0; });
+}
 function riverGeo(idx: number): RiverGeo | null {
   if (RIVER_GEO[idx]) return RIVER_GEO[idx];
   const w = WATER_FEATURES[idx];
   if (!w || !w.pts) return null;
   const seed = idx * 1.37;
-  const path = spherePath(w.pts, 9, false, 0.16, seed);
+  const isReal = w.pts.length > 16;
+  const path = spherePath(w.pts, isReal ? 3 : 9, false, isReal ? 0 : 0.16, seed);
   const e = (path.cnt - 1) * 3, b = Math.max(0, path.cnt - 12) * 3;
   let dx = path.p[e] - path.p[b], dy = path.p[e + 1] - path.p[b + 1], dz = path.p[e + 2] - path.p[b + 2];
   const l = Math.hypot(dx, dy, dz) || 1;
@@ -3461,11 +3508,11 @@ function drawRiverPlumes(ctx: CanvasRenderingContext2D, pool: number[], M: Globe
 }
 
 // Draws one river. state: 0 normal, 1 hover, 2 selected, 3 correct, 4 wrong. Returns true if it is animating on screen.
-function drawRiver(ctx: CanvasRenderingContext2D, idx: number, M: GlobeRot, cx: number, cy: number, R: number, W: number, H: number, zoom: number, dark: boolean, sun: RGB, dn: boolean, state: number, land: Path2D | null): boolean {
+function drawRiver(ctx: CanvasRenderingContext2D, idx: number, M: GlobeRot, cx: number, cy: number, R: number, W: number, H: number, zoom: number, dark: boolean, sun: RGB, dn: boolean, state: number, land: Path2D | null, subtle = false): boolean {
   const g = riverGeo(idx);
   if (!g) return false;
   const { path, look, seed } = g;
-  const wM = riverMouthW(look, zoom);
+  const wM = riverMouthW(look, zoom) * (subtle ? 0.72 : 1);
   const pad = wM * 3 + 20;
   if (!pathOnScreen(path, M, cx, cy, R, W, H, pad)) return false;
   const P = path.p, cnt = path.cnt;
@@ -3608,10 +3655,11 @@ function drawRiver(ctx: CanvasRenderingContext2D, idx: number, M: GlobeRot, cx: 
     }
     ctx.restore();
   }
-  ctx.globalAlpha = 0.93 * haze;
+  const sMul = subtle ? 0.62 : 1;
+  ctx.globalAlpha = 0.93 * haze * sMul;
   ctx.fillStyle = fillFor(0.86, 1);
   ctx.fill(body);
-  ctx.globalAlpha = 0.75 * haze;
+  ctx.globalAlpha = 0.75 * haze * sMul;
   ctx.fillStyle = fillFor(1.05, 1);
   ctx.fill(ribbon(0.68, 0));
   // Sky reflection along the channel.
@@ -3739,8 +3787,8 @@ function drawCurrents(ctx: CanvasRenderingContext2D, M: GlobeRot, cx: number, cy
     if (!pathOnScreen(sp, M, cx, cy, R, W, H, half * R * 2)) continue;
     const hw = half * (cur.wide ? 1.5 : 1);
     const P = sp.p, N = sp.n, cnt = sp.cnt;
-    const tint = cur.warm ? (dark ? "255,150,110" : "245,130,80") : (dark ? "120,220,255" : "30,110,200");
-    const streak = cur.warm ? (dark ? "#ffd2b0" : "#f59a68") : (dark ? "#c8f2ff" : "#f2fbff");
+    const tint = cur.warm ? (dark ? "255,196,148" : "242,162,108") : (dark ? "120,220,255" : "30,110,200");
+    const streak = cur.warm ? (dark ? "#ffe8cc" : "#f7a872") : (dark ? "#c8f2ff" : "#f2fbff");
     const pos = (u: number, off: number, out: number[]) => {
       const q = (cur.loop ? ((u % 1) + 1) % 1 : vclamp(u)) * (cnt - 1);
       const k = Math.min(cnt - 2, Math.floor(q)), r = q - k, i = k * 3;
@@ -3754,16 +3802,19 @@ function drawCurrents(ctx: CanvasRenderingContext2D, M: GlobeRot, cx: number, cy
     const o = [0, 0, 0], o2 = [0, 0, 0];
     // Broad, edgeless temperature tint.
     const nb = Math.max(4, Math.ceil(sp.len / (hw * 0.9)));
-    const tintA = (cur.warm ? (dark ? 0.085 : 0.1) : (dark ? 0.09 : 0.11)) * A;
+    const tintA = (cur.warm ? (dark ? 0.045 : 0.068) : (dark ? 0.075 : 0.095)) * A;
+    ctx.save();
+    if (cur.warm && dark) ctx.globalCompositeOperation = "screen";
     for (let b = 0; b < nb; b++) {
       const u = (b + 0.5) / nb;
       pos(u, 0, o);
       if (o[2] < 0.05) continue;
-      const r = hw * R * 1.7;
+      const r = hw * R * 1.6;
       if (o[0] < -r || o[1] < -r || o[0] > W + r || o[1] > H + r) continue;
       const ang = Math.atan2(o[1] - cy, o[0] - cx);
       blob(ctx, o[0], o[1], r * Math.max(0.3, o[2]), r, o[2] > 0.97 ? 0 : ang || 1e-4, tint, tintA * env(u, o[2]));
     }
+    ctx.restore();
     if (!WATER_ANIM) continue;
     // Streaming filaments: tapered comets drifting downstream, batched by brightness.
     const gap = Math.max(hw * 2.4, 34 / R);
@@ -3880,53 +3931,116 @@ function atlasMark(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
 }
 
 // One faceted peak: ridges run from the apex to a foreshortened base, each face lit by the sun.
-function drawPeak(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, h: number, tilt: number, snow: number, seed: number, lx: number, ly: number, night: number, a: number, flat: number) {
-  const n = 9;
-  const ax = x + (vhash(seed) - 0.5) * r * 0.2, ay = y - h;
-  const lit = lx < 0 ? -1 : 1;
-  const litK = 0.55 + 0.45 * Math.abs(lx);
-  const dim = (c: number[]) => mix3(c, [14, 22, 48], night * 0.62);
-  const rock: RGB = [118, 108, 100];
-  const pts: { x: number; y: number; d: number; ang: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    const ang = (i / n) * TAU + seed;
-    const rr = r * (i % 2 ? 0.72 : 1.0) * (0.85 + 0.3 * vhash(seed + i * 3.1));
-    pts.push({ x: x + Math.cos(ang) * rr, y: y + Math.sin(ang) * rr * tilt, d: Math.sin(ang), ang });
+// v30: Top-down / oblique-relief alpine massif growing seamlessly out of the globe terrain.
+function drawMassif(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, r: number, z: number,
+  snow: number, seed: number, lx: number, ly: number, night: number, a: number,
+  style: "sharp" | "caldera" | "twin"
+) {
+  // Subtle perspective peak offset (foreshortened top-down relief, never an upright side-view sticker).
+  const elevOff = r * (0.14 + 0.16 * (1 - z * 0.55));
+  const ax = x + lx * r * 0.04, ay = y - elevOff;
+
+  // 1. Soft terrain-blended ground shadow cast away from the sun.
+  const shLen = r * 0.95;
+  blob(ctx, x - lx * shLen * 0.72, y - ly * shLen * 0.60 + r * 0.08, r * 1.55, r * 0.96, Math.atan2(-ly, -lx) || 1e-3, "10,16,34", 0.50 * a * (1 - night * 0.75));
+
+  // 2. Feathered alpine granite massif footing blending seamlessly into the surrounding range.
+  const rockBase = mix3([74, 66, 62], [22, 28, 44], night * 0.8);
+  blob(ctx, x, y, r * 1.50, r * 1.22, 0, q8(rockBase), 0.42 * a);
+
+  // 3. Radiating mountain ridges (spurs/arêtes) around the summit apex.
+  const nSpurs = style === "caldera" ? 8 : 6;
+  const spurs: { ang: number; len: number; midX: number; midY: number; tipX: number; tipY: number }[] = [];
+  for (let k = 0; k < nSpurs; k++) {
+    const ang = (k / nSpurs) * TAU + (vhash(seed + k * 2.13) - 0.5) * 0.48 + 0.22;
+    const len = r * (0.82 + 0.36 * vhash(seed + k * 3.71));
+    const squash = 0.78 + 0.14 * z;
+    const bend = (vhash(seed + k * 5.17) - 0.5) * 0.28;
+    const tipX = x + Math.cos(ang) * len;
+    const tipY = y + Math.sin(ang) * len * squash;
+    const midX = ax + (tipX - ax) * 0.48 - Math.sin(ang) * len * bend * 0.3;
+    const midY = ay + (tipY - ay) * 0.48 + Math.cos(ang) * len * bend * 0.24;
+    spurs.push({ ang, len, midX, midY, tipX, tipY });
   }
-  const faces = pts.map((p, i) => ({ p, q: pts[(i + 1) % n], i })).sort((f, g) => (f.p.d + f.q.d) - (g.p.d + g.q.d));
-  ctx.globalAlpha = a;
-  for (const f of faces) {
-    if (f.p.d + f.q.d < -0.9) continue;
-    const mid = f.p.ang + Math.PI / n;
-    const k = vclamp(0.5 + 0.5 * Math.cos(mid) * lit * litK + 0.12 * Math.sin(mid) * ly + (vhash(seed + f.i) - 0.5) * 0.15);
-    const topX = ax + Math.cos(mid) * r * flat, topY = ay + Math.sin(mid) * r * flat * tilt;
-    const rc = dim(mix3([52, 56, 72], [168, 150, 128], k).map((v, j) => v * 0.8 + rock[j] * 0.2));
-    const gr = ctx.createLinearGradient(topX, topY, (f.p.x + f.q.x) / 2, (f.p.y + f.q.y) / 2);
-    gr.addColorStop(0, rgbS(rc, 1, 1)); gr.addColorStop(0.62, rgbS(rc, 1, 0.92)); gr.addColorStop(1, rgbS(rc, 1, 0));
-    ctx.fillStyle = gr;
-    ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(f.p.x, f.p.y); ctx.lineTo(f.q.x, f.q.y); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = gr; ctx.lineWidth = 0.6; ctx.stroke();
-    // snow cap with a ragged snowline, reaching further down the gullies
-    const s1 = snow * (f.i % 2 ? 1.25 : 0.8) * (0.85 + 0.3 * vhash(seed * 2 + f.i)), j2 = (f.i + 1) % n;
-    const s2 = snow * (j2 % 2 ? 1.25 : 0.8) * (0.85 + 0.3 * vhash(seed * 2 + j2));
-    const L1 = (t: number) => [topX + (f.p.x - topX) * Math.min(0.95, t), topY + (f.p.y - topY) * Math.min(0.95, t)];
-    const L2 = (t: number) => [topX + (f.q.x - topX) * Math.min(0.95, t), topY + (f.q.y - topY) * Math.min(0.95, t)];
-    const A1 = L1(s1), A2 = L2(s2), sm = (s1 + s2) * 0.36;
-    const sc = dim(mix3([128, 150, 190], [255, 252, 244], k));
-    ctx.fillStyle = rgbS(sc);
-    ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(A1[0], A1[1]);
-    ctx.lineTo(topX + ((f.p.x + f.q.x) / 2 - topX) * sm, topY + ((f.p.y + f.q.y) / 2 - topY) * sm);
-    ctx.lineTo(A2[0], A2[1]); ctx.closePath(); ctx.fill();
-    if (r > 10) {
-      ctx.strokeStyle = rgbS(dim([255, 255, 255]), 1, 0.35 * k); ctx.lineWidth = Math.max(0.5, r * 0.025);
-      const A3 = L1(0.8);
-      ctx.beginPath(); ctx.moveTo(topX, topY); ctx.lineTo(A3[0], A3[1]); ctx.stroke();
+
+  const litSnow = mix3([254, 255, 255], [82, 102, 145], night * 0.82);
+  const shSnow = mix3([118, 146, 192], [26, 38, 66], night * 0.85);
+  const litRock = mix3([118, 102, 92], [34, 40, 58], night * 0.85);
+  const shRock = mix3([30, 36, 54], [12, 16, 28], night * 0.88);
+
+  // Draw each triangular ridge slope shaded by its true face normal against the sun (lx, ly).
+  for (let k = 0; k < nSpurs; k++) {
+    const s0 = spurs[k], s1 = spurs[(k + 1) % nSpurs];
+    const midAng = Math.atan2((s0.tipY + s1.tipY) * 0.5 - ay, (s0.tipX + s1.tipX) * 0.5 - ax);
+    const ndl = vclamp((Math.cos(midAng) * lx + Math.sin(midAng) * ly) * 0.65 + 0.42);
+    const rockC = mix3(shRock, litRock, ndl);
+    const g = ctx.createLinearGradient(ax, ay, (s0.tipX + s1.tipX) * 0.5, (s0.tipY + s1.tipY) * 0.5);
+    g.addColorStop(0, "rgba(" + q8(rockC) + "," + (0.94 * a).toFixed(2) + ")");
+    g.addColorStop(0.62, "rgba(" + q8(rockC) + "," + (0.58 * a).toFixed(2) + ")");
+    g.addColorStop(1, "rgba(" + q8(rockC) + ",0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo(s0.midX, s0.midY, s0.tipX, s0.tipY);
+    ctx.lineTo(s1.tipX, s1.tipY);
+    ctx.quadraticCurveTo(s1.midX, s1.midY, ax, ay);
+    ctx.closePath();
+    ctx.fill();
+
+    // Organic upper snowfield & glacier tongues clinging to high bowls and ridges.
+    const snowFrac = vclamp(snow * (0.52 + 0.28 * ndl + 0.2 * vhash(seed + k * 7.3)));
+    if (snowFrac > 0.12) {
+      const snC = mix3(shSnow, litSnow, Math.pow(ndl, 0.85));
+      const sg = ctx.createLinearGradient(ax, ay, (s0.midX + s1.midX) * 0.5, (s0.midY + s1.midY) * 0.5);
+      sg.addColorStop(0, "rgba(" + q8(snC) + "," + (0.90 * a).toFixed(2) + ")");
+      sg.addColorStop(0.7, "rgba(" + q8(snC) + "," + (0.48 * a).toFixed(2) + ")");
+      sg.addColorStop(1, "rgba(" + q8(snC) + ",0)");
+      ctx.fillStyle = sg;
+      const p0x = ax + (s0.tipX - ax) * snowFrac, p0y = ay + (s0.tipY - ay) * snowFrac;
+      const p1x = ax + (s1.tipX - ax) * snowFrac, p1y = ay + (s1.tipY - ay) * snowFrac;
+      const gx = ax + ((s0.tipX + s1.tipX) * 0.5 - ax) * (snowFrac * 1.18);
+      const gy = ay + ((s0.tipY + s1.tipY) * 0.5 - ay) * (snowFrac * 1.18);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(p0x, p0y);
+      ctx.quadraticCurveTo(gx, gy, p1x, p1y);
+      ctx.closePath();
+      ctx.fill();
     }
   }
-  if (flat > 0) {
-    ctx.fillStyle = rgbS(dim([235, 240, 248]));
-    ctx.beginPath(); ctx.ellipse(ax, ay, r * flat * 1.05, Math.max(0.6, r * flat * tilt), 0, 0, TAU); ctx.fill();
+
+  // 4. Crisp sunlit ridge crests (subtle alpine arêtes radiating from summit).
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let k = 0; k < nSpurs; k++) {
+    const s = spurs[k];
+    const lit = vclamp((Math.cos(s.ang) * lx + Math.sin(s.ang) * ly) * 0.5 + 0.5);
+    const rg = ctx.createLinearGradient(ax, ay, s.midX, s.midY);
+    const rc = lit > 0.45 ? litSnow : shSnow;
+    rg.addColorStop(0, "rgba(" + q8(rc) + "," + ((0.42 + 0.35 * lit) * a).toFixed(2) + ")");
+    rg.addColorStop(1, "rgba(" + q8(rc) + ",0)");
+    ctx.strokeStyle = rg;
+    ctx.lineWidth = Math.max(0.7, r * 0.065);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(s.midX, s.midY);
+    ctx.stroke();
   }
+  ctx.restore();
+
+  // 5. Summit-specific top shape: caldera ice-cap rim for Kilimanjaro, twin dome for Elbrus, bright alpine crown otherwise.
+  if (style === "caldera") {
+    blob(ctx, ax, ay, r * 0.34, r * 0.25, 0, q8(litSnow), 0.72 * a);
+    blob(ctx, ax - lx * r * 0.04, ay - ly * r * 0.04, r * 0.16, r * 0.12, 0, q8(shRock), 0.42 * a);
+  } else if (style === "twin") {
+    blob(ctx, ax - r * 0.16, ay + r * 0.02, r * 0.24, r * 0.19, 0, q8(litSnow), 0.75 * a);
+    blob(ctx, ax + r * 0.16, ay + r * 0.04, r * 0.21, r * 0.17, 0, q8(mix3(shSnow, litSnow, 0.7)), 0.68 * a);
+  } else {
+    blob(ctx, ax + lx * r * 0.03, ay + ly * r * 0.02, r * 0.18, r * 0.14, 0, q8(litSnow), 0.78 * a);
+  }
+
   return { x: ax, y: ay };
 }
 
@@ -3944,8 +4058,8 @@ function drawSummits(ctx: CanvasRenderingContext2D, V: View, hidden: boolean): b
       VOLCANO_MARKS.push({ i, x: o.x, y: o.y, r: Math.max(11, mr * 1.6) });
     });
   }
-  const r0 = Math.min(60, 7 * Math.pow(V.zoom, 0.62));
-  const det = vsmooth(1.5, 6, V.zoom);
+  const r0 = Math.min(68, 7.5 * Math.pow(V.zoom, 0.62));
+  const det = vsmooth(1.6, 6.5, V.zoom);
   for (let i = 0; i < SUMMITS.length; i++) {
     const m = SUMMITS[i];
     const o = place(V, SUMMIT_F[i], r0 * 4);
@@ -3955,44 +4069,45 @@ function drawSummits(ctx: CanvasRenderingContext2D, V: View, hidden: boolean): b
       VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y, r: Math.max(12, mr * 1.8) });
       continue;
     }
-    const r = r0 * (m.id === "everest" ? 1.15 : 1), h = r * m.h * 1.15;
-    const tilt = 0.22 + 0.25 * o.z;
-    const a = o.vis * (1 - 0.4 * vsmooth(150, 600, V.zoom));
+    const r = r0 * (m.id === "everest" ? 1.18 : 1);
+    const a = o.vis * (1 - 0.35 * vsmooth(150, 600, V.zoom));
     const seed = i * 1.7 + 0.4;
-    // ground shadow and soft footing
-    const sl = r * (0.5 + 0.8 * (1 - vclamp(o.sd)));
-    blob(ctx, o.x - o.lx * sl, o.y - o.ly * sl * 0.6 + r * 0.1, r * 1.5, r * 0.8, Math.atan2(-o.ly * 0.6, -o.lx) || 1e-3, "16,20,40", 0.45 * a * (1 - o.night));
-    blob(ctx, o.x, o.y, r * 1.7, r * 1.7 * Math.max(0.4, tilt), 0, m.snow > 0.7 ? "220,228,240" : "96,88,80", 0.4 * a * (1 - 0.6 * o.night));
-    const flat = m.id === "kilimanjaro" ? 0.28 : m.id === "elbrus" ? 0.08 : 0;
-    const cloud = q8(mix3([250, 252, 255], [70, 84, 120], o.night * 0.8));
+    const style = m.id === "kilimanjaro" ? "caldera" : m.id === "elbrus" ? "twin" : "sharp";
+    const cloud = q8(mix3([246, 250, 255], [70, 86, 124], o.night * 0.82));
     const wd = m.dir;
-    const wisps = (front: boolean) => {
-      if (det < 0.05) return;
-      for (let k = 0; k < 4; k++) {
-        if ((k % 2 === 0) !== front) continue;
-        const life = (V.t * 0.05 + k / 4 + seed) % 1;
-        const wx = o.x + wd * (life - 0.5) * r * 4, wy = o.y - h * (0.3 + 0.12 * k) + (front ? r * 0.25 : -r * 0.1);
-        blob(ctx, wx, wy, r * 0.9, r * 0.26, 0, cloud, 0.5 * a * det * Math.sin(life * Math.PI));
-      }
-    };
-    wisps(false);
-    if (m.id !== "kilimanjaro" && det > 0.05) {
-      drawPeak(ctx, o.x - r * 0.75, o.y - r * 0.05, r * 0.65, h * 0.55, tilt, m.snow * 0.8, seed + 3, o.lx, o.ly, o.night, a * det, 0);
-      drawPeak(ctx, o.x + r * 0.8, o.y + r * 0.05, r * 0.6, h * (m.id === "elbrus" ? 0.9 : 0.5), tilt, m.snow * 0.8, seed + 5, o.lx, o.ly, o.night, a * det, flat);
+
+    // Subtle secondary shoulder ridges at close zoom so the massif blends into its mountain range.
+    if (m.id !== "kilimanjaro" && det > 0.08) {
+      drawMassif(ctx, o.x - r * 0.85, o.y + r * 0.12, r * 0.56, o.z, m.snow * 0.78, seed + 3.1, o.lx, o.ly, o.night, a * det * 0.75, "sharp");
+      drawMassif(ctx, o.x + r * 0.82, o.y + r * 0.18, r * 0.52, o.z, m.snow * 0.75, seed + 5.7, o.lx, o.ly, o.night, a * det * 0.72, "sharp");
     }
-    const top = drawPeak(ctx, o.x, o.y, r, h, tilt, m.snow, seed, o.lx, o.ly, o.night, a, flat);
-    // wind-blown snow plume / banner cloud
-    const np = Math.round((6 + 12 * det) * Math.min(1.3, m.wind));
-    const len = r * 1.9 * m.wind;
+    const top = drawMassif(ctx, o.x, o.y, r, o.z, m.snow, seed, o.lx, o.ly, o.night, a, style);
+
+    // Delicate, translucent wind-blown snow spindrift / banner cloud (no solid cigar streak).
+    const np = Math.round((5 + 8 * det) * Math.min(1.2, m.wind));
+    const len = r * 1.55 * m.wind;
     for (let k = 0; k < np; k++) {
-      const life = (V.t * 0.35 + k / np + seed) % 1;
-      const px = top.x + wd * life * len, py = top.y - life * r * 0.12 + Math.sin(life * 5 + V.t * 1.5 + k) * r * 0.06 * life + (vhash(k + seed) - 0.5) * r * 0.2 * life;
-      const pr = r * (0.1 + 0.32 * life) * (0.7 + 0.3 * m.wind);
-      blob(ctx, px, py + pr * 0.5, pr * 1.8, pr, 0, "70,90,130", 0.4 * Math.min(1, m.wind) * a * (1 - life));
-      blob(ctx, px, py, pr * 1.7, pr, 0, cloud, Math.min(1, 0.75 * m.wind) * a * (1 - life) * Math.min(1, life * 8));
+      const life = (V.t * 0.28 + k / np + seed) % 1;
+      const spread = 0.25 + 0.85 * life;
+      const px = top.x + wd * life * len;
+      const py = top.y - life * r * 0.08 + Math.sin(life * 5.2 + V.t * 1.2 + k) * r * 0.09 * life + (vhash(k * 1.9 + seed) - 0.5) * r * 0.28 * life;
+      const pr = r * (0.09 + 0.28 * spread) * (0.7 + 0.25 * m.wind);
+      const fadeP = Math.sin(life * Math.PI) * (1 - life * 0.35);
+      blob(ctx, px, py + pr * 0.4, pr * 1.6, pr * 0.78, 0, "58,78,118", 0.22 * Math.min(1, m.wind) * a * fadeP);
+      blob(ctx, px, py, pr * 1.55, pr * 0.74, 0, cloud, Math.min(0.62, 0.48 * m.wind) * a * fadeP);
     }
-    wisps(true);
-    VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y - h * 0.4, r: Math.max(13, r * 1.1) });
+
+    // Soft valley cloud wisps drifting past the flanks at close zoom.
+    if (det > 0.1) {
+      for (let k = 0; k < 3; k++) {
+        const life = (V.t * 0.045 + k / 3 + seed) % 1;
+        const wx = o.x + wd * (life - 0.5) * r * 3.4;
+        const wy = o.y + (k - 1) * r * 0.32;
+        blob(ctx, wx, wy, r * 0.85, r * 0.24, 0, cloud, 0.26 * a * det * Math.sin(life * Math.PI));
+      }
+    }
+
+    VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y, r: Math.max(14, r * 0.95) });
     if (V.zoom < 150) live = true;
   }
   ctx.restore();
@@ -4066,62 +4181,95 @@ const onScr = (V: View, x: number, y: number, p: number) => x > -p && y > -p && 
 function drawWhales(ctx: CanvasRenderingContext2D, V: View): boolean {
   if (!WATER_ANIM || V.zoom > 150) return false;
   let live = false;
-  const det = vsmooth(2.5, 7, V.zoom);
+  const det = vsmooth(2.2, 6.5, V.zoom);
   const fade = 1 - vsmooth(100, 150, V.zoom);
-  const sz = Math.min(20, 2.4 + 3.2 * Math.log2(1 + V.zoom));
+  const sz = Math.min(22, 4.5 + 2.9 * Math.log2(1 + V.zoom));
   ctx.save();
   for (const pod of lifeNow().pods) {
     if (!pathOnScreen(pod.p, V.M, V.cx, V.cy, V.R, V.W, V.H, sz * 6)) continue;
-    const nW = det > 0.1 ? 3 : 1;
+    const nW = det > 0.12 ? 3 : 2;
+    // Strictly forward progress along migration/pod path (never swims backwards).
+    const u = ((V.t * 0.008 + pod.i * 0.31 + 0.38) % 1 + 1) % 1;
+    const uNext = Math.min(1, u + 0.025);
+    const uPrev = Math.max(0, u - 0.025);
+    const a0 = along(V, pod.p, u);
+    const b0 = along(V, pod.p, uNext > u + 0.005 ? uNext : uPrev);
+    const sg = uNext > u + 0.005 ? 1 : -1;
+    const ang = Math.atan2((b0.y - a0.y) * sg, (b0.x - a0.x) * sg);
+    const envU = vsmooth(0, 0.12, u) * vsmooth(1, 0.88, u);
+    const c = Math.cos(ang), s = Math.sin(ang);
     for (let w = 0; w < nW; w++) {
       const sd = pod.i * 3.1 + w * 1.7;
-      const u = 0.15 + 0.7 * (0.5 - 0.5 * Math.cos(V.t * 0.02 + pod.i));
-      const dirS = Math.sin(V.t * 0.02 + pod.i) >= 0 ? 1 : -1;
-      const a = along(V, pod.p, u), b = along(V, pod.p, u + 0.02 > 1 ? u - 0.02 : u + 0.02);
-      const sg = u + 0.02 > 1 ? -1 : 1;
-      const ang = Math.atan2((b.y - a.y) * sg * dirS, (b.x - a.x) * sg * dirS);
-      const off = [0, 1.5, -1.3][w] * sz * det, lag = [0, -2.2, -3.0][w] * sz * det;
-      const x = a.x - Math.sin(ang) * off + Math.cos(ang) * lag, y = a.y + Math.cos(ang) * off + Math.sin(ang) * lag;
-      if (a.z < 0.08 || !onScr(V, x, y, sz * 4)) continue;
-      const al = a.vis * fade * vsmooth(0, 0.1, u) * vsmooth(1, 0.9, u);
+      const spread = 0.55 + 0.45 * det;
+      const off = [0, 1.45, -1.3][w] * sz * spread;
+      const lag = [0, -2.0, -2.9][w] * sz * spread;
+      const x = a0.x - s * off + c * lag;
+      const y = a0.y + c * off + s * lag;
+      if (a0.z < 0.08 || !onScr(V, x, y, sz * 4)) continue;
+      const al = a0.vis * fade * envU * (1 - 0.55 * a0.night);
+      if (al < 0.02) continue;
       live = true;
-      const cyc = (V.t / 12 + w * 0.3 + vhash(sd * 2) * 0.1) % 1;
-      const up = vsmooth(0.02, 0.12, cyc) * vsmooth(0.7, 0.62, cyc);
-      const c = Math.cos(ang), s = Math.sin(ang);
-      // soft shadow of the body under the surface
-      blob(ctx, x, y, sz * 1.6, sz * 0.7, ang || 1e-3, "8,24,40", (0.4 + 0.35 * det) * al);
-      if (det > 0.05) {
-        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-        ctx.strokeStyle = "#e8f8ff"; ctx.lineCap = "round"; ctx.lineWidth = Math.max(0.6, sz * 0.09);
-        const wg = ctx.createLinearGradient(sz * 0.8, 0, -sz * 2.2, 0);
-        wg.addColorStop(0, "rgba(230,248,255,0.7)"); wg.addColorStop(1, "rgba(230,248,255,0)");
-        ctx.strokeStyle = wg;
-        ctx.globalAlpha = 0.8 * al * det * (0.3 + 0.7 * up);
-        ctx.beginPath(); ctx.moveTo(-sz * 2.2, sz * 0.75); ctx.quadraticCurveTo(-sz * 0.3, sz * 0.4, sz * 0.9, 0); ctx.quadraticCurveTo(-sz * 0.3, -sz * 0.4, -sz * 2.2, -sz * 0.75); ctx.stroke();
-        ctx.fillStyle = pod.gray ? "#7d878c" : "#34495c";
-        if (up > 0.02) {
-          ctx.globalAlpha = 0.9 * al * det * up;
-          ctx.beginPath(); ctx.moveTo(sz, 0); ctx.bezierCurveTo(sz * 0.8, -sz * 0.42, -sz * 0.3, -sz * 0.36, -sz, 0); ctx.bezierCurveTo(-sz * 0.3, sz * 0.36, sz * 0.8, sz * 0.42, sz, 0); ctx.fill();
-          ctx.strokeStyle = "rgba(220,240,255,0.35)"; ctx.lineWidth = 0.7; ctx.stroke();
-          ctx.fillStyle = "rgba(210,230,245,0.4)";
-          ctx.beginPath(); ctx.ellipse(sz * 0.1, -sz * 0.08, sz * 0.5 * up, sz * 0.07, 0, 0, TAU); ctx.fill();
-        }
-        // occasional fluke on the dive
-        const fl = vsmooth(0.64, 0.7, cyc) * vsmooth(0.86, 0.8, cyc);
-        if (fl > 0.02 && (w === 1 || Math.floor(V.t / 9 + vhash(sd * 2)) % 2 === 0)) {
-          ctx.globalAlpha = 0.95 * al * det * fl; ctx.fillStyle = pod.gray ? "#6c767c" : "#34495c";
-          const fw = sz * 0.6 * fl;
-          ctx.beginPath(); ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(-sz * 0.2, -fw * 0.6, -sz * 0.6, -fw); ctx.quadraticCurveTo(-sz * 0.55, -fw * 0.3, -sz * 0.4, 0);
-          ctx.quadraticCurveTo(-sz * 0.55, fw * 0.3, -sz * 0.6, fw); ctx.quadraticCurveTo(-sz * 0.2, fw * 0.6, 0, 0); ctx.fill();
-        }
-        ctx.restore();
+      const cyc = (V.t / 10 + w * 0.33 + vhash(sd * 2) * 0.15) % 1;
+      const up = vsmooth(0.02, 0.12, cyc) * vsmooth(0.76, 0.66, cyc);
+
+      // Soft underwater shadow
+      blob(ctx, x, y, sz * 1.5, sz * 0.62, ang || 1e-3, "6,20,38", (0.36 + 0.32 * det) * al);
+
+      // Sunlit sea-surface V-wake shimmer (tasteful & noticeable even at default globe view!)
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      const wakeLen = sz * (3.1 - 0.6 * det);
+      const wg = ctx.createLinearGradient(sz * 0.9, 0, -wakeLen, 0);
+      wg.addColorStop(0, "rgba(232,250,255," + (0.82 + 0.12 * det).toFixed(2) + ")");
+      wg.addColorStop(0.55, "rgba(195,238,255," + (0.46 + 0.10 * det).toFixed(2) + ")");
+      wg.addColorStop(1, "rgba(195,238,255,0)");
+      ctx.strokeStyle = wg;
+      ctx.lineCap = "round";
+      ctx.lineWidth = Math.max(1.1, sz * (0.18 - 0.07 * det));
+      ctx.globalAlpha = al * (0.65 + 0.35 * up);
+      ctx.beginPath();
+      ctx.moveTo(-wakeLen, sz * 0.82);
+      ctx.quadraticCurveTo(-sz * 0.25, sz * 0.42, sz * 0.85, 0);
+      ctx.quadraticCurveTo(-sz * 0.25, -sz * 0.42, -wakeLen, -sz * 0.82);
+      ctx.stroke();
+
+      // Whale back: slender sunlit slate silhouette at globe view, full sculptural body when zoomed in.
+      const bodyCol = pod.gray ? "#88969e" : "#425f78";
+      const hiCol = pod.gray ? "rgba(225,240,248,0.58)" : "rgba(210,238,255,0.55)";
+      if (up > 0.02) {
+        ctx.fillStyle = bodyCol;
+        ctx.globalAlpha = (0.72 + 0.22 * det) * al * up;
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.95, 0);
+        ctx.bezierCurveTo(sz * 0.75, -sz * 0.40, -sz * 0.3, -sz * 0.34, -sz * 0.95, 0);
+        ctx.bezierCurveTo(-sz * 0.3, sz * 0.34, sz * 0.75, sz * 0.40, sz * 0.95, 0);
+        ctx.fill();
+        ctx.fillStyle = hiCol;
+        ctx.beginPath();
+        ctx.ellipse(sz * 0.12, -sz * 0.07, sz * 0.48 * up, sz * 0.09, 0, 0, TAU);
+        ctx.fill();
       }
-      // spout
-      const sp = (cyc - 0.1) / 0.3;
+      // Diving tail fluke at close zoom
+      const fl = vsmooth(0.68, 0.74, cyc) * vsmooth(0.90, 0.84, cyc);
+      if (det > 0.12 && fl > 0.02 && (w === 1 || Math.floor(V.t / 9 + vhash(sd * 2)) % 2 === 0)) {
+        ctx.globalAlpha = 0.92 * al * det * fl;
+        ctx.fillStyle = pod.gray ? "#6c767c" : "#34495c";
+        const fw = sz * 0.6 * fl;
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-sz * 0.2, -fw * 0.6, -sz * 0.6, -fw); ctx.quadraticCurveTo(-sz * 0.55, -fw * 0.3, -sz * 0.4, 0);
+        ctx.quadraticCurveTo(-sz * 0.55, fw * 0.3, -sz * 0.6, fw); ctx.quadraticCurveTo(-sz * 0.2, fw * 0.6, 0, 0); ctx.fill();
+      }
+      ctx.restore();
+
+      // Misty blow / spout (clearly legible at globe view as a tiny sunlit vapor puff)
+      const sp = (cyc - 0.08) / 0.36;
       if (sp > 0 && sp < 1) {
-        const bx = x + c * sz * 0.6, by = y + s * sz * 0.6;
-        for (let k = 0; k < 3; k++) blob(ctx, bx + (k - 1) * sz * 0.2 * sp, by - sp * sz * (0.5 + 0.35 * k), sz * (0.25 + 0.45 * sp), sz * (0.3 + 0.5 * sp), 0, "240,248,255", (0.5 + 0.35 * det) * al * (1 - sp));
+        const bx = x + c * sz * 0.58, by = y + s * sz * 0.58;
+        const mistA = (0.58 + 0.28 * det) * al * Math.sin(sp * Math.PI);
+        for (let k = 0; k < 3; k++) {
+          blob(ctx, bx + (k - 1) * sz * 0.22 * sp, by - sp * sz * (0.55 + 0.38 * k), sz * (0.28 + 0.48 * sp), sz * (0.32 + 0.52 * sp), 0, "235,248,255", mistA);
+        }
       }
     }
   }
@@ -7045,6 +7193,7 @@ export default function WorldMap() {
     const M = quatToMat(g.q);
     VIEW_W = W; VIEW_H = H;
     if (g.zoom > 2.5 && !DETAIL_STATE && !DETAIL_TRIED) { DETAIL_TRIED = true; loadDetail(); }
+    if (!RIVERS_STATE) loadRivers(() => { drawGlobeRef.current(0); });
     updateDetailLOD(R);
     const fullCover = R > Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + 6;
 
@@ -7276,7 +7425,9 @@ export default function WorldMap() {
     if (g.zoom < 24) drawCurrents(ctx, M, cx, cy, R, W, H, g.zoom, dark, dialRef.current.tab === "waters" ? 1.4 : 1);
     {
       const wgP = activeWaterGroup();
+      const qzP = quizRef.current;
       if (wgP) drawRiverPlumes(ctx, WATER_POOLS[wgP], M, cx, cy, R, W, H, g.zoom, dark);
+      else if (!qzP && WATER_ANIM) drawRiverPlumes(ctx, WATER_POOLS.rivers, M, cx, cy, R, W, H, g.zoom, dark);
     }
 
     const view: View = { M, cx, cy, R, W, H, zoom: g.zoom, sun: getSubsolarVec(Date.now()), dn: dayNightRef.current, dark, t: waterClock() };
@@ -7752,9 +7903,22 @@ export default function WorldMap() {
       ctx.stroke();
     }
 
-    // 12b. Major Bodies of Water (Oceans, Seas & 3D Glowing Rivers) when Waters tab/quiz is active
+    // 12b. Major Bodies of Water (Oceans, Seas & Realistic Flowing Rivers)
+    // v30: rivers also appear on the normal globe (subtle static with Terra Viva off, full animated with it on; hidden during country quizzes).
     const wgActive = activeWaterGroup();
     riverLiveRef.current = false;
+    if (!wgActive && !qz) {
+      const rPool = WATER_POOLS.rivers;
+      ctx.save();
+      if (!fullCover) { ctx.beginPath(); ctx.arc(cx, cy, R - 0.5, 0, TAU); ctx.clip(); }
+      for (let k = 0; k < rPool.length; k++) {
+        const idx = rPool[k];
+        if (WATER_FEATURES[idx].xyz) {
+          if (drawRiver(ctx, idx, M, cx, cy, R, W, H, g.zoom, dark, sunVec, dnOn, 0, allLand, !WATER_ANIM)) riverLiveRef.current = true;
+        }
+      }
+      ctx.restore();
+    }
     if (wgActive) {
       const wPool = WATER_POOLS[wgActive];
       const isWaterQuiz = !!qz && qz.mode.kind === "waters";
