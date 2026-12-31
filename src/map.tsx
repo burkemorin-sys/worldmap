@@ -825,7 +825,8 @@ function saveHaptics(on: boolean) {
   try { window.localStorage.setItem(HAPTICS_KEY, on ? "1" : "0"); } catch { /* ignore */ }
 }
 let _hapticLabel: HTMLLabelElement | null = null;
-function fireHaptic(kind: "tap" | "good" | "stamp", enabled: boolean) {
+function fireHaptic(kind: "tap" | "good" | "stamp", enabled: boolean, snd?: SndKind | "none") {
+  if (snd !== "none") playSound(snd || (kind === "good" ? "good" : kind === "stamp" ? "sparkle" : "tap"));
   if (!enabled || typeof window === "undefined") return;
   try {
     const nav = window.navigator as Navigator & { vibrate?: (p: number | number[]) => boolean };
@@ -6776,6 +6777,219 @@ function CompassSelector(p: CompassProps) {
   );
 }
 
+// ================= v34: Sound design (all synthesized with the Web Audio API; no audio files) =================
+// Quiz effects: soft chime (correct), gentle low thunk (miss), rising sparkle (mastery / passport stamp),
+// small fanfare (Daily 5, review session, head-to-head finish), subtle UI tap.
+// Ambient Terra Viva soundscape: ocean waves, wind, and a low volcanic rumble, crossfaded by view and zoom.
+const SOUND_KEY = "worldmap.sound.v1";
+function loadSound(): boolean { try { return window.localStorage.getItem(SOUND_KEY) !== "0"; } catch { return true; } }
+function saveSound(on: boolean) { try { window.localStorage.setItem(SOUND_KEY, on ? "1" : "0"); } catch { /* ignore */ } }
+type SndKind = "tap" | "good" | "miss" | "sparkle" | "fanfare";
+const TN_SOUND = {
+  on: true,
+  unlocked: false,
+  ctx: null as AudioContext | null,
+  master: null as GainNode | null,
+  amb: null as { wave: GainNode; wind: GainNode; rumble: GainNode } | null,
+  noise: null as AudioBuffer | null,
+  hidden: false,
+  log: [] as string[],
+};
+function tnNote(msg: string) { TN_SOUND.log.push(msg); if (TN_SOUND.log.length > 40) TN_SOUND.log.shift(); }
+
+function tnMakeNoise(ctx: AudioContext): AudioBuffer {
+  const len = Math.floor(ctx.sampleRate * 4);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913;
+    d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11; // pink-ish noise, soft
+  }
+  // crossfade the loop seam
+  const f = Math.floor(ctx.sampleRate * 0.25);
+  for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i] * k + d[len - f + i] * (1 - k); }
+  return buf;
+}
+
+function tnBuildAmbient(ctx: AudioContext, master: GainNode) {
+  const noise = TN_SOUND.noise || (TN_SOUND.noise = tnMakeNoise(ctx));
+  const mk = (type: BiquadFilterType, freq: number, q: number) => {
+    const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
+    const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = freq; flt.Q.value = q;
+    const g = ctx.createGain(); g.gain.value = 0;
+    src.connect(flt); flt.connect(g); g.connect(master); src.start();
+    return { src, flt, g };
+  };
+  // Ocean: low, slowly swelling filtered noise (wave wash)
+  const wave = mk("lowpass", 520, 0.7);
+  const swell = ctx.createOscillator(); swell.frequency.value = 0.11;
+  const swellAmt = ctx.createGain(); swellAmt.gain.value = 190;
+  swell.connect(swellAmt); swellAmt.connect(wave.flt.frequency);
+  const swellG = ctx.createOscillator(); swellG.frequency.value = 0.085;
+  const swellGA = ctx.createGain(); swellGA.gain.value = 0.0;
+  swellG.connect(swellGA); swellGA.connect(wave.g.gain);
+  swell.start(); swellG.start();
+  // Wind: airy band of noise with a slow drift
+  const wind = mk("bandpass", 620, 0.55);
+  const drift = ctx.createOscillator(); drift.frequency.value = 0.06;
+  const driftA = ctx.createGain(); driftA.gain.value = 160;
+  drift.connect(driftA); driftA.connect(wind.flt.frequency); drift.start();
+  // Rumble: very low noise for nearby eruptions
+  const rumble = mk("lowpass", 85, 1.1);
+  const rg = ctx.createOscillator(); rg.frequency.value = 0.7;
+  const rgA = ctx.createGain(); rgA.gain.value = 0;
+  rg.connect(rgA); rgA.connect(rumble.g.gain); rg.start();
+  (wave.g as GainNode & { _swell?: GainNode })._swell = swellGA;
+  (rumble.g as GainNode & { _swell?: GainNode })._swell = rgA;
+  TN_SOUND.amb = { wave: wave.g, wind: wind.g, rumble: rumble.g };
+}
+
+// Create/resume the AudioContext. Only ever called from a user gesture.
+function tnUnlockAudio() {
+  try {
+    if (!TN_SOUND.ctx) {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      // "ambient" lets the iPhone silent switch mute Web Audio, and mixes with other audio.
+      try { const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession; if (s) s.type = "ambient"; } catch { /* ignore */ }
+      const ctx = new AC();
+      const master = ctx.createGain(); master.gain.value = TN_SOUND.on ? 1 : 0;
+      master.connect(ctx.destination);
+      TN_SOUND.ctx = ctx; TN_SOUND.master = master;
+      tnNote("created");
+    }
+    if (TN_SOUND.ctx.state !== "running") TN_SOUND.ctx.resume().catch(() => { /* ignore */ });
+    TN_SOUND.unlocked = true;
+  } catch { /* ignore */ }
+}
+function tnInstallUnlock() {
+  if (typeof window === "undefined") return;
+  TN_SOUND.on = loadSound();
+  const h = () => { tnUnlockAudio(); };
+  window.addEventListener("pointerdown", h, { capture: true, passive: true });
+  window.addEventListener("touchend", h, { capture: true, passive: true });
+  window.addEventListener("keydown", h, { capture: true });
+  document.addEventListener("visibilitychange", () => {
+    TN_SOUND.hidden = document.hidden;
+    const ctx = TN_SOUND.ctx;
+    if (!ctx) return;
+    if (document.hidden) ctx.suspend().catch(() => { /* ignore */ });
+    else if (TN_SOUND.unlocked) ctx.resume().catch(() => { /* ignore */ });
+  });
+}
+function tnSetSound(on: boolean) {
+  TN_SOUND.on = on; saveSound(on);
+  const ctx = TN_SOUND.ctx, m = TN_SOUND.master;
+  if (ctx && m) m.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.05);
+}
+
+function tnTone(ctx: AudioContext, out: AudioNode, type: OscillatorType, f0: number, f1: number, t0: number, dur: number, peak: number, attack = 0.012) {
+  const o = ctx.createOscillator(); o.type = type;
+  o.frequency.setValueAtTime(f0, t0);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(out);
+  o.start(t0); o.stop(t0 + dur + 0.03);
+}
+
+let tnLastTap = 0;
+function playSound(kind: SndKind) {
+  const ctx = TN_SOUND.ctx, master = TN_SOUND.master;
+  if (!TN_SOUND.on || !TN_SOUND.unlocked || !ctx || !master || ctx.state !== "running" || document.hidden) return;
+  try {
+    const t = ctx.currentTime + 0.005;
+    // gentle tone shaping: a soft lowpass keeps everything warm
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = kind === "miss" ? 700 : 5200; lp.Q.value = 0.5;
+    lp.connect(master);
+    if (kind === "tap") {
+      if (t - tnLastTap < 0.05) return;
+      tnLastTap = t;
+      tnTone(ctx, lp, "sine", 1320, 1180, t, 0.07, 0.035, 0.004);
+    } else if (kind === "good") {
+      // soft two-note chime (E5 -> B5) with a faint octave shimmer
+      tnTone(ctx, lp, "sine", 659.25, 659.25, t, 0.55, 0.11, 0.008);
+      tnTone(ctx, lp, "sine", 987.77, 987.77, t + 0.09, 0.7, 0.09, 0.008);
+      tnTone(ctx, lp, "triangle", 1975.5, 1975.5, t + 0.09, 0.35, 0.012, 0.01);
+    } else if (kind === "miss") {
+      // gentle low thunk, never harsh
+      tnTone(ctx, lp, "sine", 165, 92, t, 0.26, 0.16, 0.006);
+      tnTone(ctx, lp, "triangle", 110, 70, t, 0.2, 0.04, 0.006);
+    } else if (kind === "sparkle") {
+      const notes = [783.99, 987.77, 1174.66, 1567.98, 1975.53];
+      notes.forEach((f, i) => {
+        tnTone(ctx, lp, "sine", f, f, t + i * 0.065, 0.6, 0.07, 0.006);
+        tnTone(ctx, lp, "triangle", f * 2, f * 2, t + i * 0.065, 0.25, 0.01, 0.006);
+      });
+    } else if (kind === "fanfare") {
+      const seq: [number, number][] = [[523.25, 0], [659.25, 0.13], [783.99, 0.26], [1046.5, 0.4]];
+      seq.forEach(([f, dt]) => { tnTone(ctx, lp, "triangle", f, f, t + dt, 0.45, 0.055, 0.012); tnTone(ctx, lp, "sine", f, f, t + dt, 0.45, 0.06, 0.012); });
+      [523.25, 659.25, 783.99, 1046.5].forEach((f) => tnTone(ctx, lp, "sine", f, f, t + 0.56, 1.3, 0.05, 0.03));
+    }
+    tnNote(kind);
+  } catch { /* ignore */ }
+}
+
+function tnCenterIsLand(lon: number, lat: number): boolean {
+  for (let k = 0; k < GLOBE_COUNTRIES.length; k++) {
+    const c = GLOBE_COUNTRIES[k];
+    if (lon < c.minLon || lon > c.maxLon || lat < c.minLat || lat > c.maxLat) continue;
+    for (let j = 0; j < c.rings.length; j++) {
+      const rg = c.rings[j];
+      if (lon < rg.minLon || lon > rg.maxLon || lat < rg.minLat || lat > rg.maxLat) continue;
+      if (pointInRingLL(lon, lat, rg.ll, rg.n)) return true;
+    }
+  }
+  return false;
+}
+
+// Called ~4x per second. Computes target ambient levels and glides toward them.
+function tnUpdateAmbient(viva: boolean, inQuiz: boolean, q: Quat, zoom: number, selVolcano: number | null) {
+  const ctx = TN_SOUND.ctx, master = TN_SOUND.master;
+  if (!ctx || !master || !TN_SOUND.unlocked) return;
+  const active = viva && TN_SOUND.on && !inQuiz && !document.hidden;
+  if (!TN_SOUND.amb) { if (!active) return; try { tnBuildAmbient(ctx, master); } catch { return; } }
+  const amb = TN_SOUND.amb; if (!amb) return;
+  let waveT = 0, windT = 0, rumbleT = 0;
+  if (active) {
+    const M = quatToMat(q);
+    const cLat = Math.asin(Math.max(-1, Math.min(1, M.m21))) * RAD;
+    const cLon = Math.atan2(M.m20, M.m22) * RAD;
+    const land = tnCenterIsLand(cLon, cLat);
+    // Zoom: 1 = whole globe. Zoomed out, the globe is surrounded by ocean, so waves are present but soft.
+    const zOut = Math.max(0, Math.min(1, (3.2 - zoom) / 2.2));
+    const oceanAmt = land ? 0.25 + 0.35 * zOut : 0.7 + 0.3 * zOut;
+    waveT = 0.075 * oceanAmt * (zoom < 1 ? 0.8 : 1);
+    windT = 0.028 * (land ? 1 : 0.55) * (0.7 + 0.3 * Math.min(1, zoom / 4));
+    const t = performance.now() * 0.001;
+    const cv = lonLatVec(cLon, cLat);
+    let best = 0;
+    for (let i = 0; i < VOLCANOES.length; i++) {
+      const st = volcanoState(i, t);
+      const inten = st.phase === "erupt" ? st.env : st.phase === "linger" ? 0.35 * st.linger : st.phase === "precursor" ? 0.15 * st.pre : 0;
+      if (inten <= 0) continue;
+      const P = VOLCANO_VECS[i].P;
+      const facing = P[0] * cv[0] + P[1] * cv[1] + P[2] * cv[2]; // 1 = at view center
+      let near = Math.max(0, (facing - 0.55) / 0.45);
+      near = near * near * (3 - 2 * near);
+      if (selVolcano === i) near = Math.max(near, 0.9);
+      best = Math.max(best, inten * near);
+    }
+    rumbleT = 0.16 * best * Math.min(1.3, 0.6 + zoom * 0.2);
+  }
+  const tc = 0.9;
+  amb.wave.gain.setTargetAtTime(waveT, ctx.currentTime, tc);
+  amb.wind.gain.setTargetAtTime(windT, ctx.currentTime, tc);
+  amb.rumble.gain.setTargetAtTime(rumbleT, ctx.currentTime, tc * 0.7);
+  const ws = (amb.wave as GainNode & { _swell?: GainNode })._swell; if (ws) ws.gain.setTargetAtTime(waveT * 0.45, ctx.currentTime, tc);
+  const rs = (amb.rumble as GainNode & { _swell?: GainNode })._swell; if (rs) rs.gain.setTargetAtTime(rumbleT * 0.25, ctx.currentTime, tc);
+}
+const SOUND_LABEL = [["Sound on", "Sound off"], ["Sonido activado", "Sonido desactivado"], ["Som ativado", "Som desativado"], ["Son activé", "Son désactivé"], ["Ton an", "Ton aus"], ["声音开", "声音关"]];
+
 export default function WorldMap() {
   const theme = useGrokTheme();
   const dark = theme.kind === "dark";
@@ -6792,6 +7006,7 @@ export default function WorldMap() {
   const [dayNight, setDayNightState] = useState<boolean>(loadDayNight);
   const dayNightRef = useRef<boolean>(dayNight);
   dayNightRef.current = dayNight;
+  useEffect(() => { tnInstallUnlock(); }, []);
   const [viva, setVivaState] = useState<boolean>(loadViva);
   WATER_ANIM = viva;
   const [vivaToast, setVivaToast] = useState<boolean>(false);
@@ -6801,6 +7016,12 @@ export default function WorldMap() {
     const next = !viva; WATER_ANIM = next; saveViva(next); setVivaState(next);
     setVivaToast(true); window.clearTimeout(vivaToastT.current); vivaToastT.current = window.setTimeout(() => setVivaToast(false), 1800);
   };
+  useEffect(() => {
+    const tick = () => { const g = globeRef.current; tnUpdateAmbient(viva, !!quizRef.current, g.q, g.zoom, selectedVolcanoRef.current); };
+    tick();
+    const id = window.setInterval(tick, 300);
+    return () => window.clearInterval(id);
+  }, [viva]);
   const toggleDayNight = () => { setDayNightState((d) => { const next = !d; dayNightRef.current = next; saveDayNight(next); return next; }); };
   const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
   const [starship, setStarshipState] = useState<{ pad: StarshipPad; startMs: number; phaseLabel: string } | null>(null);
@@ -6891,6 +7112,8 @@ export default function WorldMap() {
   const setPromptMode = (p: QuizPromptMode) => { promptModeRef.current = p; setPromptModeState(p); savePromptMode(p); };
   const [haptics, setHapticsState] = useState<boolean>(loadHaptics);
   const hapticsRef = useRef<boolean>(haptics);
+  const [soundOn, setSoundOn] = useState<boolean>(loadSound);
+  const toggleSound = () => { setSoundOn((s) => { const n = !s; tnSetSound(n); if (n) { tnUnlockAudio(); playSound("tap"); } fireHaptic("tap", hapticsRef.current, "none"); return n; }); };
   const toggleHaptics = () => { setHapticsState((h) => { const n = !h; hapticsRef.current = n; saveHaptics(n); if (n) fireHaptic("tap", true); return n; }); };
 
   const [quiz, setQuizState] = useState<QuizState | null>(null);
@@ -7048,6 +7271,7 @@ export default function WorldMap() {
         const m0 = masteryRef.current;
         const { next: m1, newlyMastered } = applyMasteryResult(m0, key, true);
         if (m1 !== m0) setMastery(m1);
+        if (newlyMastered) playSound("sparkle");
         if (newlyMastered) {
           const worldWas = countMastered(m0, QUIZ_POOL), worldNow = countMastered(m1, QUIZ_POOL);
           if (worldWas < QUIZ_POOL.length && worldNow === QUIZ_POOL.length) showStampCelebration({ kind: "world", date: todayLocalISO(0) });
@@ -7072,7 +7296,7 @@ export default function WorldMap() {
       setQuiz(null); setSelected(null); setHover(null);
       switchProfile(g.origin, true);
       setH2h({ ...g, turn: next, done: true, winners });
-      fireHaptic("stamp", hapticsRef.current);
+      fireHaptic("stamp", hapticsRef.current, "fanfare");
       return;
     }
     setQuiz(null); setSelected(null); setHover(null);
@@ -7275,7 +7499,7 @@ export default function WorldMap() {
         setQuiz(null); setSelected(null); setHover(null);
         flightArcRef.current = null; lastQuizStopRef.current = null;
         setReviewSummary({ remembered, total: list.length, tomorrow: countDueOn(rNext, todayLocalISO(1)), streak: rNext.streak, best: rNext.best, learn: mode.kind === "learn" });
-        fireHaptic("stamp", hapticsRef.current);
+        fireHaptic("stamp", hapticsRef.current, "fanfare");
         return;
       }
       const item = list[rIdx];
@@ -7303,6 +7527,7 @@ export default function WorldMap() {
         flightArcRef.current = null;
         lastQuizStopRef.current = null;
         setDailySummary({ score: finalScore, total: dailyList.length, streak: dNext.streak, best: dNext.best });
+        playSound("fanfare");
         return;
       }
       target = dailyList[dailyIdx];
@@ -7480,6 +7705,7 @@ export default function WorldMap() {
       const m0 = masteryRef.current;
       const { next: m1, newlyMastered } = applyMasteryResult(m0, key, firstTry);
       setMastery(m1);
+      if (newlyMastered) playSound("sparkle");
       if (newlyMastered) {
         const nowDate = todayLocalISO(0);
         const worldWas = countMastered(m0, QUIZ_POOL);
@@ -7545,7 +7771,7 @@ export default function WorldMap() {
       finishCorrect();
       return;
     }
-    fireHaptic("tap", hapticsRef.current);
+    fireHaptic("tap", hapticsRef.current, "miss");
     const tries = q.tries + 1;
     const wc = q.wrongChoices ? [...q.wrongChoices, ci] : [ci];
     setQuiz({ ...q, tries, wrongChoices: wc });
@@ -7567,7 +7793,7 @@ export default function WorldMap() {
     quizRef.current = qUpd;
     setQuiz(qUpd);
     if (ok) { focusCountry(winner); finishCorrect(); }
-    else { fireHaptic("tap", hapticsRef.current); revealAnswer(); }
+    else { fireHaptic("tap", hapticsRef.current, "miss"); revealAnswer(); }
   };
 
   const quizTap = (hit: number | null) => {
@@ -7591,7 +7817,7 @@ export default function WorldMap() {
       }
     }
     if (q.prompt !== "neighbors" && hit === q.target) { finishCorrect(); return; }
-    fireHaptic("tap", hapticsRef.current);
+    fireHaptic("tap", hapticsRef.current, "miss");
     const tries = q.tries + 1;
     setQuiz({ ...q, tries });
     flashKey.current += 1;
@@ -10757,6 +10983,25 @@ export default function WorldMap() {
             {!clouds && <path d="M4 4l16 16" strokeWidth="2.1" />}
           </svg>
         </button>
+          <button
+            aria-label={SOUND_LABEL[lang === "en" ? 0 : (li ?? 0) + 1][soundOn ? 0 : 1]}
+            aria-pressed={soundOn}
+            title={SOUND_LABEL[lang === "en" ? 0 : (li ?? 0) + 1][soundOn ? 0 : 1]}
+            data-sound-btn
+            className="wm-ctl"
+            onClick={toggleSound}
+            style={{
+               ...btnStyle, width: 40, height: 38, borderRadius: 0, boxShadow: "none", backdropFilter: "none", WebkitBackdropFilter: "none", background: "transparent", borderTop: "1px solid " + P.btnEdge, borderLeft: "none", borderRight: "none", borderBottom: "none",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              color: soundOn ? (dark ? "#f5cb6c" : "#a86d08") : P.btnText,
+              opacity: soundOn ? 1 : 0.72,
+            }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4Z" fill={soundOn ? "currentColor" : "none"} />
+              {soundOn ? <><path d="M15.5 9a4 4 0 0 1 0 6" /><path d="M18 6.5a7.5 7.5 0 0 1 0 11" /></> : <path d="M16 9.5l5 5M21 9.5l-5 5" />}
+            </svg>
+          </button>
           </div>
         </div>
         <button aria-label={T.zoomIn} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom >= 6 ? 2.4 : 1.8, true)}>+</button>
