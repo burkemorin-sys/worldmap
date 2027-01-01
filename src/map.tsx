@@ -1437,6 +1437,108 @@ type CountriesPayload = { v: number; src: string; L: Record<string, string[]>; C
 let COUNTRIES_DATA: CountriesPayload | null = null;
 let COUNTRIES_STATE = 0; // 0 idle, 1 loading, 2 ready, -1 unavailable
 function loadCountriesJson(): Promise<CountriesPayload | null> { return fetch("countries.json").then((r) => (r.ok ? r.json() : null)).catch(() => null); }
+// v40: Real elevation heightmaps for the Seven Summits (AWS Terrain Tiles / Terrarium, 96x96 8-bit).
+type SummitDEMRaw = { id: string; km: number; min: number; max: number; d: string };
+type SummitsPayload = { v: number; n: number; src: string; s: Record<string, SummitDEMRaw> };
+type SummitDEM = {
+  id: string; n: number; km: number; min: number; max: number;
+  H: Float32Array; Gx: Float32Array; Gy: Float32Array; AO: Float32Array; M: Float32Array;
+  pkX: number; pkY: number;
+};
+type SummitStyle = {
+  s0: number; s1: number; glacier: number; shed: number; exag: number;
+  rockLit: RGB; rockSh: RGB; lowCol: RGB; lowEnd: number;
+  plain0?: number; plain1?: number; iceTint?: RGB;
+};
+const SUMMIT_STYLE: Record<string, SummitStyle> = {
+  everest:     { s0: 5350, s1: 6150, glacier: 0.55, shed: 0.65, exag: 2.25, rockLit: [148, 140, 130], rockSh: [58, 62, 74],  lowCol: [132, 120, 100], lowEnd: 4850 },
+  aconcagua:   { s0: 4650, s1: 5550, glacier: 0.52, shed: 0.48, exag: 2.45, rockLit: [152, 132, 112], rockSh: [66, 60, 62],  lowCol: [116, 122, 92],  lowEnd: 4250 },
+  denali:      { s0: 2150, s1: 3150, glacier: 0.65, shed: 0.52, exag: 2.35, rockLit: [122, 120, 118], rockSh: [48, 54, 66],  lowCol: [102, 110, 92],  lowEnd: 1700 },
+  kilimanjaro: { s0: 4920, s1: 5420, glacier: 0.30, shed: 0.25, exag: 2.65, rockLit: [134, 118, 102], rockSh: [56, 50, 48],  lowCol: [114, 118, 86],  lowEnd: 3200, plain0: 1350, plain1: 2350 },
+  elbrus:      { s0: 3650, s1: 4320, glacier: 0.55, shed: 0.35, exag: 2.30, rockLit: [142, 132, 118], rockSh: [62, 62, 72],  lowCol: [112, 116, 92],  lowEnd: 2800, plain0: 1720, plain1: 2450 },
+  vinson:      { s0: 1200, s1: 2150, glacier: 0.70, shed: 0.85, exag: 2.95, rockLit: [108, 112, 120], rockSh: [44, 52, 68],  lowCol: [188, 206, 224], lowEnd: 1400, iceTint: [152, 186, 226] },
+  puncakjaya:  { s0: 4400, s1: 4680, glacier: 0.20, shed: 0.35, exag: 2.40, rockLit: [142, 140, 134], rockSh: [56, 62, 64],  lowCol: [78, 106, 72],   lowEnd: 3500 },
+};
+const SUMMIT_DEMS: Record<string, SummitDEM> = {};
+let SUMMITS_STATE = 0; // 0 idle, 1 loading, 2 ready, -1 unavailable
+const SUMMIT_CBS: (() => void)[] = [];
+function decodeSummitDEM(n: number, raw: SummitDEMRaw): SummitDEM {
+  const bin = atob(raw.d);
+  const len = n * n;
+  const H = new Float32Array(len);
+  const span = Math.max(1, raw.max - raw.min);
+  let best = -1e9, bestI = n >> 1, bestJ = n >> 1;
+  for (let q = 0; q < len; q++) {
+    const h = raw.min + (bin.charCodeAt(q) / 255) * span;
+    H[q] = h;
+    if (h > best) { best = h; bestI = q % n; bestJ = (q / n) | 0; }
+  }
+  const cellM = (raw.km * 1000) / n;
+  const Gx = new Float32Array(len), Gy = new Float32Array(len);
+  for (let j = 0; j < n; j++) {
+    const ju = Math.max(0, j - 1), jd = Math.min(n - 1, j + 1);
+    for (let i = 0; i < n; i++) {
+      const il = Math.max(0, i - 1), ir = Math.min(n - 1, i + 1);
+      const q = j * n + i;
+      Gx[q] = (H[j * n + ir] - H[j * n + il]) / (2 * cellM);
+      Gy[q] = (H[jd * n + i] - H[ju * n + i]) / (2 * cellM);
+    }
+  }
+  // Separable 5-tap box blur for valley ambient occlusion
+  const tmp = new Float32Array(len), AO = new Float32Array(len), M = new Float32Array(len);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let d = -2; d <= 2; d++) s += H[j * n + Math.max(0, Math.min(n - 1, i + d))];
+      tmp[j * n + i] = s * 0.2;
+    }
+  }
+  const st = SUMMIT_STYLE[raw.id] || SUMMIT_STYLE.everest;
+  const aoScale = Math.max(220, span * 0.11);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let d = -2; d <= 2; d++) s += tmp[Math.max(0, Math.min(n - 1, j + d)) * n + i];
+      const q = j * n + i;
+      const h = H[q];
+      const diff = (h - s * 0.2) / aoScale;
+      AO[q] = Math.max(0.56, Math.min(1, 0.85 + diff * 0.26));
+      const u = ((i + 0.5) / n) * 2 - 1, v = ((j + 0.5) / n) * 2 - 1;
+      const rr = Math.hypot(u, v);
+      const hNorm = (h - raw.min) / span;
+      // Ridge-following feathered edge: valleys melt into the globe before high ridges do
+      const rEff = rr - 0.14 * (hNorm - 0.40);
+      const rt = Math.max(0, Math.min(1, (rEff - 0.44) / 0.50));
+      const rad = 1 - rt * rt * (3 - 2 * rt);
+      let baseFade = 1;
+      if (st.plain0 !== undefined && st.plain1 !== undefined) {
+        const bt = Math.max(0, Math.min(1, (h - st.plain0) / Math.max(1, st.plain1 - st.plain0)));
+        baseFade = bt * bt * (3 - 2 * bt);
+      } else {
+        // Let lower valleys softly reveal the globe's own terrain/color while ridges & peaks are crisp
+        const bt = Math.max(0, Math.min(1, (hNorm - 0.08) / 0.42));
+        baseFade = 0.12 + 0.88 * (bt * bt * (3 - 2 * bt));
+      }
+      M[q] = rad * baseFade;
+    }
+  }
+  return {
+    id: raw.id, n, km: raw.km, min: raw.min, max: raw.max, H, Gx, Gy, AO, M,
+    pkX: ((bestI + 0.5) / n) * 2 - 1, pkY: ((bestJ + 0.5) / n) * 2 - 1,
+  };
+}
+function loadSummits(onReady?: () => void) {
+  if (onReady && SUMMITS_STATE === 2) { onReady(); return; }
+  if (onReady) SUMMIT_CBS.push(onReady);
+  if (SUMMITS_STATE) return;
+  SUMMITS_STATE = 1;
+  fetch("summits.json").then((r) => (r.ok ? r.json() : null)).then((data: SummitsPayload | null) => {
+    if (!data || !data.s || !data.n) { SUMMITS_STATE = -1; return; }
+    for (const k of Object.keys(data.s)) SUMMIT_DEMS[k] = decodeSummitDEM(data.n, data.s[k]);
+    SUMMITS_STATE = 2;
+    while (SUMMIT_CBS.length) { const cb = SUMMIT_CBS.shift(); if (cb) cb(); }
+  }).catch(() => { SUMMITS_STATE = -1; });
+}
 function loadCountries(onReady?: () => void) {
   if (COUNTRIES_STATE) return;
   COUNTRIES_STATE = 1;
@@ -4169,134 +4271,95 @@ function atlasMark(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
   ctx.fillStyle = volcano ? "#8a3b22" : "#3b4654"; ctx.fill();
 }
 
-// One faceted peak: ridges run from the apex to a foreshortened base, each face lit by the sun.
-// v30: Top-down / oblique-relief alpine massif growing seamlessly out of the globe terrain.
-// v30.1: top-down snow-and-glacier massif. A height field of dendritic ridges is rendered to a small
-// offscreen canvas (one pixel per cell, lit by the globe's sun) and drawn scaled onto the terrain.
-type MassifStyle = "sharp" | "caldera" | "twin";
-const MASSIF_N = 88;
-const MASSIF_SPRITES: Record<string, HTMLCanvasElement> = {};
-function massifSprite(seed: number, style: MassifStyle, snow: number, lx: number, ly: number, night: number): HTMLCanvasElement | null {
-  const lq = Math.round(Math.atan2(ly, lx) / 0.2), nq = Math.round(night * 4);
-  const key = seed.toFixed(2) + "|" + style + "|" + snow.toFixed(2) + "|" + lq + "|" + nq;
-  const hit = MASSIF_SPRITES[key];
-  if (hit) return hit;
+// v40: Real-elevation hillshaded terrain patches for the Seven Summits.
+// Pre-rendered into a cached 96x96 offscreen canvas per summit, re-shaded only when the local sun vector shifts.
+type SummitCacheEntry = { key: string; cv: HTMLCanvasElement; img: ImageData };
+const SUMMIT_CACHE: Record<string, SummitCacheEntry> = {};
+function summitPatch(dem: SummitDEM, Lx: number, Ly: number, Lz: number, night: number, twi: number, dark: boolean): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
-  const N = MASSIF_N, cv = document.createElement("canvas");
-  cv.width = N; cv.height = N;
-  const c2 = cv.getContext("2d");
+  const azq = Math.round(Math.atan2(Ly, Lx) / 0.22);
+  const alq = Math.round(Lz / 0.16);
+  const nq = Math.round(night * 5);
+  const tq = Math.round(twi * 4);
+  const key = azq + "|" + alq + "|" + nq + "|" + tq + "|" + (dark ? 1 : 0);
+  let ent = SUMMIT_CACHE[dem.id];
+  if (ent && ent.key === key) return ent.cv;
+  const N = dem.n;
+  if (!ent) {
+    const cv = document.createElement("canvas");
+    cv.width = N; cv.height = N;
+    const c2 = cv.getContext("2d");
+    if (!c2) return null;
+    ent = { key: "", cv, img: c2.createImageData(N, N) };
+    SUMMIT_CACHE[dem.id] = ent;
+  }
+  const c2 = ent.cv.getContext("2d");
   if (!c2) return null;
-  const ang0 = lq * 0.2, Lx = Math.cos(ang0), Ly = Math.sin(ang0);
-  const rnd = (k: number) => vhash(seed * 3.17 + k * 1.913);
-  type Seg = { x0: number; y0: number; x1: number; y1: number; w: number; h: number };
-  const segs: Seg[] = [];
-  const peaks: [number, number, number][] = [[0, 0, 1]];
-  if (style === "twin") { peaks[0] = [-0.17, -0.02, 1]; peaks.push([0.19, 0.05, 0.9]); }
-  const nMain = style === "caldera" ? 9 : 6;
-  for (const [px, py, ph] of peaks) {
-    for (let k = 0; k < nMain; k++) {
-      const ang = (k / nMain) * TAU + (rnd(k + px * 7) - 0.5) * 0.7;
-      const len = (style === "caldera" ? 0.86 : 0.78) * (0.75 + 0.35 * rnd(k * 3 + 11 + px));
-      const bend = (rnd(k * 5 + 2) - 0.5) * 0.5;
-      const mx = px + Math.cos(ang + bend * 0.5) * len * 0.5, my = py + Math.sin(ang + bend * 0.5) * len * 0.5;
-      const ex = px + Math.cos(ang + bend) * len, ey = py + Math.sin(ang + bend) * len;
-      segs.push({ x0: px, y0: py, x1: mx, y1: my, w: 0.11, h: ph });
-      segs.push({ x0: mx, y0: my, x1: ex, y1: ey, w: 0.05, h: ph * 0.7 });
-      for (let s = 0; s < 2; s++) {
-        const t = 0.3 + 0.4 * s + 0.1 * rnd(k + s * 9);
-        const bx = px + (ex - px) * t, by = py + (ey - py) * t;
-        const side = (s + k) % 2 === 0 ? 1 : -1;
-        const ba = ang + side * (0.6 + 0.5 * rnd(k * 2 + s));
-        const bl = len * (0.28 + 0.2 * rnd(k + s * 4 + 20));
-        segs.push({ x0: bx, y0: by, x1: bx + Math.cos(ba) * bl, y1: by + Math.sin(ba) * bl, w: 0.04, h: ph * (0.62 - 0.2 * t) });
-      }
+  const st = SUMMIT_STYLE[dem.id] || SUMMIT_STYLE.everest;
+  const ang = azq * 0.22;
+  const lzr = Math.max(0.22, Math.min(0.95, alq * 0.16));
+  const lxy = Math.sqrt(Math.max(0.01, 1 - lzr * lzr));
+  const lx = Math.cos(ang) * lxy, ly = Math.sin(ang) * lxy, lz = lzr;
+  // Cool sky fill light from the opposite azimuth so shadowed alpine faces have crisp blue relief
+  const fl = Math.hypot(-lx * 0.75, -ly * 0.75, 0.72);
+  const fx = (-lx * 0.75) / fl, fy = (-ly * 0.75) / fl, fz = 0.72 / fl;
+  const nt = (nq / 5) * 0.86;
+  const tw = (tq / 4) * 0.55;
+  const snowLit0: RGB = mix3(dark ? [246, 244, 238] : [254, 252, 248], [255, 212, 168], tw);
+  const snowSh0: RGB = mix3(dark ? [116, 146, 192] : [132, 160, 204], [156, 126, 164], tw * 0.6);
+  const ice0: RGB = st.iceTint || [174, 208, 234];
+  const rockLit0: RGB = mix3(st.rockLit, [220, 152, 114], tw * 0.65);
+  const rockSh0: RGB = st.rockSh;
+  const low0: RGB = st.lowCol;
+  const { H, Gx, Gy, AO, M, min, max } = dem;
+  const ex = st.exag;
+  const data = ent.img.data;
+  const len = N * N;
+  for (let q = 0; q < len; q++) {
+    const m = M[q];
+    const o = q * 4;
+    if (m <= 0.004) { data[o + 3] = 0; continue; }
+    const gx = Gx[q], gy = Gy[q];
+    const nx = -gx * ex, ny = -gy * ex, nl = Math.hypot(nx, ny, 1);
+    const ndl = Math.max(0, (nx * lx + ny * ly + lz) / nl);
+    const fill = Math.max(0, (nx * fx + ny * fy + fz) / nl);
+    const lit = vclamp((ndl - 0.06) / 0.82);
+    const ao = AO[q];
+    const h = H[q];
+    const slope = Math.hypot(gx, gy);
+    // Elevation-based snowline + valley glaciers - steep rock-face shedding
+    let sn = vsmooth(st.s0, st.s1, h);
+    const cirque = Math.max(0, 0.90 - ao) * st.glacier * vsmooth(st.s0 - 650, st.s0 + 180, h);
+    const shed = Math.max(0, slope - 0.52) * st.shed * (1 - 0.35 * vsmooth(st.s1, max, h));
+    sn = vclamp(sn + cirque - shed);
+    // Foothill-to-alpine rock transition
+    const rockMix = vsmooth(min, st.lowEnd, h);
+    const rBaseLit = mix3(low0, rockLit0, rockMix);
+    const rBaseSh = mix3([low0[0] * 0.45, low0[1] * 0.48, low0[2] * 0.52], rockSh0, rockMix);
+    let rCol = mix3(rBaseSh, rBaseLit, Math.pow(lit, 0.92) * (0.45 + 0.55 * ao));
+    // Subtle cool sky fill on shadowed rock
+    if (lit < 0.45) rCol = mix3(rCol, [92, 114, 152], (0.45 - lit) * fill * 0.28);
+    // Snow & glacier shading
+    let sCol = mix3(snowSh0, snowLit0, Math.pow(lit, 0.76) * (0.68 + 0.32 * ao));
+    if (lit < 0.55) sCol = mix3(sCol, ice0, (0.55 - lit) * (0.35 + 0.35 * (1 - ao)));
+    let col = mix3(rCol, sCol, sn);
+    // Night-side moonlight darkening (matches globe terminator)
+    if (nt > 0.01) {
+      col = [
+        col[0] * (1 - nt * 0.74),
+        col[1] * (1 - nt * 0.67),
+        col[2] * (1 - nt * 0.50),
+      ];
     }
+    data[o] = col[0];
+    data[o + 1] = col[1];
+    data[o + 2] = col[2];
+    data[o + 3] = Math.round(255 * Math.min(1, m * 1.06));
   }
-  const H = new Float32Array(N * N), M = new Float32Array(N * N);
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const x = ((i + 0.5) / N) * 2 - 1, y = ((j + 0.5) / N) * 2 - 1;
-      const rr = Math.hypot(x, y * 1.08);
-      let h = 0;
-      for (const sg of segs) {
-        const dx = sg.x1 - sg.x0, dy = sg.y1 - sg.y0, l2 = dx * dx + dy * dy || 1e-6;
-        const t = Math.max(0, Math.min(1, ((x - sg.x0) * dx + (y - sg.y0) * dy) / l2));
-        const d = Math.hypot(x - (sg.x0 + t * dx), y - (sg.y0 + t * dy));
-        const along = 1 - t * 0.55;
-        const v = sg.h * along * Math.exp(-(d * d) / (sg.w * sg.w));
-        if (v > h) h = v;
-      }
-      const dome = Math.max(0, 1 - rr / 0.95);
-      h = Math.max(h, dome * dome * (style === "caldera" ? 0.8 : 0.72));
-      if (style === "caldera") {
-        const cr = Math.hypot(x, y);
-        h += 0.12 * Math.exp(-((cr - 0.13) * (cr - 0.13)) / 0.004) - 0.18 * Math.exp(-(cr * cr) / 0.006);
-      }
-      const rough = (vhash(Math.floor(x * 23) * 1.3 + Math.floor(y * 23) * 7.1 + seed) - 0.5) * 0.08;
-      h = Math.max(0, h + rough * Math.min(1, h * 3));
-      const edge = 1 - vsmooth(0.5, 0.92, rr + (vhash(Math.floor(Math.atan2(y, x) * 6) * 2.7 + seed) - 0.5) * 0.22);
-      H[j * N + i] = h;
-      M[j * N + i] = edge * vsmooth(0.02, 0.16, h);
-    }
-  }
-  const img = c2.createImageData(N, N);
-  const nt = night * 0.8;
-  const snowLit = mix3([255, 255, 255], [120, 140, 185], nt), snowSh = mix3([150, 172, 210], [40, 52, 84], nt);
-  const rockLit = mix3([156, 140, 122], [60, 62, 80], nt), rockSh = mix3([84, 78, 84], [24, 26, 40], nt);
-  const ice = mix3([196, 222, 240], [70, 90, 130], nt);
-  const hs = 2 / N;
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const q = j * N + i, m = M[q];
-      if (m <= 0.003) continue;
-      const hl = H[j * N + Math.max(0, i - 1)], hr = H[j * N + Math.min(N - 1, i + 1)];
-      const hu = H[Math.max(0, j - 1) * N + i], hd = H[Math.min(N - 1, j + 1) * N + i];
-      const gx = (hr - hl) / (2 * hs), gy = (hd - hu) / (2 * hs);
-      const k = 0.62;
-      const nl = Math.hypot(gx * k, gy * k, 1);
-      const ndl = (-gx * k * Lx - gy * k * Ly + 0.78) / (nl * Math.hypot(Lx, Ly, 0.78));
-      const light = vclamp((ndl - 0.35) / 0.6);
-      const h = H[q];
-      const valley = vclamp(1 - Math.hypot(gx, gy) * 0.25);
-      const snowLine = 0.34 - 0.5 * snow;
-      let sn = vsmooth(snowLine - 0.1, snowLine + 0.12, h + 0.06 * valley);
-      sn = Math.max(sn, 0.55 * snow * vsmooth(0.0, 0.25, h));
-      if (style === "caldera") sn = Math.max(sn, vsmooth(0.2, 0.1, Math.hypot(((i + 0.5) / N) * 2 - 1, ((j + 0.5) / N) * 2 - 1)) * 0.95);
-      let col = mix3(mix3(rockSh, rockLit, light), mix3(snowSh, snowLit, Math.pow(light, 0.8)), sn);
-      if (sn > 0.5 && light < 0.45) col = mix3(col, ice, 0.25);
-      const o = q * 4;
-      img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2];
-      img.data[o + 3] = Math.round(255 * Math.min(1, m * 1.15));
-    }
-  }
-  c2.putImageData(img, 0, 0);
-  if (Object.keys(MASSIF_SPRITES).length > 80) for (const kk of Object.keys(MASSIF_SPRITES)) delete MASSIF_SPRITES[kk];
-  MASSIF_SPRITES[key] = cv;
-  return cv;
+  c2.putImageData(ent.img, 0, 0);
+  ent.key = key;
+  return ent.cv;
 }
-
-function drawMassif(
-  ctx: CanvasRenderingContext2D,
-  x: number, y: number, r: number, z: number,
-  snow: number, seed: number, lx: number, ly: number, night: number, a: number,
-  style: MassifStyle
-) {
-  const sq = 0.8 + 0.2 * Math.max(0, z);
-  const ay = y - r * 0.05;
-  const shd = r * 0.55;
-  blob(ctx, x - lx * shd, y - ly * shd * 0.7 + r * 0.12, r * 1.15, r * 0.8 * sq, Math.atan2(-ly, -lx) || 1e-3, "12,18,36", 0.34 * a * (1 - night * 0.7));
-  blob(ctx, x, y, r * 1.25, r * 1.0 * sq, 0, q8(mix3([214, 222, 232], [60, 70, 96], night * 0.8)), 0.22 * a);
-  const sp = massifSprite(seed, style, snow, lx, ly, night);
-  if (sp) {
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, a);
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(sp, x - r * 1.12, ay - r * 1.12 * sq, r * 2.24, r * 2.24 * sq);
-    ctx.restore();
-  }
-  return { x, y: ay };
-}
-
 
 // ---- v39: native wildlife on the Terra Viva layer ----
 // Side-profile silhouettes drawn upright like the summits, standing on the terrain with a sun-cast shadow.
@@ -4689,50 +4752,75 @@ function drawSummits(ctx: CanvasRenderingContext2D, V: View, hidden: boolean): b
       atlasMark(ctx, o.x, o.y, mr, true, 0.85 * o.vis, V.dark);
       VOLCANO_MARKS.push({ i, x: o.x, y: o.y, r: Math.max(11, mr * 1.6) });
     });
+  } else if (SUMMITS_STATE === 0) {
+    loadSummits();
   }
-  const r0 = Math.min(84, 6.4 * Math.pow(V.zoom, 0.66));
-  const det = vsmooth(1.6, 6.5, V.zoom);
+  const zoomVis = 0.52 + 0.48 * vsmooth(1.1, 3.8, V.zoom);
+  const det = vsmooth(2.0, 8.0, V.zoom);
   for (let i = 0; i < SUMMITS.length; i++) {
     const m = SUMMITS[i];
-    const o = place(V, SUMMIT_F[i], r0 * 4);
+    const F = SUMMIT_F[i];
+    const dem = SUMMIT_DEMS[m.id];
+    const geoHalf = ((dem ? dem.km : 44) * 0.5 / 6371) * V.R;
+    const halfPx = Math.min(138, Math.max(geoHalf * 2.1, 7.2 * Math.pow(V.zoom, 0.68)));
+    const o = place(V, F, halfPx * 1.6);
     if (!o) continue;
-    if (!WATER_ANIM) {
+    if (!WATER_ANIM || !dem) {
       atlasMark(ctx, o.x, o.y, mr * 1.1, false, 0.85 * o.vis, V.dark);
       VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y, r: Math.max(12, mr * 1.8) });
       continue;
     }
-    const r = r0 * (m.id === "everest" ? 1.12 : 1);
-    const limb = vsmooth(0.08, 0.5, o.z);
-    const a = o.vis * limb * (1 - 0.35 * vsmooth(150, 600, V.zoom));
-    const seed = i * 1.7 + 0.4;
-    const style: MassifStyle = m.id === "kilimanjaro" ? "caldera" : m.id === "elbrus" ? "twin" : "sharp";
-    const cloud = q8(mix3([250, 252, 255], [80, 94, 130], o.night * 0.82));
-    const wd = m.dir;
-    if (m.id !== "kilimanjaro" && det > 0.08) {
-      drawMassif(ctx, o.x - r * 1.05, o.y + r * 0.22, r * 0.5, o.z, m.snow * 0.8, seed + 3.1, o.lx, o.ly, o.night, a * det * 0.8, "sharp");
-      drawMassif(ctx, o.x + r * 1.0, o.y + r * 0.3, r * 0.46, o.z, m.snow * 0.78, seed + 5.7, o.lx, o.ly, o.night, a * det * 0.78, "sharp");
+    const limb = vsmooth(0.06, 0.46, o.z);
+    const a = o.vis * limb * zoomVis;
+    // Compute local tangent-plane light vector (East, South=-North, Up) matching the globe
+    let Lx: number, Ly: number, Lz: number, twi = 0;
+    if (V.dn) {
+      const se = F.E[0] * V.sun[0] + F.E[1] * V.sun[1] + F.E[2] * V.sun[2];
+      const sn = F.N[0] * V.sun[0] + F.N[1] * V.sun[1] + F.N[2] * V.sun[2];
+      const sd = o.sd;
+      Lz = Math.max(0.24, sd);
+      const ll = Math.hypot(se, -sn, Lz) || 1;
+      Lx = se / ll; Ly = -sn / ll; Lz = Lz / ll;
+      twi = Math.exp(-Math.pow((sd + 0.015) / 0.14, 2));
+    } else {
+      // Match WebGL studio key light L = normalize(-0.46, 0.44, 0.77) (screen: -0.46, -0.44)
+      const kx = -0.46 * o.ex - 0.44 * o.ey;
+      const ky = 0.46 * o.nx + 0.44 * o.ny;
+      const kz = 0.77;
+      const ll = Math.hypot(kx, ky, kz) || 1;
+      Lx = kx / ll; Ly = ky / ll; Lz = kz / ll;
     }
-    const top = drawMassif(ctx, o.x, o.y, r, o.z, m.snow, seed, o.lx, o.ly, o.night, a, style);
-
-    // Wind-blown snow plume: soft wisps that leave the summit, fan out and dissipate.
-    if (m.wind > 0.3) {
-      const np = Math.round(10 + 8 * det);
-      const len = r * (1.3 + 0.9 * m.wind);
+    const sp = summitPatch(dem, Lx, Ly, Lz, o.night, twi, V.dark);
+    if (sp && a > 0.01) {
+      const sc = (2 * halfPx) / dem.n;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, a);
+      ctx.imageSmoothingEnabled = true;
+      // Tangent-plane projection: +u = East (ex, ey), +v = South (-nx, -ny)
+      ctx.transform(o.ex * sc, o.ey * sc, -o.nx * sc, -o.ny * sc, o.x, o.y);
+      ctx.drawImage(sp, -dem.n * 0.5, -dem.n * 0.5, dem.n, dem.n);
+      ctx.restore();
+    }
+    // Delicate jet-stream snow plume on Everest when zoomed in
+    if (m.id === "everest" && det > 0.15 && a > 0.1) {
+      const px0 = o.x + (o.ex * dem.pkX - o.nx * dem.pkY) * halfPx;
+      const py0 = o.y + (o.ey * dem.pkX - o.ny * dem.pkY) * halfPx;
+      const cloud = q8(mix3([248, 250, 255], [76, 90, 126], o.night * 0.82));
+      const np = 7;
+      const len = halfPx * 0.72;
       for (let k = 0; k < np; k++) {
-        const life = (V.t * 0.16 + k / np + seed) % 1;
-        const drift = life * len;
-        const fan = (vhash(k * 2.3 + seed) - 0.5) * 2;
-        const py = top.y + fan * r * (0.06 + 0.42 * life * life) + Math.sin(life * 4 + V.t * 0.9 + k) * r * 0.05 * life;
-        const px = top.x + wd * (drift + r * 0.12) + (vhash(k * 5.1 + seed) - 0.5) * r * 0.2 * life;
-        const pr = r * (0.07 + 0.3 * life);
-        const fadeP = vsmooth(0, 0.12, life) * Math.pow(1 - life, 1.6);
-        const al = Math.min(1, 0.55 * m.wind) * a * fadeP * (0.6 + 0.4 * vhash(k * 7.7 + seed));
-        blob(ctx, px - wd * pr * 0.3, py + pr * 0.35, pr * 1.5, pr * 0.8, 0, "70,86,120", al * 0.22);
-        blob(ctx, px, py, pr * 1.45, pr * 0.75, fan * 0.25 * wd, cloud, al);
+        const life = (V.t * 0.14 + k / np + 0.37) % 1;
+        const dE = life * len;
+        const dN = (vhash(k * 2.3 + 0.7) - 0.5) * halfPx * (0.04 + 0.22 * life * life);
+        const wx = px0 + o.ex * dE + o.nx * dN;
+        const wy = py0 + o.ey * dE + o.ny * dN;
+        const pr = halfPx * (0.03 + 0.12 * life);
+        const fadeP = vsmooth(0, 0.15, life) * Math.pow(1 - life, 1.8);
+        blob(ctx, wx, wy, pr * 1.6, pr * 0.65, Math.atan2(o.ey, o.ex), cloud, 0.32 * det * a * fadeP);
       }
+      if (V.zoom < 150) live = true;
     }
-    VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y, r: Math.max(14, r * 0.95) });
-    if (V.zoom < 150) live = true;
+    VOLCANO_MARKS.push({ i: SUMMIT_BASE + i, x: o.x, y: o.y, r: Math.max(15, Math.min(42, halfPx * 0.6)) });
   }
   ctx.restore();
   return live;
@@ -7663,6 +7751,7 @@ export default function WorldMap() {
   const [cardMore, setCardMore] = useState(false);
   useEffect(() => { if (selected === null) setCardMore(false); }, [selected]);
   useEffect(() => { loadCountries(() => setCData(COUNTRIES_DATA)); }, []);
+  useEffect(() => { loadSummits(() => drawGlobeRef.current(0)); }, []);
   const waterName = (w: WaterFeature) => (lang === "en" ? w.name : w.i18n[li] || w.name);
   const waterKindLabel = (k: WaterKind) => (k === "ocean" ? T.waterOcean : k === "sea" ? T.waterSea : T.waterRiver);
   const continentRef = useRef<number | null>(null);
