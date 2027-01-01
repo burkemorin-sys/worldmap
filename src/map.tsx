@@ -1,6 +1,7 @@
 // Countries of the World — 3D Interactive Globe (v32, family mode: profiles, head-to-head and leaderboard; v27, richer volcano detail and animation; v26, erupting volcanoes & flowing rivers; v24, deeper zoom, high-detail borders & richer shading; v23, realistic SpaceX Starship & Super Heavy; v22 Living Earth, Max Zoom Detail & Starship Launch; v16 Travel Passport styled as a leather-and-gold-foil passport booklet)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import { getWildlifeSprite, WILDLIFE_SPRITE_SZ, WILDLIFE_SPRITE_CX, WILDLIFE_SPRITE_BY, WILDLIFE_SPRITE_U } from "./wildlifeArt";
 
 const CONTINENTS: string[] = ["Africa","Asia","Europe","North America","South America","Oceania","Antarctica"];
 
@@ -4474,380 +4475,228 @@ function summitPatch(dem: SummitDEM, Lx: number, Ly: number, Lz: number, night: 
   return ent.cv;
 }
 
-// ---- v39: native wildlife on the Terra Viva layer ----
-// Side-profile silhouettes drawn upright like the summits, standing on the terrain with a sun-cast shadow.
-// Coordinates are in animal units, y up, facing +x, feet at y = 0.
-type WShape = "kangaroo" | "koala" | "kiwi" | "elephant" | "giraffe" | "lion" | "zebra" | "lemur" | "camel" | "panda" | "tiger" | "orangutan" | "snowleopard" | "llama" | "jaguar" | "toucan" | "tortoise" | "bison" | "eagle" | "moose" | "bear" | "reindeer" | "polarbear" | "penguin";
-type WMotion = "hop" | "walk" | "graze" | "waddle" | "soar" | "sit";
-type Wildlife = { id: string; shape: WShape; motion: WMotion; lon: number; lat: number; a3: string; n: number; s: number; col: string; hi: string; name: string[]; where: string[]; fact: string[] };
-const WILDLIFE: Wildlife[] = [
-  { id: "kangaroo", shape: "kangaroo", motion: "hop", lon: 143.5, lat: -25.5, a3: "AUS", n: 3, s: 1, col: "#8a5a36", hi: "#c08a58",
-    name: ["Red kangaroo", "Canguro rojo", "Canguru-vermelho", "Kangourou roux", "Rotes Riesenkänguru", "红袋鼠"],
-    where: ["Australia", "Australia", "Austrália", "Australie", "Australien", "澳大利亚"],
-    fact: ["A red kangaroo can hop about 9 m in a single bound and reach 60 km/h.", "Un canguro rojo puede saltar unos 9 m de una vez y alcanzar 60 km/h.", "Um canguru-vermelho pode saltar cerca de 9 m de uma vez e chegar a 60 km/h.", "Un kangourou roux peut bondir d'environ 9 m et atteindre 60 km/h.", "Ein Rotes Riesenkänguru springt bis zu 9 m weit und erreicht 60 km/h.", "红袋鼠一次可跳约9米远，速度可达每小时60公里。"] },
-  { id: "koala", shape: "koala", motion: "sit", lon: 150.5, lat: -31.5, a3: "AUS", n: 2, s: 0.8, col: "#7d7f82", hi: "#b4b6b8",
-    name: ["Koala", "Koala", "Coala", "Koala", "Koala", "考拉"],
-    where: ["Eastern Australia", "Este de Australia", "Leste da Austrália", "Est de l'Australie", "Ostaustralien", "澳大利亚东部"],
-    fact: ["Koalas eat eucalyptus leaves and sleep up to 20 hours a day.", "Los koalas comen hojas de eucalipto y duermen hasta 20 horas al día.", "Os coalas comem folhas de eucalipto e dormem até 20 horas por dia.", "Les koalas mangent des feuilles d'eucalyptus et dorment jusqu'à 20 heures par jour.", "Koalas fressen Eukalyptusblätter und schlafen bis zu 20 Stunden am Tag.", "考拉吃桉树叶，每天最多睡20小时。"] },
-  { id: "kiwi", shape: "kiwi", motion: "walk", lon: 172.5, lat: -42.5, a3: "NZL", n: 2, s: 0.65, col: "#5a4332", hi: "#8a6a4c",
-    name: ["Kiwi", "Kiwi", "Kiwi", "Kiwi", "Kiwi", "几维鸟"],
-    where: ["New Zealand", "Nueva Zelanda", "Nova Zelândia", "Nouvelle-Zélande", "Neuseeland", "新西兰"],
-    fact: ["The kiwi cannot fly, is active at night, and is New Zealand's national bird.", "El kiwi no puede volar, es nocturno y es el ave nacional de Nueva Zelanda.", "O kiwi não voa, é noturno e é a ave nacional da Nova Zelândia.", "Le kiwi ne vole pas, vit la nuit et est l'oiseau national de la Nouvelle-Zélande.", "Der Kiwi kann nicht fliegen, ist nachtaktiv und Neuseelands Nationalvogel.", "几维鸟不会飞，夜间活动，是新西兰的国鸟。"] },
-  { id: "elephant", shape: "elephant", motion: "walk", lon: 35.2, lat: -2.6, a3: "KEN", n: 2, s: 1.15, col: "#6d6a66", hi: "#9a9690",
-    name: ["African elephant", "Elefante africano", "Elefante-africano", "Éléphant d'Afrique", "Afrikanischer Elefant", "非洲象"],
-    where: ["Kenya, East Africa", "Kenia, África Oriental", "Quênia, África Oriental", "Kenya, Afrique de l'Est", "Kenia, Ostafrika", "肯尼亚，东非"],
-    fact: ["The largest land animal. Its big ears help it stay cool.", "El animal terrestre más grande. Sus grandes orejas le ayudan a refrescarse.", "O maior animal terrestre. Suas grandes orelhas ajudam a se refrescar.", "Le plus grand animal terrestre. Ses grandes oreilles l'aident à se rafraîchir.", "Das größte Landtier. Seine großen Ohren helfen ihm, sich abzukühlen.", "最大的陆地动物，大耳朵帮助它散热。"] },
-  { id: "giraffe", shape: "giraffe", motion: "graze", lon: 36.9, lat: -2.3, a3: "KEN", n: 2, s: 1.2, col: "#b8863e", hi: "#e0b468",
-    name: ["Giraffe", "Jirafa", "Girafa", "Girafe", "Giraffe", "长颈鹿"],
-    where: ["Kenya, East Africa", "Kenia, África Oriental", "Quênia, África Oriental", "Kenya, Afrique de l'Est", "Kenia, Ostafrika", "肯尼亚，东非"],
-    fact: ["The tallest animal on land, up to about 5.5 m. Its tongue is dark and nearly 45 cm long.", "El animal más alto de la tierra, de hasta unos 5,5 m. Su lengua es oscura y mide casi 45 cm.", "O animal mais alto da terra, com até cerca de 5,5 m. Sua língua é escura e tem quase 45 cm.", "L'animal le plus grand du monde, jusqu'à environ 5,5 m. Sa langue sombre mesure près de 45 cm.", "Das höchste Tier an Land, bis etwa 5,5 m. Seine dunkle Zunge ist fast 45 cm lang.", "陆地上最高的动物，高达约5.5米，深色舌头长近45厘米。"] },
-  { id: "lion", shape: "lion", motion: "walk", lon: 34.9, lat: -2.0, a3: "TZA", n: 2, s: 0.95, col: "#a8783a", hi: "#d8a860",
-    name: ["Lion", "León", "Leão", "Lion", "Löwe", "狮子"],
-    where: ["Serengeti, Tanzania", "Serengeti, Tanzania", "Serengeti, Tanzânia", "Serengeti, Tanzanie", "Serengeti, Tansania", "坦桑尼亚塞伦盖蒂"],
-    fact: ["Lions live in groups called prides, and a lion's roar can be heard 8 km away.", "Los leones viven en grupos llamados manadas, y su rugido se oye a 8 km.", "Os leões vivem em grupos chamados alcateias, e seu rugido pode ser ouvido a 8 km.", "Les lions vivent en groupes appelés troupes, et leur rugissement s'entend à 8 km.", "Löwen leben in Rudeln, und ihr Brüllen ist bis zu 8 km weit zu hören.", "狮子群居，狮吼在8公里外都能听到。"] },
-  { id: "zebra", shape: "zebra", motion: "graze", lon: 35.6, lat: -2.9, a3: "TZA", n: 3, s: 0.9, col: "#e8e4dc", hi: "#ffffff",
-    name: ["Zebra", "Cebra", "Zebra", "Zèbre", "Zebra", "斑马"],
-    where: ["Serengeti, Tanzania", "Serengeti, Tanzania", "Serengeti, Tanzânia", "Serengeti, Tanzanie", "Serengeti, Tansania", "坦桑尼亚塞伦盖蒂"],
-    fact: ["Every zebra has its own stripe pattern, like a fingerprint.", "Cada cebra tiene su propio patrón de rayas, como una huella dactilar.", "Cada zebra tem seu próprio padrão de listras, como uma impressão digital.", "Chaque zèbre a ses propres rayures, comme une empreinte digitale.", "Jedes Zebra hat sein eigenes Streifenmuster, wie ein Fingerabdruck.", "每匹斑马的条纹都独一无二，就像指纹一样。"] },
-  { id: "lemur", shape: "lemur", motion: "sit", lon: 46.3, lat: -19.5, a3: "MDG", n: 2, s: 0.7, col: "#8c8c90", hi: "#d0d0d2",
-    name: ["Ring-tailed lemur", "Lémur de cola anillada", "Lêmure-de-cauda-anelada", "Lémur catta", "Katta", "环尾狐猴"],
-    where: ["Madagascar", "Madagascar", "Madagascar", "Madagascar", "Madagaskar", "马达加斯加"],
-    fact: ["Lemurs live wild only on Madagascar, and ring-tailed lemurs sunbathe sitting upright.", "Los lémures solo viven en libertad en Madagascar, y los de cola anillada toman el sol sentados.", "Os lêmures só vivem livres em Madagascar, e os de cauda anelada tomam sol sentados.", "Les lémuriens ne vivent à l'état sauvage qu'à Madagascar ; le lémur catta prend le soleil assis.", "Lemuren leben wild nur auf Madagaskar; Kattas sonnen sich im Sitzen.", "狐猴只在马达加斯加野外生活，环尾狐猴会坐着晒太阳。"] },
-  { id: "camel", shape: "camel", motion: "walk", lon: 9.0, lat: 23.0, a3: "DZA", n: 2, s: 1.05, col: "#b08a52", hi: "#d8b478",
-    name: ["Dromedary camel", "Dromedario", "Dromedário", "Dromadaire", "Dromedar", "单峰驼"],
-    where: ["Sahara, Algeria", "Sáhara, Argelia", "Saara, Argélia", "Sahara, Algérie", "Sahara, Algerien", "阿尔及利亚撒哈拉"],
-    fact: ["A dromedary has one hump that stores fat, and can go days without water.", "El dromedario tiene una joroba que guarda grasa y puede pasar días sin agua.", "O dromedário tem uma corcova que armazena gordura e passa dias sem água.", "Le dromadaire a une bosse qui stocke la graisse et peut rester des jours sans eau.", "Das Dromedar hat einen Höcker, der Fett speichert, und kommt tagelang ohne Wasser aus.", "单峰驼的驼峰储存脂肪，可以几天不喝水。"] },
-  { id: "panda", shape: "panda", motion: "sit", lon: 103.0, lat: 31.0, a3: "CHN", n: 2, s: 0.85, col: "#eceae4", hi: "#ffffff",
-    name: ["Giant panda", "Panda gigante", "Panda-gigante", "Panda géant", "Großer Panda", "大熊猫"],
-    where: ["Sichuan, China", "Sichuan, China", "Sichuan, China", "Sichuan, Chine", "Sichuan, China", "中国四川"],
-    fact: ["Giant pandas eat bamboo for up to 14 hours a day.", "Los pandas gigantes comen bambú hasta 14 horas al día.", "Os pandas-gigantes comem bambu até 14 horas por dia.", "Les pandas géants mangent du bambou jusqu'à 14 heures par jour.", "Große Pandas fressen bis zu 14 Stunden am Tag Bambus.", "大熊猫每天吃竹子长达14小时。"] },
-  { id: "tiger", shape: "tiger", motion: "walk", lon: 80.6, lat: 23.6, a3: "IND", n: 1, s: 1, col: "#c8762a", hi: "#e8a050",
-    name: ["Bengal tiger", "Tigre de Bengala", "Tigre-de-bengala", "Tigre du Bengale", "Königstiger", "孟加拉虎"],
-    where: ["India", "India", "Índia", "Inde", "Indien", "印度"],
-    fact: ["The largest cat, and India's national animal. Each tiger's stripes are unique.", "El felino más grande y el animal nacional de la India. Sus rayas son únicas.", "O maior felino e o animal nacional da Índia. Suas listras são únicas.", "Le plus grand félin et l'animal national de l'Inde. Ses rayures sont uniques.", "Die größte Katze und Indiens Nationaltier. Jeder Tiger hat eigene Streifen.", "最大的猫科动物，印度的国兽，每只虎的条纹都不同。"] },
-  { id: "orangutan", shape: "orangutan", motion: "sit", lon: 113.8, lat: -0.8, a3: "IDN", n: 2, s: 0.8, col: "#9a4e22", hi: "#c8743c",
-    name: ["Orangutan", "Orangután", "Orangotango", "Orang-outan", "Orang-Utan", "猩猩"],
-    where: ["Borneo, Indonesia", "Borneo, Indonesia", "Bornéu, Indonésia", "Bornéo, Indonésie", "Borneo, Indonesien", "印度尼西亚婆罗洲"],
-    fact: ["Orangutans live in the rainforests of Borneo and Sumatra and build a new nest of branches each night.", "Los orangutanes viven en las selvas de Borneo y Sumatra y construyen un nido nuevo cada noche.", "Os orangotangos vivem nas florestas de Bornéu e Sumatra e fazem um ninho novo a cada noite.", "Les orangs-outans vivent dans les forêts de Bornéo et de Sumatra et font un nouveau nid chaque nuit.", "Orang-Utans leben in den Regenwäldern Borneos und Sumatras und bauen jede Nacht ein neues Nest.", "猩猩生活在婆罗洲和苏门答腊的雨林中，每晚用树枝搭新巢。"] },
-  { id: "snowleopard", shape: "snowleopard", motion: "walk", lon: 78.5, lat: 33.5, a3: "IND", n: 1, s: 0.9, col: "#b8b4aa", hi: "#e0dcd2",
-    name: ["Snow leopard", "Leopardo de las nieves", "Leopardo-das-neves", "Panthère des neiges", "Schneeleopard", "雪豹"],
-    where: ["Himalaya, India", "Himalaya, India", "Himalaia, Índia", "Himalaya, Inde", "Himalaya, Indien", "印度喜马拉雅"],
-    fact: ["Its thick tail is almost as long as its body and wraps around it like a scarf.", "Su gruesa cola es casi tan larga como su cuerpo y se la enrolla como una bufanda.", "Sua cauda grossa é quase tão longa quanto o corpo e a enrola como um cachecol.", "Sa queue épaisse est presque aussi longue que son corps et l'enveloppe comme une écharpe.", "Sein dicker Schwanz ist fast so lang wie sein Körper und dient als Schal.", "它粗大的尾巴几乎和身体一样长，可以像围巾一样裹住身体。"] },
-  { id: "llama", shape: "llama", motion: "graze", lon: -70.8, lat: -15.5, a3: "PER", n: 3, s: 0.95, col: "#c8b08a", hi: "#ead6b4",
-    name: ["Llama", "Llama", "Lhama", "Lama", "Lama", "大羊驼"],
-    where: ["Andes, Peru", "Andes, Perú", "Andes, Peru", "Andes, Pérou", "Anden, Peru", "秘鲁安第斯山脉"],
-    fact: ["Llamas have carried goods across the Andes for thousands of years.", "Las llamas han transportado mercancías por los Andes durante miles de años.", "As lhamas transportam cargas pelos Andes há milhares de anos.", "Les lamas transportent des marchandises dans les Andes depuis des milliers d'années.", "Lamas tragen seit Tausenden von Jahren Lasten durch die Anden.", "几千年来，大羊驼一直在安第斯山脉驮运货物。"] },
-  { id: "jaguar", shape: "jaguar", motion: "walk", lon: -62.5, lat: -4.5, a3: "BRA", n: 1, s: 0.95, col: "#c09040", hi: "#e0b868",
-    name: ["Jaguar", "Jaguar", "Onça-pintada", "Jaguar", "Jaguar", "美洲豹"],
-    where: ["Amazon, Brazil", "Amazonía, Brasil", "Amazônia, Brasil", "Amazonie, Brésil", "Amazonas, Brasilien", "巴西亚马孙"],
-    fact: ["The largest cat in the Americas, and a strong swimmer that hunts in rivers.", "El felino más grande de América y un gran nadador que caza en los ríos.", "O maior felino das Américas e um ótimo nadador que caça nos rios.", "Le plus grand félin des Amériques, bon nageur qui chasse dans les rivières.", "Die größte Katze Amerikas und ein guter Schwimmer, der in Flüssen jagt.", "美洲最大的猫科动物，擅长游泳，会在河里捕猎。"] },
-  { id: "toucan", shape: "toucan", motion: "sit", lon: -60.0, lat: -3.0, a3: "BRA", n: 2, s: 0.65, col: "#1e1e22", hi: "#f0c030",
-    name: ["Toco toucan", "Tucán toco", "Tucano-toco", "Toucan toco", "Riesentukan", "巨嘴鸟"],
-    where: ["Brazil", "Brasil", "Brasil", "Brésil", "Brasilien", "巴西"],
-    fact: ["Its huge orange bill is light and helps the bird cool down.", "Su enorme pico naranja es ligero y le ayuda a refrescarse.", "Seu enorme bico laranja é leve e ajuda a ave a se refrescar.", "Son énorme bec orange est léger et l'aide à se rafraîchir.", "Sein riesiger oranger Schnabel ist leicht und hilft beim Abkühlen.", "它巨大的橙色喙很轻，还能帮助散热。"] },
-  { id: "tortoise", shape: "tortoise", motion: "walk", lon: -90.45, lat: -0.65, a3: "ECU", n: 2, s: 0.75, col: "#4e4a3a", hi: "#7a7258",
-    name: ["Galápagos tortoise", "Tortuga gigante de Galápagos", "Tartaruga-gigante-de-galápagos", "Tortue géante des Galápagos", "Galápagos-Riesenschildkröte", "加拉帕戈斯象龟"],
-    where: ["Galápagos, Ecuador", "Galápagos, Ecuador", "Galápagos, Equador", "Galápagos, Équateur", "Galápagos, Ecuador", "厄瓜多尔加拉帕戈斯群岛"],
-    fact: ["One of the largest tortoises, it can live more than 100 years.", "Una de las tortugas más grandes; puede vivir más de 100 años.", "Uma das maiores tartarugas; pode viver mais de 100 anos.", "L'une des plus grandes tortues ; elle peut vivre plus de 100 ans.", "Eine der größten Schildkröten; sie kann über 100 Jahre alt werden.", "最大的陆龟之一，寿命可超过100年。"] },
-  { id: "bison", shape: "bison", motion: "graze", lon: -110.5, lat: 44.6, a3: "USA", n: 3, s: 1.05, col: "#4a3424", hi: "#7a5a3a",
-    name: ["American bison", "Bisonte americano", "Bisão-americano", "Bison d'Amérique", "Amerikanischer Bison", "美洲野牛"],
-    where: ["Yellowstone, United States", "Yellowstone, Estados Unidos", "Yellowstone, Estados Unidos", "Yellowstone, États-Unis", "Yellowstone, USA", "美国黄石"],
-    fact: ["The largest land animal in North America. Yellowstone has the oldest wild herd.", "El animal terrestre más grande de Norteamérica. Yellowstone tiene la manada salvaje más antigua.", "O maior animal terrestre da América do Norte. Yellowstone tem o rebanho selvagem mais antigo.", "Le plus grand animal terrestre d'Amérique du Nord. Yellowstone abrite le plus ancien troupeau sauvage.", "Das größte Landtier Nordamerikas. Im Yellowstone lebt die älteste wilde Herde.", "北美最大的陆地动物，黄石公园有最古老的野生牛群。"] },
-  { id: "eagle", shape: "eagle", motion: "soar", lon: -150.0, lat: 61.5, a3: "USA", n: 1, s: 1, col: "#3a2a20", hi: "#f2f0ea",
-    name: ["Bald eagle", "Águila calva", "Águia-careca", "Pygargue à tête blanche", "Weißkopfseeadler", "白头海雕"],
-    where: ["Alaska, United States", "Alaska, Estados Unidos", "Alasca, Estados Unidos", "Alaska, États-Unis", "Alaska, USA", "美国阿拉斯加"],
-    fact: ["The national bird of the United States. Alaska has more bald eagles than any other state.", "El ave nacional de Estados Unidos. Alaska tiene más águilas calvas que cualquier otro estado.", "A ave nacional dos Estados Unidos. O Alasca tem mais águias-carecas que qualquer outro estado.", "L'oiseau national des États-Unis. L'Alaska compte plus de pygargues que tout autre État.", "Der Nationalvogel der USA. In Alaska leben mehr Weißkopfseeadler als in jedem anderen Bundesstaat.", "美国的国鸟。阿拉斯加的白头海雕比其他任何州都多。"] },
-  { id: "moose", shape: "moose", motion: "walk", lon: -105.0, lat: 55.5, a3: "CAN", n: 2, s: 1.15, col: "#3e2e22", hi: "#6a5038",
-    name: ["Moose", "Alce", "Alce", "Orignal", "Elch", "驼鹿"],
-    where: ["Canada", "Canadá", "Canadá", "Canada", "Kanada", "加拿大"],
-    fact: ["The largest deer. A bull's antlers can spread almost 2 m wide.", "El ciervo más grande. Las astas de un macho pueden medir casi 2 m de ancho.", "O maior cervídeo. Os chifres de um macho podem ter quase 2 m de largura.", "Le plus grand cervidé. Les bois d'un mâle peuvent atteindre près de 2 m d'envergure.", "Der größte Hirsch. Das Geweih eines Bullen kann fast 2 m breit werden.", "最大的鹿类，雄鹿的角展开可达近2米宽。"] },
-  { id: "brownbear", shape: "bear", motion: "walk", lon: 92.0, lat: 61.0, a3: "RUS", n: 2, s: 1.05, col: "#5a3e28", hi: "#8a6440",
-    name: ["Brown bear", "Oso pardo", "Urso-pardo", "Ours brun", "Braunbär", "棕熊"],
-    where: ["Siberia, Russia", "Siberia, Rusia", "Sibéria, Rússia", "Sibérie, Russie", "Sibirien, Russland", "俄罗斯西伯利亚"],
-    fact: ["Brown bears roam the forests of Siberia and sleep through much of the winter.", "Los osos pardos recorren los bosques de Siberia y duermen gran parte del invierno.", "Os ursos-pardos percorrem as florestas da Sibéria e dormem boa parte do inverno.", "Les ours bruns parcourent les forêts de Sibérie et dorment une grande partie de l'hiver.", "Braunbären durchstreifen die Wälder Sibiriens und verschlafen einen Großteil des Winters.", "棕熊在西伯利亚的森林中游荡，冬天大部分时间都在睡觉。"] },
-  { id: "reindeer", shape: "reindeer", motion: "graze", lon: 26.0, lat: 68.3, a3: "FIN", n: 3, s: 0.95, col: "#8a7058", hi: "#c0a888",
-    name: ["Reindeer", "Reno", "Rena", "Renne", "Rentier", "驯鹿"],
-    where: ["Lapland, Finland", "Laponia, Finlandia", "Lapônia, Finlândia", "Laponie, Finlande", "Lappland, Finnland", "芬兰拉普兰"],
-    fact: ["Both male and female reindeer grow antlers, and they are herded by the Sámi people.", "Tanto los machos como las hembras tienen astas, y el pueblo sami los pastorea.", "Machos e fêmeas têm chifres, e o povo sámi os pastoreia.", "Mâles et femelles portent des bois ; le peuple sâme les élève.", "Männchen und Weibchen tragen Geweihe; die Sámi hüten sie.", "雄性和雌性驯鹿都长角，由萨米人放牧。"] },
-  { id: "polarbear", shape: "polarbear", motion: "walk", lon: 17.5, lat: 78.4, a3: "NOR", n: 2, s: 1.1, col: "#e6e8e4", hi: "#ffffff",
-    name: ["Polar bear", "Oso polar", "Urso-polar", "Ours polaire", "Eisbär", "北极熊"],
-    where: ["Svalbard, Norway (Arctic)", "Svalbard, Noruega (Ártico)", "Svalbard, Noruega (Ártico)", "Svalbard, Norvège (Arctique)", "Spitzbergen, Norwegen (Arktis)", "挪威斯瓦尔巴群岛（北极）"],
-    fact: ["The largest bear. Its fur looks white but is actually see-through, over black skin.", "El oso más grande. Su pelaje parece blanco, pero es translúcido sobre piel negra.", "O maior urso. Seu pelo parece branco, mas é translúcido sobre pele negra.", "Le plus grand ours. Sa fourrure paraît blanche mais est translucide sur une peau noire.", "Der größte Bär. Sein Fell wirkt weiß, ist aber durchscheinend über schwarzer Haut.", "最大的熊。它的毛看似白色，其实是透明的，下面是黑色的皮肤。"] },
-  { id: "penguin", shape: "penguin", motion: "waddle", lon: 12.0, lat: -71.5, a3: "ATA", n: 4, s: 0.75, col: "#1c1e26", hi: "#f4f4f0",
-    name: ["Emperor penguin", "Pingüino emperador", "Pinguim-imperador", "Manchot empereur", "Kaiserpinguin", "帝企鹅"],
-    where: ["Antarctica", "Antártida", "Antártida", "Antarctique", "Antarktika", "南极洲"],
-    fact: ["The largest penguin. Fathers keep the egg warm on their feet through the icy winter.", "El pingüino más grande. Los padres mantienen el huevo caliente sobre sus patas en el invierno helado.", "O maior pinguim. Os pais mantêm o ovo aquecido sobre os pés no inverno gelado.", "Le plus grand manchot. Les pères gardent l'œuf au chaud sur leurs pattes pendant l'hiver glacial.", "Der größte Pinguin. Die Väter halten das Ei auf ihren Füßen durch den eisigen Winter warm.", "最大的企鹅。企鹅爸爸在寒冬里把蛋放在脚上保暖。"] },
-];
-const WILDLIFE_F = WILDLIFE.map((w) => frameAt(w.lon, w.lat));
-const WILDLIFE_BASE = 1000;
+// ---- v43: expanded native wildlife (62 species, 2x illustrated sprites, gilded captions) ----
+type WMotion = "hop" | "walk" | "graze" | "waddle" | "soar" | "sit" | "swim" | "flutter";
+type IUCN = "LC" | "NT" | "VU" | "EN" | "CR";
+type Wildlife = {
+  id: string; shape: string; motion: WMotion; lon: number; lat: number; a3: string;
+  n: number; s: number; p: number; status: IUCN;
+  name: string[]; where: string[]; habitat: string[]; diet: string[]; fact: string[];
+};
+let WILDLIFE: Wildlife[] = [];
+let WILDLIFE_F: ReturnType<typeof frameAt>[] = [];
+let WILDLIFE_STATE = 0; // 0 idle, 1 loading, 2 ready, -1 error
+const WILDLIFE_CBS: (() => void)[] = [];
 let WILDLIFE_MARKS: { i: number; x: number; y: number; r: number }[] = [];
 const WILDLIFE_LABEL = ["Native wildlife", "Fauna nativa", "Fauna nativa", "Faune locale", "Heimische Tierwelt", "本土野生动物"];
+const IUCN_LABELS: Record<IUCN, string[]> = {
+  LC: ["Least Concern", "Preocupación menor", "Pouco preocupante", "Préoccupation mineure", "Nicht gefährdet", "无危"],
+  NT: ["Near Threatened", "Casi amenazado", "Quase ameaçado", "Quasi menacé", "Potenziell gefährdet", "近危"],
+  VU: ["Vulnerable", "Vulnerable", "Vulnerável", "Vulnérable", "Gefährdet", "易危"],
+  EN: ["Endangered", "En peligro", "Em perigo", "En danger", "Stark gefährdet", "濒危"],
+  CR: ["Critically Endangered", "En peligro crítico", "Criticamente em perigo", "En danger critique", "Vom Aussterben bedroht", "极危"],
+};
+const IUCN_STYLE: Record<IUCN, { bgD: string; fgD: string; bgL: string; fgL: string }> = {
+  LC: { bgD: "rgba(130,210,130,0.18)", fgD: "#a8e6a8", bgL: "rgba(48,128,58,0.13)", fgL: "#2b6b34" },
+  NT: { bgD: "rgba(220,200,110,0.20)", fgD: "#ebd882", bgL: "rgba(148,120,24,0.14)", fgL: "#7a5e10" },
+  VU: { bgD: "rgba(240,175,80,0.22)", fgD: "#f6c26b", bgL: "rgba(180,104,16,0.14)", fgL: "#96540a" },
+  EN: { bgD: "rgba(242,115,82,0.24)", fgD: "#ff9d82", bgL: "rgba(192,58,32,0.14)", fgL: "#a62e18" },
+  CR: { bgD: "rgba(236,76,76,0.28)", fgD: "#ff8c8c", bgL: "rgba(188,28,28,0.15)", fgL: "#9e1616" },
+};
 
-// Build one side-profile silhouette in unit space (y down on the canvas after the flip below).
-function wildlifePath(shape: WShape, t: number, seed: number): { body: Path2D; dark: Path2D; light: Path2D; accent: Path2D } {
-  const body = new Path2D(), dark = new Path2D(), light = new Path2D(), accent = new Path2D();
-  const E = (p: Path2D, x: number, y: number, rx: number, ry: number, rot = 0) => { p.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); p.ellipse(x, y, rx, ry, rot, 0, TAU); };
-  const step = Math.sin(t);
-  const leg = (p: Path2D, x: number, top: number, len: number, w: number, ph: number, lean = 0) => {
-    const sw = Math.sin(t * 2 + ph) * 0.12 + lean;
-    p.moveTo(x - w / 2, -top); p.lineTo(x + w / 2, -top); p.lineTo(x + w / 2 + sw * len, -top + len - Math.max(0, Math.sin(t * 2 + ph)) * 0.05); p.lineTo(x - w / 2 + sw * len, -top + len - Math.max(0, Math.sin(t * 2 + ph)) * 0.05); p.closePath();
-  };
-  switch (shape) {
-    case "kangaroo": {
-      E(body, -0.05, -0.62, 0.34, 0.42, -0.35); // torso leaning back
-      E(body, -0.12, -0.28, 0.3, 0.22); // haunch
-      body.moveTo(-0.3, -0.25); body.quadraticCurveTo(-0.9, -0.12, -1.25, -0.02); body.quadraticCurveTo(-0.8, -0.02, -0.25, -0.1); body.closePath(); // tail
-      body.moveTo(0.12, -0.9); body.lineTo(0.3, -1.2); body.lineTo(0.52, -1.16); body.lineTo(0.5, -1.02); body.lineTo(0.3, -0.95); body.closePath(); // head
-      body.moveTo(0.3, -1.2); body.lineTo(0.28, -1.45); body.lineTo(0.37, -1.2); body.closePath();
-      body.moveTo(0.38, -1.2); body.lineTo(0.42, -1.44); body.lineTo(0.46, -1.18); body.closePath();
-      body.moveTo(-0.05, -0.3); body.lineTo(0.42, -0.06); body.lineTo(0.62, -0.06); body.lineTo(0.62, 0); body.lineTo(0.2, 0); body.lineTo(-0.2, -0.18); body.closePath(); // big foot
-      body.moveTo(0.2, -0.72); body.lineTo(0.42, -0.6); body.lineTo(0.4, -0.54); body.lineTo(0.18, -0.64); body.closePath(); // arm
-      break;
-    }
-    case "koala": {
-      E(body, 0, -0.42, 0.36, 0.4);
-      E(body, 0.06, -0.92, 0.3, 0.27);
-      E(body, -0.2, -1.12, 0.17, 0.17); E(body, 0.3, -1.12, 0.17, 0.17);
-      E(dark, 0.1, -0.9, 0.07, 0.1);
-      body.moveTo(-0.3, -0.5); body.lineTo(-0.42, -0.1); body.lineTo(-0.28, -0.05); body.lineTo(-0.2, -0.4); body.closePath();
-      break;
-    }
-    case "kiwi": {
-      E(body, -0.05, -0.36, 0.42, 0.3);
-      body.moveTo(0.25, -0.5); body.quadraticCurveTo(0.4, -0.62, 0.5, -0.5); body.quadraticCurveTo(0.8, -0.42, 1.0, -0.3); body.quadraticCurveTo(0.75, -0.36, 0.45, -0.4); body.closePath();
-      leg(body, -0.12, 0.14, 0.14, 0.08, 0); leg(body, 0.08, 0.14, 0.14, 0.08, Math.PI);
-      break;
-    }
-    case "elephant": {
-      E(body, -0.1, -0.62, 0.62, 0.4);
-      E(body, 0.5, -0.78, 0.3, 0.32);
-      E(dark, 0.36, -0.8, 0.26, 0.3); // ear
-      body.moveTo(0.7, -0.72); body.quadraticCurveTo(0.86, -0.5, 0.8, -0.12 + step * 0.03); body.quadraticCurveTo(0.92, -0.05, 0.9, -0.2); body.quadraticCurveTo(0.98, -0.5, 0.78, -0.62); body.closePath(); // trunk
-      leg(body, -0.5, 0.42, 0.42, 0.17, 0); leg(body, -0.25, 0.42, 0.42, 0.17, Math.PI);
-      leg(body, 0.2, 0.42, 0.42, 0.17, Math.PI); leg(body, 0.42, 0.42, 0.42, 0.17, 0);
-      body.moveTo(-0.7, -0.8); body.quadraticCurveTo(-0.82, -0.6, -0.78, -0.45); body.lineTo(-0.74, -0.46); body.closePath();
-      break;
-    }
-    case "giraffe": {
-      E(body, -0.1, -0.95, 0.5, 0.3, -0.12);
-      body.moveTo(0.25, -1.05); body.lineTo(0.5, -1.95); body.lineTo(0.66, -1.9); body.lineTo(0.42, -0.95); body.closePath(); // neck
-      body.moveTo(0.48, -1.98); body.lineTo(0.86, -1.9); body.lineTo(0.84, -1.8); body.lineTo(0.56, -1.84); body.closePath();
-      body.moveTo(0.52, -1.98); body.lineTo(0.5, -2.1); body.lineTo(0.57, -1.98); body.closePath();
-      leg(body, -0.45, 0.8, 0.8, 0.09, 0); leg(body, -0.3, 0.8, 0.8, 0.09, Math.PI);
-      leg(body, 0.18, 0.8, 0.8, 0.09, Math.PI); leg(body, 0.32, 0.8, 0.8, 0.09, 0);
-      for (const [x, y] of [[-0.3, -1.0], [-0.1, -0.92], [0.1, -1.02], [-0.2, -0.82], [0.02, -0.8], [0.36, -1.3], [0.44, -1.6]]) E(dark, x, y, 0.07, 0.06);
-      break;
-    }
-    case "lion": case "tiger": case "jaguar": case "snowleopard": {
-      const big = shape === "lion" || shape === "tiger";
-      E(body, -0.05, -0.5, 0.55, 0.22);
-      E(body, 0.52, -0.62, 0.2, 0.18);
-      if (shape === "lion") E(dark, 0.46, -0.62, 0.28, 0.27);
-      if (shape === "lion") E(body, 0.54, -0.62, 0.18, 0.16);
-      body.moveTo(0.5, -0.78); body.lineTo(0.52, -0.9); body.lineTo(0.6, -0.78); body.closePath();
-      body.moveTo(-0.58, -0.56); body.quadraticCurveTo(-0.95, -0.62, -1.0, -0.3 + step * 0.04); body.lineTo(-0.95, -0.28 + step * 0.04); body.quadraticCurveTo(-0.88, -0.54, -0.56, -0.48); body.closePath();
-      if (shape === "snowleopard") { body.moveTo(-0.58, -0.56); body.quadraticCurveTo(-1.1, -0.5, -1.2, -0.2); body.lineTo(-1.08, -0.18); body.quadraticCurveTo(-1.0, -0.42, -0.56, -0.46); body.closePath(); }
-      leg(body, -0.42, 0.36, 0.36, 0.1, 0); leg(body, -0.3, 0.36, 0.36, 0.1, Math.PI);
-      leg(body, 0.28, 0.36, 0.36, 0.1, Math.PI); leg(body, 0.4, 0.36, 0.36, 0.1, 0);
-      if (shape === "tiger") for (let k = 0; k < 5; k++) { const x = -0.42 + k * 0.18; dark.moveTo(x, -0.7); dark.lineTo(x + 0.05, -0.7); dark.lineTo(x - 0.02, -0.36); dark.lineTo(x - 0.07, -0.36); dark.closePath(); }
-      if (shape === "jaguar" || shape === "snowleopard") for (let k = 0; k < 6; k++) E(dark, -0.45 + k * 0.17, -0.52 + (k % 2) * 0.1, 0.045, 0.04);
-      void big;
-      break;
-    }
-    case "zebra": {
-      E(body, -0.05, -0.62, 0.52, 0.26);
-      body.moveTo(0.34, -0.74); body.lineTo(0.56, -1.08); body.lineTo(0.7, -1.02); body.lineTo(0.48, -0.62); body.closePath();
-      body.moveTo(0.56, -1.1); body.lineTo(0.84, -1.02); body.lineTo(0.82, -0.92); body.lineTo(0.62, -0.98); body.closePath();
-      leg(body, -0.42, 0.46, 0.46, 0.09, 0); leg(body, -0.3, 0.46, 0.46, 0.09, Math.PI);
-      leg(body, 0.26, 0.46, 0.46, 0.09, Math.PI); leg(body, 0.38, 0.46, 0.46, 0.09, 0);
-      for (let k = 0; k < 6; k++) { const x = -0.45 + k * 0.16; dark.moveTo(x, -0.86); dark.lineTo(x + 0.05, -0.86); dark.lineTo(x + 0.01, -0.4); dark.lineTo(x - 0.04, -0.4); dark.closePath(); }
-      break;
-    }
-    case "lemur": {
-      E(body, -0.05, -0.36, 0.3, 0.32);
-      E(body, 0.08, -0.76, 0.18, 0.17);
-      E(light, 0.08, -0.76, 0.13, 0.12);
-      E(body, -0.06, -0.9, 0.07, 0.08); E(body, 0.22, -0.9, 0.07, 0.08);
-      body.moveTo(-0.3, -0.3); body.quadraticCurveTo(-0.7, -0.3, -0.72, -0.9); body.quadraticCurveTo(-0.66, -1.25, -0.5, -1.3); body.lineTo(-0.44, -1.22); body.quadraticCurveTo(-0.58, -1.1, -0.6, -0.88); body.quadraticCurveTo(-0.58, -0.42, -0.26, -0.2); body.closePath();
-      for (let k = 0; k < 4; k++) E(dark, -0.66 + k * 0.03, -0.55 - k * 0.18, 0.07, 0.05);
-      break;
-    }
-    case "camel": {
-      E(body, -0.05, -0.7, 0.55, 0.28);
-      E(body, -0.05, -0.95, 0.3, 0.26); // hump
-      body.moveTo(0.36, -0.82); body.quadraticCurveTo(0.5, -1.2, 0.62, -1.42); body.lineTo(0.76, -1.36); body.quadraticCurveTo(0.64, -1.1, 0.52, -0.7); body.closePath();
-      body.moveTo(0.62, -1.44); body.lineTo(0.9, -1.38); body.lineTo(0.88, -1.28); body.lineTo(0.66, -1.32); body.closePath();
-      leg(body, -0.42, 0.52, 0.52, 0.09, 0); leg(body, -0.3, 0.52, 0.52, 0.09, Math.PI);
-      leg(body, 0.26, 0.52, 0.52, 0.09, Math.PI); leg(body, 0.38, 0.52, 0.52, 0.09, 0);
-      break;
-    }
-    case "panda": {
-      E(body, -0.05, -0.42, 0.46, 0.38);
-      E(body, 0.3, -0.78, 0.26, 0.24);
-      E(dark, 0.14, -0.98, 0.1, 0.1); E(dark, 0.46, -0.98, 0.1, 0.1);
-      E(dark, 0.36, -0.78, 0.08, 0.07);
-      E(dark, -0.1, -0.5, 0.16, 0.3, 0.3); // shoulder band
-      body.moveTo(-0.3, -0.3); body.lineTo(-0.36, -0.02); body.lineTo(-0.18, -0.02); body.lineTo(-0.14, -0.3); body.closePath();
-      body.moveTo(0.18, -0.3); body.lineTo(0.16, -0.02); body.lineTo(0.34, -0.02); body.lineTo(0.34, -0.3); body.closePath();
-      break;
-    }
-    case "orangutan": {
-      E(body, 0, -0.45, 0.34, 0.4);
-      E(body, 0.04, -0.92, 0.22, 0.22);
-      E(hi === "" ? light : light, 0.06, -0.9, 0.13, 0.14);
-      body.moveTo(-0.3, -0.7); body.quadraticCurveTo(-0.6, -0.4, -0.5, -0.02); body.lineTo(-0.38, -0.02); body.quadraticCurveTo(-0.44, -0.36, -0.2, -0.55); body.closePath();
-      body.moveTo(0.3, -0.7); body.quadraticCurveTo(0.6, -0.4, 0.5, -0.02); body.lineTo(0.38, -0.02); body.quadraticCurveTo(0.44, -0.36, 0.2, -0.55); body.closePath();
-      break;
-    }
-    case "llama": {
-      E(body, -0.05, -0.72, 0.46, 0.26);
-      body.moveTo(0.26, -0.84); body.lineTo(0.36, -1.5); body.lineTo(0.52, -1.48); body.lineTo(0.44, -0.76); body.closePath();
-      body.moveTo(0.36, -1.52); body.lineTo(0.62, -1.48); body.lineTo(0.6, -1.38); body.lineTo(0.4, -1.42); body.closePath();
-      body.moveTo(0.37, -1.52); body.lineTo(0.34, -1.74); body.lineTo(0.44, -1.52); body.closePath();
-      body.moveTo(0.46, -1.52); body.lineTo(0.48, -1.74); body.lineTo(0.53, -1.5); body.closePath();
-      leg(body, -0.36, 0.54, 0.54, 0.09, 0); leg(body, -0.24, 0.54, 0.54, 0.09, Math.PI);
-      leg(body, 0.22, 0.54, 0.54, 0.09, Math.PI); leg(body, 0.34, 0.54, 0.54, 0.09, 0);
-      break;
-    }
-    case "toucan": {
-      E(body, -0.05, -0.42, 0.3, 0.34, -0.2);
-      E(body, 0.12, -0.78, 0.18, 0.17);
-      accent.moveTo(0.24, -0.88); accent.quadraticCurveTo(0.8, -0.92, 0.92, -0.72); accent.quadraticCurveTo(0.7, -0.62, 0.24, -0.68); accent.closePath();
-      light.moveTo(0.0, -0.66); light.quadraticCurveTo(0.2, -0.7, 0.24, -0.5); light.quadraticCurveTo(0.1, -0.36, -0.02, -0.46); light.closePath();
-      body.moveTo(-0.3, -0.4); body.lineTo(-0.62, -0.12); body.lineTo(-0.5, -0.08); body.lineTo(-0.22, -0.28); body.closePath();
-      leg(body, -0.02, 0.12, 0.12, 0.05, 0);
-      break;
-    }
-    case "tortoise": {
-      E(body, -0.02, -0.2, 0.5, 0.32);
-      body.moveTo(0.42, -0.26); body.lineTo(0.62, -0.42); body.lineTo(0.78, -0.4); body.lineTo(0.74, -0.3); body.lineTo(0.5, -0.18); body.closePath();
-      leg(body, -0.32, 0.12, 0.12, 0.12, 0); leg(body, 0.28, 0.12, 0.12, 0.12, Math.PI);
-      for (let k = 0; k < 3; k++) E(dark, -0.26 + k * 0.22, -0.34, 0.08, 0.06);
-      break;
-    }
-    case "bison": {
-      E(body, -0.1, -0.62, 0.58, 0.3);
-      E(body, 0.22, -0.78, 0.34, 0.34); // shoulder hump
-      E(dark, 0.56, -0.62, 0.24, 0.26); // shaggy head
-      body.moveTo(0.5, -0.5); body.lineTo(0.52, -0.26); body.lineTo(0.66, -0.28); body.lineTo(0.66, -0.5); body.closePath(); // beard
-      leg(body, -0.5, 0.42, 0.42, 0.11, 0); leg(body, -0.36, 0.42, 0.42, 0.11, Math.PI);
-      leg(body, 0.24, 0.42, 0.42, 0.11, Math.PI); leg(body, 0.38, 0.42, 0.42, 0.11, 0);
-      break;
-    }
-    case "eagle": {
-      const flap = Math.sin(t * 1.6 + seed) * 0.35;
-      E(body, 0, 0, 0.34, 0.12);
-      body.moveTo(0.28, 0.02); body.lineTo(0.5, -0.02); body.lineTo(0.3, -0.08); body.closePath();
-      E(light, 0.34, -0.03, 0.1, 0.08);
-      body.moveTo(-0.05, -0.04); body.quadraticCurveTo(-0.5, -0.5 - flap, -1.15, -0.42 - flap * 1.4); body.lineTo(-1.05, -0.26 - flap * 1.4); body.quadraticCurveTo(-0.5, -0.2, -0.05, 0.06); body.closePath();
-      body.moveTo(0.05, -0.02); body.quadraticCurveTo(0.3, -0.5 - flap, 0.95, -0.5 - flap * 1.4); body.lineTo(0.9, -0.34 - flap * 1.4); body.quadraticCurveTo(0.35, -0.18, 0.05, 0.08); body.closePath();
-      light.moveTo(-0.3, 0.04); light.lineTo(-0.62, 0.2); light.lineTo(-0.28, 0.12); light.closePath();
-      break;
-    }
-    case "moose": case "reindeer": {
-      const mo = shape === "moose";
-      const top = mo ? 0.95 : 0.72;
-      E(body, -0.08, -top, 0.55, 0.27);
-      body.moveTo(0.32, -top - 0.1); body.lineTo(0.52, -top - (mo ? 0.5 : 0.55)); body.lineTo(0.66, -top - (mo ? 0.44 : 0.5)); body.lineTo(0.48, -top - 0.02); body.closePath();
-      const hy = -top - (mo ? 0.5 : 0.55);
-      body.moveTo(0.52, hy - 0.02); body.lineTo(0.9, hy + 0.08); body.lineTo(0.86, hy + 0.2); body.lineTo(0.56, hy + 0.1); body.closePath();
-      if (mo) {
-        body.moveTo(0.56, hy); body.lineTo(0.4, hy - 0.3); body.lineTo(0.62, hy - 0.36); body.lineTo(0.78, hy - 0.26); body.lineTo(0.7, hy - 0.02); body.closePath();
-      } else {
-        body.moveTo(0.56, hy); body.lineTo(0.46, hy - 0.42); body.lineTo(0.52, hy - 0.42); body.lineTo(0.6, hy - 0.2); body.lineTo(0.7, hy - 0.46); body.lineTo(0.76, hy - 0.44); body.lineTo(0.64, hy - 0.02); body.closePath();
-        body.moveTo(0.5, hy - 0.24); body.lineTo(0.32, hy - 0.34); body.lineTo(0.34, hy - 0.28); body.lineTo(0.52, hy - 0.18); body.closePath();
-      }
-      const ll = top - 0.2;
-      leg(body, -0.46, ll, ll, 0.08, 0); leg(body, -0.34, ll, ll, 0.08, Math.PI);
-      leg(body, 0.26, ll, ll, 0.08, Math.PI); leg(body, 0.38, ll, ll, 0.08, 0);
-      break;
-    }
-    case "bear": case "polarbear": {
-      const pb = shape === "polarbear";
-      E(body, -0.08, -0.56, 0.6, 0.32);
-      E(body, 0.1, -0.78, 0.3, 0.22); // shoulder hump
-      body.moveTo(0.42, -0.78); body.lineTo(0.62, -0.74 - (pb ? 0.04 : 0)); body.lineTo(0.86, -0.66); body.lineTo(0.84, -0.56); body.lineTo(0.56, -0.56); body.closePath();
-      E(body, 0.5, -0.84, 0.07, 0.07);
-      leg(body, -0.5, 0.36, 0.36, 0.15, 0); leg(body, -0.34, 0.36, 0.36, 0.15, Math.PI);
-      leg(body, 0.3, 0.36, 0.36, 0.15, Math.PI); leg(body, 0.46, 0.36, 0.36, 0.15, 0);
-      break;
-    }
-    case "penguin": {
-      E(body, 0, -0.46, 0.26, 0.46);
-      E(light, 0.07, -0.42, 0.16, 0.36);
-      E(body, 0.02, -0.9, 0.17, 0.16);
-      accent.moveTo(0.14, -0.92); accent.lineTo(0.36, -0.86); accent.lineTo(0.14, -0.82); accent.closePath();
-      accent.moveTo(-0.1, -0.04); accent.lineTo(0.2, -0.04); accent.lineTo(0.22, 0); accent.lineTo(-0.12, 0); accent.closePath();
-      body.moveTo(-0.2, -0.6); body.quadraticCurveTo(-0.36, -0.4, -0.26, -0.2); body.lineTo(-0.18, -0.24); body.closePath();
-      break;
-    }
-  }
-  return { body, dark, light, accent };
+function loadWildlife(onReady?: () => void) {
+  if (onReady && WILDLIFE_STATE === 2) { onReady(); return; }
+  if (onReady) WILDLIFE_CBS.push(onReady);
+  if (WILDLIFE_STATE) return;
+  WILDLIFE_STATE = 1;
+  fetch("wildlife.json")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data: Wildlife[] | null) => {
+      if (!Array.isArray(data) || !data.length) { WILDLIFE_STATE = -1; return; }
+      WILDLIFE = data;
+      WILDLIFE_F = data.map((w) => frameAt(w.lon, w.lat));
+      WILDLIFE_STATE = 2;
+      while (WILDLIFE_CBS.length) { const cb = WILDLIFE_CBS.shift(); if (cb) cb(); }
+    })
+    .catch(() => { WILDLIFE_STATE = -1; });
 }
 
-function drawWildlife(ctx: CanvasRenderingContext2D, V: View, hidden: boolean): boolean {
+function drawWildlife(ctx: CanvasRenderingContext2D, V: View, hidden: boolean, langIdx: number): boolean {
   WILDLIFE_MARKS = [];
   if (!WATER_ANIM || hidden) return false;
-  const fade = vsmooth(3.2, 6.0, V.zoom);
+  if (WILDLIFE_STATE === 0) loadWildlife();
+  if (WILDLIFE_STATE !== 2) return false;
+  const fade = vsmooth(2.9, 5.4, V.zoom);
   if (fade < 0.02) return false;
-  let live = false;
-  const base = Math.min(34, 11 + 3.6 * Math.log2(V.zoom / 3));
-  ctx.save();
+  const capFade = vsmooth(5.0, 7.2, V.zoom);
+  const base = Math.min(37, 13.5 + 4.0 * Math.log2(Math.max(1, V.zoom / 2.7)));
+
+  // Gather visible species and cull off-screen early; cap at 28 closest-to-center for 60fps on iPhone
+  const vis: { i: number; o: NonNullable<ReturnType<typeof place>>; d2: number }[] = [];
   for (let i = 0; i < WILDLIFE.length; i++) {
-    const w = WILDLIFE[i];
-    const o = place(V, WILDLIFE_F[i], 60);
+    const o = place(V, WILDLIFE_F[i], 72);
     if (!o) continue;
+    const dx = o.x - V.cx, dy = o.y - V.cy;
+    vis.push({ i, o, d2: dx * dx + dy * dy });
+  }
+  if (!vis.length) return false;
+  if (vis.length > 28) {
+    vis.sort((a, b) => a.d2 - b.d2);
+    vis.length = 28;
+  }
+
+  type CapCand = { text: string; x: number; y: number; p: number; a: number; night: number; d2: number };
+  const caps: CapCand[] = [];
+  let live = false;
+
+  ctx.save();
+  for (const item of vis) {
+    const { i, o, d2 } = item;
+    const w = WILDLIFE[i];
     const s = base * w.s;
-    const limb = vsmooth(0.08, 0.45, o.z);
+    const limb = vsmooth(0.08, 0.42, o.z);
     const a = fade * o.vis * limb;
     if (a < 0.02) continue;
     live = true;
-    const sq = 0.82 + 0.18 * Math.max(0, o.z);
+    const sq = 0.84 + 0.16 * Math.max(0, o.z);
     const nightK = o.night;
-    const tint = (hex: string) => { const c = hexRgb(hex); return "rgb(" + c.map((v) => Math.round(v * (1 - 0.62 * nightK) + 18 * nightK)).join(",") + ")"; };
+    const daySpr = getWildlifeSprite(w.shape, false);
+    const nightSpr = nightK > 0.05 ? getWildlifeSprite(w.shape, true) : null;
+    const sprScale = s / WILDLIFE_SPRITE_U;
+
+    let heroXSum = 0, heroYMax = -1e9, heroCnt = 0;
+
     for (let k = 0; k < w.n; k++) {
-      const seed = i * 3.7 + k * 1.9;
+      const seed = i * 3.7 + k * 2.1;
       const spread = (k - (w.n - 1) / 2);
-      // short loop / drift in the local tangent plane, projected with the globe
-      const ph = V.t * (w.motion === "hop" ? 0.55 : 0.3) + seed;
-      let ex = spread * 1.9 * s, ny = ((k % 2) - 0.5) * 0.9 * s;
+      const ph = V.t * (w.motion === "hop" ? 0.65 : w.motion === "swim" ? 0.42 : w.motion === "flutter" ? 0.8 : 0.34) + seed;
+      let ex = spread * 1.45 * s, ny = ((k % 2) - 0.5) * 0.65 * s;
       let face = k % 2 ? -1 : 1;
-      let lift = 0, tilt = 0;
-      if (w.motion === "hop") { const u = Math.sin(ph); ex += u * 1.2 * s; face = Math.cos(ph) >= 0 ? 1 : -1; lift = Math.max(0, Math.sin(ph * 2)) * 0.25 * s; }
-      else if (w.motion === "walk") { const u = Math.sin(ph); ex += u * 0.9 * s; face = Math.cos(ph) >= 0 ? 1 : -1; lift = Math.abs(Math.sin(ph * 6)) * 0.02 * s; }
-      else if (w.motion === "waddle") { const u = Math.sin(ph * 0.8); ex += u * 0.7 * s; face = Math.cos(ph * 0.8) >= 0 ? 1 : -1; tilt = Math.sin(V.t * 5 + seed) * 0.12; }
-      else if (w.motion === "graze") { lift = 0; }
-      else if (w.motion === "soar") { const u = V.t * 0.35 + seed; ex += Math.cos(u) * 2.2 * s; ny += Math.sin(u) * 1.2 * s; face = -Math.sin(u) >= 0 ? 1 : -1; lift = (3.2 + 0.3 * Math.sin(u * 2)) * s; }
-      const gx = o.x + o.ex * ex / s * s + o.nx * ny, gy = o.y + o.ey * ex + o.ny * ny;
-      if (!onScr(V, gx, gy, s * 3)) continue;
+      let lift = 0, tilt = 0, sxMod = 1, syMod = 1;
+
+      if (w.motion === "hop") {
+        const u = Math.sin(ph); ex += u * 1.05 * s; face = Math.cos(ph) >= 0 ? 1 : -1;
+        const hopPhase = Math.max(0, Math.sin(ph * 2.2));
+        lift = hopPhase * 0.28 * s;
+        tilt = hopPhase * 0.08;
+      } else if (w.motion === "walk") {
+        const u = Math.sin(ph); ex += u * 0.85 * s; face = Math.cos(ph) >= 0 ? 1 : -1;
+        lift = Math.abs(Math.sin(ph * 5)) * 0.03 * s;
+        tilt = Math.sin(ph * 5) * 0.035;
+      } else if (w.motion === "waddle") {
+        const u = Math.sin(ph * 0.75); ex += u * 0.55 * s; face = Math.cos(ph * 0.75) >= 0 ? 1 : -1;
+        tilt = Math.sin(V.t * 4.4 + seed) * 0.10;
+      } else if (w.motion === "graze") {
+        syMod = 1 + 0.025 * Math.sin(V.t * 1.4 + seed);
+        tilt = 0.025 * Math.sin(V.t * 1.4 + seed);
+      } else if (w.motion === "sit") {
+        syMod = 1 + 0.02 * Math.sin(V.t * 1.6 + seed);
+      } else if (w.motion === "soar") {
+        const u = V.t * 0.36 + seed;
+        ex += Math.cos(u) * 1.9 * s; ny += Math.sin(u) * 1.0 * s;
+        face = -Math.sin(u) >= 0 ? 1 : -1;
+        lift = (2.1 + 0.25 * Math.sin(u * 2)) * s;
+        syMod = 0.92 + 0.10 * Math.sin(V.t * 3.8 + seed);
+      } else if (w.motion === "swim") {
+        const u = Math.sin(ph); ex += u * 1.05 * s; ny += Math.sin(ph * 2) * 0.22 * s;
+        face = Math.cos(ph) >= 0 ? 1 : -1;
+        tilt = Math.cos(ph * 2) * 0.06;
+      } else if (w.motion === "flutter") {
+        const u = V.t * 0.65 + seed;
+        ex += Math.cos(u) * 0.95 * s; ny += Math.sin(u * 2) * 0.45 * s;
+        lift = (0.7 + 0.22 * Math.sin(V.t * 4.5 + seed)) * s;
+        sxMod = 0.76 + 0.24 * Math.abs(Math.sin(V.t * 6.5 + seed));
+      }
+
+      const gx = o.x + o.ex * ex + o.nx * ny;
+      const gy = o.y + o.ey * ex + o.ny * ny;
+      if (!onScr(V, gx, gy, s * 2.6)) continue;
       const x = gx, y = gy - lift * sq;
-      // ground shadow, cast away from the sun
-      const shOff = w.motion === "soar" ? 0 : 0.12;
-      blob(ctx, gx - o.lx * s * (0.5 + shOff) , gy - o.ly * s * 0.3 + s * 0.04, s * (w.motion === "soar" ? 0.7 : 0.85), s * 0.16 * sq, 0, "14,16,22", 0.28 * a * (1 - nightK * 0.6) * (w.motion === "soar" ? 0.6 : 1));
-      const paths = wildlifePath(w.shape, V.t * (w.motion === "graze" ? 0.6 : 2.2) + seed, seed);
+
+      if (w.motion === "swim") {
+        // Subtle water wake ripple around sea & river creatures
+        const rp = (V.t * 0.7 + seed) % 1;
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(gx, gy - s * 0.12, s * (0.65 + rp * 0.55), s * (0.20 + rp * 0.14) * sq, 0, 0, TAU);
+        ctx.strokeStyle = `rgba(220,242,255,${((1 - rp) * 0.34 * a * (1 - nightK * 0.5)).toFixed(3)})`;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // Ground contact shadow cast away from the sun
+        const shOff = w.motion === "soar" || w.motion === "flutter" ? 0 : 0.10;
+        blob(
+          ctx,
+          gx - o.lx * s * (0.42 + shOff),
+          gy - o.ly * s * 0.24 + s * 0.04,
+          s * (w.motion === "soar" ? 0.62 : w.motion === "flutter" ? 0.38 : 0.82),
+          s * 0.16 * sq,
+          0,
+          "12,14,20",
+          0.32 * a * (1 - nightK * 0.55) * (w.motion === "soar" ? 0.55 : w.motion === "flutter" ? 0.45 : 1)
+        );
+      }
+
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(face * s, s * sq);
+      ctx.scale(face * sprScale * sxMod, sprScale * sq * syMod);
       ctx.rotate(-tilt * face);
-      if (w.motion === "graze") { /* gentle head bob via slight squash */ ctx.transform(1, 0, 0, 1 + 0.015 * Math.sin(V.t * 1.3 + seed), 0, 0); }
-      ctx.globalAlpha = 0.9 * a;
-      ctx.fillStyle = tint(w.col);
-      ctx.fill(paths.body);
-      ctx.globalAlpha = 0.55 * a;
-      ctx.fillStyle = tint("#1a120c");
-      ctx.fill(paths.dark);
-      ctx.globalAlpha = 0.85 * a;
-      ctx.fillStyle = tint(w.hi);
-      ctx.fill(paths.light);
-      ctx.globalAlpha = 0.9 * a;
-      ctx.fillStyle = tint("#e8902a");
-      ctx.fill(paths.accent);
-      // sunlit rim on the upper back
+      if (nightSpr && nightK > 0.05) {
+        ctx.globalAlpha = 0.96 * a * (1 - nightK * 0.85);
+        ctx.drawImage(daySpr, -WILDLIFE_SPRITE_CX, -WILDLIFE_SPRITE_BY);
+        ctx.globalAlpha = 0.96 * a * nightK * 0.85;
+        ctx.drawImage(nightSpr, -WILDLIFE_SPRITE_CX, -WILDLIFE_SPRITE_BY);
+      } else {
+        ctx.globalAlpha = 0.96 * a;
+        ctx.drawImage(daySpr, -WILDLIFE_SPRITE_CX, -WILDLIFE_SPRITE_BY);
+      }
       ctx.restore();
-      const r = Math.max(14, s * 1.3);
-      WILDLIFE_MARKS.push({ i, x, y: y - s * 0.5, r });
+
+      const r = Math.max(18, s * 1.15);
+      WILDLIFE_MARKS.push({ i, x, y: y - s * 0.55, r });
+      heroXSum += gx; if (gy > heroYMax) heroYMax = gy; heroCnt++;
+    }
+
+    if (heroCnt > 0 && capFade > 0.02) {
+      const label = w.name[langIdx] || w.name[0];
+      caps.push({ text: label, x: heroXSum / heroCnt, y: heroYMax + 9, p: w.p, a: a * capFade, night: nightK, d2 });
     }
   }
+
+  // Gilded / engraved captions with collision avoidance
+  if (caps.length && capFade > 0.02) {
+    caps.sort((a, b) => (b.p - a.p) || (a.d2 - b.d2));
+    ctx.font = `600 10.5px ${TN_SERIF}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.lineJoin = "round";
+    const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const padX = 6, padY = 3, h = 13;
+    for (const c of caps) {
+      if (c.a < 0.04) continue;
+      const tw = ctx.measureText(c.text).width;
+      const cxLabel = Math.max(tw * 0.5 + 10, Math.min(V.W - tw * 0.5 - 10, c.x));
+      const x0 = cxLabel - tw * 0.5 - padX, x1 = cxLabel + tw * 0.5 + padX;
+      const y0 = c.y - padY, y1 = c.y + h + padY;
+      if (y0 < 62 || y1 > V.H - 64) continue;
+      let hit = false;
+      for (const b of placed) {
+        if (x0 < b.x1 && x1 > b.x0 && y0 < b.y1 && y1 > b.y0) { hit = true; break; }
+      }
+      if (hit) continue;
+      placed.push({ x0, y0, x1, y1 });
+      ctx.save();
+      ctx.globalAlpha = 0.94 * c.a;
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = "rgba(10,14,22,0.82)";
+      ctx.strokeText(c.text, cxLabel, c.y);
+      ctx.fillStyle = c.night > 0.45 ? "#e0d2ae" : "#f9e9c2";
+      ctx.fillText(c.text, cxLabel, c.y);
+      ctx.restore();
+    }
+  }
+
   ctx.restore();
   return live;
 }
@@ -7938,6 +7787,8 @@ export default function WorldMap() {
   const T = UI[lang];
   const KT = KNOW_TR[lang];
   const li6 = langIdx6(lang);
+  const langIdxRef = useRef<number>(li6);
+  langIdxRef.current = li6;
   const li = LANG_INDEX[lang];
   const cname = (r: Row) => (lang === "en" ? r.name : (NAME_I18N[r.a3] && NAME_I18N[r.a3][li]) || r.name);
   const capName = (c: string) => (lang === "en" || !c ? c : (CAPITAL_I18N[c] && CAPITAL_I18N[c][li]) || c);
@@ -7985,6 +7836,7 @@ export default function WorldMap() {
   useEffect(() => { if (selected === null) setCardMore(false); }, [selected]);
   useEffect(() => { loadCountries(() => setCData(COUNTRIES_DATA)); }, []);
   useEffect(() => { loadSummits(() => drawGlobeRef.current(0)); }, []);
+  useEffect(() => { loadWildlife(() => drawGlobeRef.current(0)); }, []);
   useEffect(() => { loadStates(() => { setStatesData(STATES_DATA); drawGlobeRef.current(0); }); }, []);
   const waterName = (w: WaterFeature) => (lang === "en" ? w.name : w.i18n[li] || w.name);
   const waterKindLabel = (k: WaterKind) => (k === "ocean" ? T.waterOcean : k === "sea" ? T.waterSea : T.waterRiver);
@@ -9906,7 +9758,7 @@ export default function WorldMap() {
       const qzV = quizRef.current;
       volcanoLiveRef.current = WATER_ANIM && drawVolcanoes(vctx, M, cx, cy, R, g.zoom, sunVec, dnOn, qzV ? 0 : 1, performance.now() * 0.001);
       if (drawSummits(vctx, view, !!qzV)) airLive = true;
-      if (drawWildlife(vctx, view, !!qzV || !!mysteryRef.current)) airLive = true;
+      if (drawWildlife(vctx, view, !!qzV || !!mysteryRef.current || dialRef.current.tab === "states", langIdxRef.current)) airLive = true;
       airLiveRef.current = airLive;
     }
 
@@ -12116,28 +11968,43 @@ export default function WorldMap() {
           const an = WILDLIFE[selectedAnimal];
           const langIdx = lang === "en" ? 0 : (li ?? 0) + 1;
           const row = ROW_BY_A3.has(an.a3) ? ROWS[ROW_BY_A3.get(an.a3)!] : null;
+          const stCol = IUCN_STYLE[an.status] || IUCN_STYLE.LC;
+          const stLbl = (IUCN_LABELS[an.status] || IUCN_LABELS.LC)[langIdx];
+          const thumb = getWildlifeSprite(an.shape, false).toDataURL();
           return (
           <div key={"acard" + an.id} data-animal-card={an.id} onPointerDown={stop} onPointerUp={stop} style={{
             position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 76px)",
             transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "auto",
-            width: Math.min(size.w - 32, 420), display: "flex", alignItems: "center", gap: 12, padding: "12px 16px",
-            maxWidth: Math.max(250, Math.min(size.w - (size.h > size.w ? 28 : 170), 470)), boxSizing: "border-box",
-            background: dark ? "linear-gradient(180deg, rgba(28,40,62,0.95), rgba(10,16,28,0.95))" : P.pill, color: P.pillText,
-            border: "1px solid " + (dark ? "rgba(190,220,160,0.40)" : "rgba(70,110,50,0.32)"), borderRadius: 18,
-            boxShadow: "0 12px 32px rgba(0,0,0,0.40), inset 0 1px 0 rgba(255,255,255,0.10)",
+            width: Math.min(size.w - 32, 430), display: "flex", alignItems: "center", gap: 12, padding: "10px 14px",
+            maxWidth: Math.max(260, Math.min(size.w - (size.h > size.w ? 28 : 170), 480)), boxSizing: "border-box",
+            background: dark ? "linear-gradient(180deg, rgba(28,40,62,0.96), rgba(10,16,28,0.96))" : P.pill, color: P.pillText,
+            border: "1px solid " + (dark ? "rgba(218,192,130,0.42)" : "rgba(110,92,48,0.34)"), borderRadius: 18,
+            boxShadow: "0 12px 32px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.10)",
             backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
           }}>
-            {row && <FlagPicture code={row.flag} name={cname(row)} h={34} dark={dark} />}
+            <div style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+              <div style={{
+                width: 52, height: 52, borderRadius: 14, display: "flex", alignItems: "center", justifyContent: "center",
+                background: dark ? "radial-gradient(circle at 50% 40%, rgba(240,218,162,0.16), rgba(20,30,48,0.65))" : "radial-gradient(circle at 50% 40%, rgba(210,185,120,0.18), rgba(240,236,226,0.85))",
+                border: "1px solid " + (dark ? "rgba(218,192,130,0.28)" : "rgba(110,92,48,0.22)"),
+              }}>
+                <img src={thumb} alt={an.name[langIdx]} width={46} height={46} style={{ display: "block", objectFit: "contain" }} />
+              </div>
+              {row && <FlagPicture code={row.flag} name={cname(row)} h={18} dark={dark} />}
+            </div>
             <div style={{ minWidth: 0, flex: "1 1 auto", textAlign: "left" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: -0.2, lineHeight: 1.18 }}>{an.name[langIdx]}</span>
-                <span style={{ fontSize: 11, fontWeight: 750 as unknown as number, letterSpacing: 0.3, textTransform: "uppercase", padding: "2px 8px", borderRadius: 999,
-                  background: dark ? "rgba(170,220,140,0.18)" : "rgba(70,120,50,0.12)", color: dark ? "#c8e8a8" : "#3c6a2a" }}>
-                  {WILDLIFE_LABEL[langIdx]}
+              <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 17.5, fontWeight: 700, letterSpacing: -0.2, lineHeight: 1.18 }}>{an.name[langIdx]}</span>
+                <span style={{ fontSize: 10.5, fontWeight: 750 as unknown as number, letterSpacing: 0.25, textTransform: "uppercase", padding: "2px 7px", borderRadius: 999,
+                  background: dark ? stCol.bgD : stCol.bgL, color: dark ? stCol.fgD : stCol.fgL }}>
+                  {stLbl}
                 </span>
               </div>
-              <div style={{ fontSize: 12.5, color: P.pillSub, marginTop: 3 }}>{an.where[langIdx]}</div>
-              <div style={{ fontSize: 13, color: P.pillSub, marginTop: 3, lineHeight: 1.35 }}>{an.fact[langIdx]}</div>
+              <div style={{ fontSize: 12, color: dark ? "#e4d2a6" : "#6e5828", marginTop: 2, fontWeight: 600 }}>{an.where[langIdx]}</div>
+              <div style={{ fontSize: 11.5, color: P.pillSub, marginTop: 3, lineHeight: 1.3 }}>
+                {an.habitat[langIdx]} · {an.diet[langIdx]}
+              </div>
+              <div style={{ fontSize: 12.5, color: P.pillText, opacity: 0.92, marginTop: 4, lineHeight: 1.35 }}>{an.fact[langIdx]}</div>
             </div>
           </div>
           );
@@ -12529,7 +12396,8 @@ export default function WorldMap() {
       <div ref={controlStackRef} data-bottom-right-stack style={{
         position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)",
         bottom: (sel || selWater || selState || selectedVolcano !== null || selectedAnimal !== null || (quiz && (quiz.phase !== "ask" || quiz.prompt === "silhouette"))) && size.w < 640
-          ? (selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE ? "calc(env(safe-area-inset-bottom, 0px) + 270px)"
+          ? (selectedAnimal !== null ? "calc(env(safe-area-inset-bottom, 0px) + 242px)"
+              : selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE ? "calc(env(safe-area-inset-bottom, 0px) + 270px)"
               : quiz && (quiz.prompt === "silhouette") ? "calc(env(safe-area-inset-bottom, 0px) + 310px)"
               : selState && !quiz ? "calc(env(safe-area-inset-bottom, 0px) + 218px)"
               : sel && !quiz && cData?.d[sel.a3] ? ("calc(env(safe-area-inset-bottom, 0px) + " + (cardMore ? 360 : 235) + "px)")
