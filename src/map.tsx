@@ -6311,7 +6311,7 @@ const REVIEW_KEY = "worldmap.review.v1";
 type RvPrompt = "name" | "flag" | "capital";
 const RV_PROMPTS: RvPrompt[] = ["name", "flag", "capital"];
 type RvCard = { ef: number; iv: number; n: number; due: string; last: string };
-type ReviewData = { v: 1; seeded: boolean; cards: Record<string, RvCard>; streak: number; best: number; lastDate?: string; sessions: number };
+type ReviewData = { v: 1; seeded: boolean; cards: Record<string, RvCard>; streak: number; best: number; lastDate?: string; sessions: number; todayAnswers?: { day: string; cards: Record<string, "ok" | "miss"> } };
 type ReviewItem = { i: number; p: RvPrompt };
 type ReviewSummary = { remembered: number; total: number; tomorrow: number; streak: number; best: number; learn: boolean };
 const REVIEW_SESSION_MAX = 10;
@@ -6450,6 +6450,106 @@ function pickNewCountries(d: ReviewData, stats: QuizStats, mastery: MasteryMap, 
   }
   return out;
 }
+
+// Per-profile record of cards answered in today's Review sessions.
+function reviewAnswersToday(d: ReviewData, today: string): Record<string, "ok" | "miss"> {
+  return d.todayAnswers && d.todayAnswers.day === today ? d.todayAnswers.cards || {} : {};
+}
+function markReviewAnswer(d: ReviewData, a3: string, p: RvPrompt, correct: boolean, today: string): ReviewData {
+  const key = rvKey(a3, p);
+  const cards = { ...reviewAnswersToday(d, today) };
+  delete cards[key];
+  cards[key] = correct ? "ok" : "miss";
+  return { ...d, todayAnswers: { day: today, cards } };
+}
+
+// v41: every session is a full set of 10, while continuing through the backlog.
+function buildReviewSession(d: ReviewData, stats: QuizStats, mastery: MasteryMap, today: string): ReviewItem[] {
+  const answered = reviewAnswersToday(d, today);
+  const keyOf = (it: ReviewItem) => rvKey(ROWS[it.i].a3, it.p);
+  const valid = (i: number, p: RvPrompt) => p !== "capital" || !!ROWS[i].cap;
+  // Correct answers today are excluded. Missed cards remain eligible only as existing scheduling allows.
+  const due = dueReviewItems(d, stats, today).filter((it) => valid(it.i, it.p) && answered[keyOf(it)] !== "ok");
+  const picked: ReviewItem[] = [];
+  const used = new Set<string>();
+  const add = (it: ReviewItem) => {
+    const k = keyOf(it);
+    if (picked.length >= REVIEW_SESSION_MAX || used.has(k) || !valid(it.i, it.p)) return;
+    used.add(k);
+    picked.push(it);
+  };
+  due.slice(0, REVIEW_SESSION_MAX).forEach(add);
+
+  if (picked.length < REVIEW_SESSION_MAX) {
+    // Fill with new countries first, as the previous no-due flow did.
+    pickNewCountries(d, stats, mastery, REVIEW_SESSION_MAX).forEach((i) => {
+      if (!answered[rvKey(ROWS[i].a3, "name")]) add({ i, p: "name" });
+    });
+  }
+
+  const existing: ReviewItem[] = [];
+  const unseen: ReviewItem[] = [];
+  for (const p of RV_PROMPTS) for (const i of QUIZ_POOL) {
+    if (!valid(i, p)) continue;
+    const it = { i, p };
+    const k = keyOf(it);
+    if (d.cards[k]) existing.push(it);
+    else unseen.push(it);
+  }
+  existing.sort((a, b) => {
+    const ca = d.cards[keyOf(a)], cb = d.cards[keyOf(b)];
+    return (ca.last || "").localeCompare(cb.last || "") || (ca.due || "").localeCompare(cb.due || "") || ca.ef - cb.ef;
+  });
+
+  if (picked.length < REVIEW_SESSION_MAX) {
+    // Other cards not answered today, least recently seen first.
+    existing.forEach((it) => {
+      const c = d.cards[keyOf(it)];
+      if (c.last !== today && !answered[keyOf(it)]) add(it);
+    });
+    // Cards answered elsewhere today are still eligible if never seeded; seed data also stores today's date.
+    existing.forEach((it) => {
+      const c = d.cards[keyOf(it)];
+      if (c.last === today && !answered[keyOf(it)] && c.due <= today) add(it);
+    });
+  }
+  if (picked.length < REVIEW_SESSION_MAX) {
+    unseen.forEach((it) => { if (!answered[keyOf(it)]) add(it); });
+  }
+  if (picked.length < REVIEW_SESSION_MAX) {
+    existing.forEach((it) => { if (!answered[keyOf(it)]) add(it); });
+  }
+  if (picked.length < REVIEW_SESSION_MAX) {
+    // Only once every other eligible card is exhausted can a completed card return today.
+    const parse = (k: string): ReviewItem | null => {
+      const [a3, p] = k.split(":") as [string, RvPrompt];
+      const i = rvIdxByA3.get(a3);
+      return i !== undefined && RV_PROMPTS.includes(p) ? { i, p } : null;
+    };
+    for (const state of ["miss", "ok"] as const) {
+      for (const k of Object.keys(answered)) {
+        if (answered[k] !== state) continue;
+        const it = parse(k);
+        if (it) add(it);
+      }
+    }
+  }
+
+  // Interleave prompt types so consecutive questions vary.
+  const mixed: ReviewItem[] = [];
+  const buckets = RV_PROMPTS.map((p) => picked.filter((x) => x.p === p));
+  while (mixed.length < picked.length) for (const b of buckets) { const v = b.shift(); if (v) mixed.push(v); }
+  return mixed;
+}
+
+const RV_CONTINUE: Record<Lang, { keep: string; again: string }> = {
+  en: { keep: "Keep going anytime.", again: "Review again" },
+  es: { keep: "Puedes continuar cuando quieras.", again: "Repasar de nuevo" },
+  pt: { keep: "Continue quando quiser.", again: "Revisar novamente" },
+  fr: { keep: "Continuez quand vous voulez.", again: "Réviser encore" },
+  de: { keep: "Mache weiter, wann immer du möchtest.", again: "Erneut wiederholen" },
+  zh: { keep: "随时可以继续。", again: "再复习一次" },
+};
 
 type RvStrings = {
   review: string; dueN: string; nothingDue: string; learnNew: string; learnSub: string; practice: string; notNow: string;
@@ -8451,7 +8551,10 @@ export default function WorldMap() {
     if (mode.kind !== "waters") {
       const q = firstTry ? 5 : failed ? 1 : 3;
       const rvP: RvPrompt = curP === "flag" || curP === "capital" ? curP : "name";
-      setReview(scheduleReview(reviewRef.current, key, rvP, q, todayLocalISO(0)));
+      const today = todayLocalISO(0);
+      let next = scheduleReview(reviewRef.current, key, rvP, q, today);
+      if (mode.kind === "review" || mode.kind === "learn") next = markReviewAnswer(next, key, rvP, firstTry, today);
+      setReview(next);
     }
 
     // Strict 5-in-a-row mastery + major stamp unlock detection (untouched: only for find-the-country modes)
@@ -11186,28 +11289,10 @@ export default function WorldMap() {
   })();
 
 
-  const reviewDue = dueReviewItems(review, stats, todayLocalISO(0));
-  const reviewDueN = reviewDue.length;
   const brassText = dark ? "#f5cb6c" : "#8a5a06";
   const startReviewSession = () => {
     fireHaptic("tap", hapticsRef.current);
-    const due = dueReviewItems(reviewRef.current, statsRef.current, todayLocalISO(0));
-    if (!due.length) {
-      setReviewSummary(null);
-      setLearnList(pickNewCountries(reviewRef.current, statsRef.current, masteryRef.current, 5));
-      return;
-    }
-    // Keep the session mixed: take the riskiest, but at most 5 of one prompt type when others are due.
-    const picked: ReviewItem[] = [];
-    const perP: Record<string, number> = {};
-    for (const it of due) { if (picked.length >= REVIEW_SESSION_MAX) break; if ((perP[it.p] || 0) >= 5) continue; picked.push(it); perP[it.p] = (perP[it.p] || 0) + 1; }
-    for (const it of due) { if (picked.length >= REVIEW_SESSION_MAX) break; if (!picked.includes(it)) picked.push(it); }
-    // Interleave prompt types so consecutive questions vary.
-    picked.sort((a, b) => due.indexOf(a) - due.indexOf(b));
-    const mixed: ReviewItem[] = [];
-    const buckets = RV_PROMPTS.map((p) => picked.filter((x) => x.p === p));
-    while (mixed.length < picked.length) for (const b of buckets) { const v = b.shift(); if (v) mixed.push(v); }
-    reviewSessionRef.current = mixed;
+    reviewSessionRef.current = buildReviewSession(reviewRef.current, statsRef.current, masteryRef.current, todayLocalISO(0));
     setQuizNote(null);
     startQuiz({ kind: "review" });
   };
@@ -11229,7 +11314,7 @@ export default function WorldMap() {
   const reviewBtn = (
     <button
       data-review-btn
-      aria-label={RT.review + " · " + (reviewDueN ? fmt(RT.dueN, { n: reviewDueN }) : RT.learnNew)}
+      aria-label={RT.review}
       title={RT.review}
       className="wm-ctl"
       onPointerDown={stop}
@@ -11247,13 +11332,6 @@ export default function WorldMap() {
         <path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 8v4l3 2" />
       </svg>
       {size.w >= 380 && <span style={{ fontSize: 12.5, fontWeight: 750 as unknown as number, letterSpacing: 0.1 }}>{RT.review}</span>}
-      <span data-review-count aria-hidden="true" style={{
-        minWidth: 18, height: 18, padding: "0 5px", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box",
-        fontSize: 11, fontWeight: 900, lineHeight: 1,
-        background: reviewDueN ? (dark ? "#f5cb6c" : "#b87c10") : "transparent",
-        color: reviewDueN ? (dark ? "#1a1206" : "#fff") : brassText,
-        border: reviewDueN ? "none" : "1px solid " + (dark ? "rgba(245,201,107,0.5)" : "rgba(168,109,8,0.42)"),
-      }}>{reviewDueN ? reviewDueN : "+"}</span>
     </button>
   );
 
@@ -11280,11 +11358,14 @@ export default function WorldMap() {
             <span key={k} style={{ width: 9, height: 9, borderRadius: "50%", background: k < reviewSummary.remembered ? good : (dark ? "rgba(255,255,255,0.16)" : "rgba(20,40,70,0.16)") }} />
           )).slice(0, 15)}
         </div>
-        <div data-review-tomorrow style={{ fontSize: 13.5, color: P.pillSub, marginTop: 12 }}>{fmt(RT.tomorrow, { n: reviewSummary.tomorrow })}</div>
         <div data-review-streak style={{ fontSize: 14, color: reviewGold, fontWeight: 700, marginTop: 4 }}>
           {"🔥 " + RT.streakDays + ": " + reviewSummary.streak + " " + (reviewSummary.streak === 1 ? RT.day : RT.days)}
         </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+        <div data-review-continue style={{ fontSize: 13.5, color: P.pillSub, marginTop: 12 }}>{RV_CONTINUE[lang].keep}</div>
+        <div style={{ display: "flex", marginTop: 12 }}>
+          <button data-review-again className="wm-ctl" onClick={(e) => { e.stopPropagation(); startReviewSession(); }} style={{ ...overlayBtn(accent, dark ? "#06121f" : "#ffffff"), flex: 1 }}>{RV_CONTINUE[lang].again}</button>
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
           <button className="wm-ctl" onClick={() => { setReviewSummary(null); setShowStats(true); }} style={{ ...overlayBtn(accent, dark ? "#06121f" : "#ffffff"), flex: 1 }}>{T.quizStats}</button>
           <button className="wm-ctl" onClick={() => setReviewSummary(null)} style={{ ...overlayBtn("transparent", P.pillText), flex: 1 }}>{T.backToGlobe}</button>
         </div>
