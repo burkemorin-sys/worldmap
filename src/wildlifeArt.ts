@@ -3,6 +3,7 @@
 // with directional gradients, markings, eyes, rim light, and subtle warm-dark ink outline.
 
 const SZ = 128;
+const SPR_SCALE = 2; // 256x256 backing resolution for crisp Retina rendering at deep zoom
 const CX = 64;
 const BY = 108; // ground/baseline y
 const U = 36;   // pixels per animal unit
@@ -12,8 +13,8 @@ const NIGHT_CACHE = new Map<string, HTMLCanvasElement>();
 
 function makeCanvas(): HTMLCanvasElement {
   const c = document.createElement("canvas");
-  c.width = SZ;
-  c.height = SZ;
+  c.width = SZ * SPR_SCALE;
+  c.height = SZ * SPR_SCALE;
   return c;
 }
 
@@ -1469,7 +1470,7 @@ export function getWildlifeSprite(shape: string, night = false): HTMLCanvasEleme
   if (!day) {
     day = makeCanvas();
     const ctx = day.getContext("2d");
-    if (ctx) renderSpecies(ctx, shape);
+    if (ctx) { ctx.scale(SPR_SCALE, SPR_SCALE); renderSpecies(ctx, shape); }
     DAY_CACHE.set(shape, day);
   }
   if (!night) return day;
@@ -1481,14 +1482,14 @@ export function getWildlifeSprite(shape: string, night = false): HTMLCanvasEleme
       ctx.drawImage(day, 0, 0);
       ctx.globalCompositeOperation = "source-atop";
       ctx.fillStyle = "rgba(10, 18, 40, 0.62)";
-      ctx.fillRect(0, 0, SZ, SZ);
+      ctx.fillRect(0, 0, SZ * SPR_SCALE, SZ * SPR_SCALE);
     }
     NIGHT_CACHE.set(shape, nk);
   }
   return nk;
 }
 
-export const WILDLIFE_SPRITE_SZ = SZ;
-export const WILDLIFE_SPRITE_CX = CX;
-export const WILDLIFE_SPRITE_BY = BY;
-export const WILDLIFE_SPRITE_U = U;
+export const WILDLIFE_SPRITE_SZ = SZ * SPR_SCALE;
+export const WILDLIFE_SPRITE_CX = CX * SPR_SCALE;
+export const WILDLIFE_SPRITE_BY = BY * SPR_SCALE;
+export const WILDLIFE_SPRITE_U = U * SPR_SCALE;
