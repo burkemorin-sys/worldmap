@@ -7423,6 +7423,7 @@ export default function WorldMap() {
 
   const h2hPlayerAt = (g: H2HGame, turn: number) => g.players[turn % g.players.length];
   const beginH2HTurn = (g: H2HGame) => {
+    clearFlightArc(g.turn === 0);
     const pid = h2hPlayerAt(g, g.turn);
     switchProfile(pid, true);
     const item = g.items[Math.floor(g.turn / g.players.length)];
@@ -7494,6 +7495,8 @@ export default function WorldMap() {
     if (!g) return;
     const next = g.turn + 1;
     clearQuizTimers();
+    clearFlightArc(next >= g.players.length * g.items.length);
+    setWrongFlash(null);
     if (next >= g.players.length * g.items.length) {
       const best = Math.max(...g.players.map((p) => g.scores[p] || 0));
       const winners = g.players.filter((p) => (g.scores[p] || 0) === best);
@@ -7513,6 +7516,7 @@ export default function WorldMap() {
   const endH2H = () => {
     const g = h2hRef.current;
     clearQuizTimers();
+    clearFlightArc(true);
     setQuiz(null); setSelected(null); setHover(null); setWrongFlash(null);
     setH2h(null); setH2hQuit(false);
     if (g) switchProfile(g.origin, true);
@@ -7674,6 +7678,14 @@ export default function WorldMap() {
       arcFadeRafRef.current = requestAnimationFrame(step);
     };
     arcFadeRafRef.current = requestAnimationFrame(step);
+  };
+
+  // Keep the previous stop between head-to-head turns so the next answer can still draw a flight arc.
+  const clearFlightArc = (resetStop = false) => {
+    if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
+    flightArcRef.current = null;
+    if (resetStop) lastQuizStopRef.current = null;
+    scheduleGlobeDraw();
   };
 
   const showStampCelebration = (toast: StampToast) => {
@@ -7841,6 +7853,7 @@ export default function WorldMap() {
   };
   const startMystery = () => {
     if (quizRef.current) exitQuiz();
+    clearFlightArc(true);
     fireHaptic("tap", hapticsRef.current);
     setShowStats(false); setShowPassport(false); setDailySummary(null); setCompassOpen(false); setReviewSummary(null); setLearnList(null); setQuizNote(null);
     const idx = MYSTERY_SPOTS.map((_, i) => i);
@@ -8069,9 +8082,7 @@ export default function WorldMap() {
   const exitQuiz = () => {
     if (h2hRef.current) { const og = h2hRef.current.origin; h2hRef.current = null; setH2hState(null); setH2hQuit(false); if (famRef.current.active !== og) { useSlot(slotOf(famRef.current, og)); const fd = famRef.current; famRef.current = { ...fd, active: og }; setFamState(famRef.current); saveFam(famRef.current); loadProfileIntoState(); } }
     clearQuizTimers();
-    if (arcFadeRafRef.current !== null) { cancelAnimationFrame(arcFadeRafRef.current); arcFadeRafRef.current = null; }
-    flightArcRef.current = null;
-    lastQuizStopRef.current = null;
+    clearFlightArc(true);
     setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null); setQuizNote(null); setQuizTipOpen(false); setCompassOpen(false);
     if (dialRef.current.tab === "continents") {
       if (continentRef.current !== null) goWorld();
@@ -11040,6 +11051,42 @@ export default function WorldMap() {
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.8-3.8" /></svg>
     </button>
   );
+  const controlStackRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const stack = controlStackRef.current;
+    const root = stack?.offsetParent as HTMLElement | null;
+    if (!stack || !root) return;
+    const topOf = (el: HTMLElement) => {
+      let y = 0;
+      for (let e: HTMLElement | null = el; e && e !== root; e = e.offsetParent as HTMLElement | null) y += e.offsetTop;
+      return y;
+    };
+    const panels = Array.from(root.querySelectorAll<HTMLElement>("[data-card],[data-quiz-result],[data-h2h-hud],[data-silhouette-card],[data-summit-card],[data-volcano-card],[data-water-card]"));
+    const update = () => {
+      stack.style.removeProperty("--tn-stack-bottom");
+      stack.removeAttribute("data-lifted");
+      stack.removeAttribute("data-compact");
+      if (root.clientWidth >= 640) return;
+      let bottom = parseFloat(getComputedStyle(stack).bottom) || 0;
+      if (panels.length) {
+        const panelTop = Math.min(...panels.map(topOf));
+        bottom = Math.max(18, root.clientHeight - panelTop + 8);
+        stack.style.setProperty("--tn-stack-bottom", bottom + "px");
+        stack.setAttribute("data-lifted", "1");
+      }
+      const headers = Array.from(root.querySelectorAll<HTMLElement>("[data-dial-daily-row],[data-search-btn],[data-quiz-exit],[data-quiz-banner],[data-mystery-banner]"));
+      const headerBottom = Math.max(8, ...headers.map(h => topOf(h) + h.offsetHeight)) + 8;
+      const buttons = Array.from(stack.querySelectorAll<HTMLButtonElement>("button"));
+      const singleHeight = buttons.reduce((sum, b) => sum + b.offsetHeight, 0) + Math.max(0, buttons.length - 1) * 5;
+      if (root.clientHeight - bottom - singleHeight < headerBottom) stack.setAttribute("data-compact", "1");
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    panels.forEach(panel => ro.observe(panel));
+    ro.observe(root);
+    return () => ro.disconnect();
+  });
+
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 380, background: P.oceanBottom, color: P.title, fontFamily: theme.font.family, overflow: "hidden" }}>
       <style>{
@@ -11051,6 +11098,7 @@ export default function WorldMap() {
         "@keyframes tnCompassIn { 0% { opacity: 0; transform: scale(0.55) rotate(-24deg); } 100% { opacity: 1; transform: scale(1) rotate(0deg); } }" +
         "@keyframes wmWrongIn { 0% { opacity: 0; transform: translate(-50%, 6px) scale(0.92); } 45% { transform: translate(-50%, 0) scale(1.03); } 100% { opacity: 1; transform: translate(-50%, 0) scale(1); } }" +
         ".wm-ctl { transition: transform 140ms ease, background 180ms ease; } .wm-ctl:active { transform: scale(0.93); }" +
+        "[data-bottom-right-stack][data-lifted]{bottom:var(--tn-stack-bottom)!important}[data-bottom-right-stack][data-compact]{display:grid!important;grid-template-rows:repeat(4,auto);grid-auto-flow:column;grid-auto-columns:42px;align-items:center;justify-items:center}" +
         TN_BOOKLET_CSS
       }</style>
 
@@ -11374,7 +11422,7 @@ export default function WorldMap() {
       {quizHeader}
       {wrongPill}
 
-      <div data-bottom-right-stack style={{
+      <div ref={controlStackRef} data-bottom-right-stack style={{
         position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)",
         bottom: (sel || selWater || selectedVolcano !== null || (quiz && (quiz.phase !== "ask" || quiz.prompt === "silhouette"))) && size.w < 640
           ? (selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE ? "calc(env(safe-area-inset-bottom, 0px) + 270px)"
@@ -11384,7 +11432,8 @@ export default function WorldMap() {
               : "calc(env(safe-area-inset-bottom, 0px) + 166px)")
           : "calc(env(safe-area-inset-bottom, 0px) + 18px)",
         transition: "bottom 220ms cubic-bezier(.2,.8,.2,1)",
-        display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 15,
+        display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, zIndex: 15,
+        visibility: (dailySummary || reviewSummary || (mystery && mystery.phase === "done")) ? "hidden" : undefined,
       }}>
         {!quiz && !mystery && dial.tab !== "waters" && (
           <button
@@ -11429,6 +11478,42 @@ export default function WorldMap() {
           </svg>
         </button>
         </div>
+        <button
+          aria-label={dayNight ? T.dayNightOn : T.dayNightOff}
+          aria-pressed={dayNight}
+          title={dayNight ? T.dayNightOn : T.dayNightOff}
+          data-daynight-btn
+          className="wm-ctl"
+          onClick={toggleDayNight}
+          style={{
+            ...btnStyle, width: 40, height: 38, display: "flex", alignItems: "center", justifyContent: "center",
+            color: dayNight ? (dark ? "#ffd580" : "#b06e08") : P.btnText,
+            opacity: dayNight ? 1 : 0.72,
+          }}
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3a6.5 6.5 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            {dayNight && <circle cx="17.5" cy="6.5" r="1.4" fill="currentColor" stroke="none" />}
+          </svg>
+        </button>
+        <button
+          aria-label={clouds ? T.cloudsOn : T.cloudsOff}
+          aria-pressed={clouds}
+          title={clouds ? T.cloudsOn : T.cloudsOff}
+          data-clouds-btn
+          className="wm-ctl"
+          onClick={toggleClouds}
+          style={{
+            ...btnStyle, width: 40, height: 38, display: "flex", alignItems: "center", justifyContent: "center",
+            color: clouds ? (dark ? "#c8f0ff" : "#0e6ea8") : P.btnText,
+            opacity: clouds ? 1 : 0.72,
+          }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M17.5 18H7a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17.2 8.6 3.5 3.5 0 0 1 17.5 18Z" />
+            {!clouds && <path d="M4 4l16 16" strokeWidth="2.1" />}
+          </svg>
+        </button>
         <button aria-label={SET_UI[lang].settings} title={SET_UI[lang].settings} aria-haspopup="dialog" aria-expanded={settingsOpen} data-settings-btn className="wm-ctl"
           onClick={() => { setSettingsOpen(true); setConfirmReset(false); setLangOpen(false); fireHaptic("tap", hapticsRef.current); }}
           style={{ ...btnStyle, display: "flex", alignItems: "center", justifyContent: "center", color: settingsOpen ? (dark ? "#f5cb6c" : "#a86d08") : P.btnText }}>
