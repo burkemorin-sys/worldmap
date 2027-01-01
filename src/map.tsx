@@ -359,14 +359,16 @@ const MISSED_MIN_COUNTRIES = 3;
 
 type CStat = { a: number; f: number; m: number };
 type QuizStats = { v: 1; c: Record<string, CStat>; answered: number; first: number; streak: number; best: number; cont: { a: number; f: number }[] };
-type DialTab = "continents" | "islands" | "waters";
+type DialTab = "continents" | "islands" | "waters" | "states";
 type IslandRegion = "all" | "caribbean" | "pacific" | "indian" | "atlmed";
 type WaterKind = "ocean" | "sea" | "river";
 type WaterGroup = "all" | "oceans" | "seas" | "rivers";
+type StateRegion = "all" | "west" | "midwest" | "south" | "northeast";
 type DialSelection =
   | { tab: "continents"; sel: number | null }
   | { tab: "islands"; sel: IslandRegion }
-  | { tab: "waters"; sel: WaterGroup };
+  | { tab: "waters"; sel: WaterGroup }
+  | { tab: "states"; sel: StateRegion };
 type QuizMode =
   | { kind: "all" }
   | { kind: "cont"; c: number }
@@ -374,9 +376,113 @@ type QuizMode =
   | { kind: "daily" }
   | { kind: "islands"; region: IslandRegion }
   | { kind: "waters"; group: WaterGroup }
+  | { kind: "states"; region: StateRegion }
   | { kind: "review" }
   | { kind: "learn" }
   | { kind: "h2h"; c?: number };
+
+const US_STATES_VIEW = { lon: -98.5, lat: 39.2, zoom: 2.45 };
+const STATE_REGIONS: { id: Exclude<StateRegion, "all">; color: string; view: { lon: number; lat: number; zoom: number }; codes: string[] }[] = [
+  { id: "west", color: "#2cc7a8", view: { lon: -115, lat: 40, zoom: 2.65 }, codes: ["ak","az","ca","co","hi","id","mt","nm","nv","or","ut","wa","wy"] },
+  { id: "midwest", color: "#58d8c2", view: { lon: -91, lat: 42, zoom: 3.6 }, codes: ["ia","il","in","ks","mi","mn","mo","nd","ne","oh","sd","wi"] },
+  { id: "south", color: "#f2a63a", view: { lon: -88, lat: 33, zoom: 3.3 }, codes: ["al","ar","de","fl","ga","ky","la","md","ms","nc","ok","sc","tn","tx","va","wv"] },
+  { id: "northeast", color: "#9d7ff2", view: { lon: -74, lat: 42.5, zoom: 4.8 }, codes: ["ct","ma","me","nh","nj","ny","pa","ri","vt"] },
+];
+const STATE_REGION_SETS: Record<Exclude<StateRegion, "all">, Set<string>> = {
+  west: new Set(STATE_REGIONS[0].codes),
+  midwest: new Set(STATE_REGIONS[1].codes),
+  south: new Set(STATE_REGIONS[2].codes),
+  northeast: new Set(STATE_REGIONS[3].codes),
+};
+type RawState = {
+  code: string; name: string; i18n?: string[]; cap: string; nick: string; year: number; pop: number; fact: string;
+  c: number; lon: number; lat: number; area: number; r: string; dot?: [number, number];
+};
+type StateEntry = Omit<RawState, "r"> & {
+  i: number; rings: GlobeRing[]; minLon: number; maxLon: number; minLat: number; maxLat: number;
+  vx: number; vy: number; vz: number; dvx?: number; dvy?: number; dvz?: number;
+};
+let STATES_DATA: StateEntry[] | null = null;
+let STATES_HIT_ORDER: number[] = [];
+let STATES_PROM: Promise<StateEntry[] | null> | null = null;
+function loadStates(cb?: () => void): Promise<StateEntry[] | null> {
+  if (STATES_DATA) { if (cb) cb(); return Promise.resolve(STATES_DATA); }
+  if (!STATES_PROM) {
+    STATES_PROM = fetch("states.json").then((r) => (r.ok ? r.json() : null)).then((raw: { q: number; states: RawState[] } | null) => {
+      if (!raw || !Array.isArray(raw.states)) return null;
+      const Q = raw.q || 100;
+      const list: StateEntry[] = raw.states.map((s, i) => {
+        const rings: GlobeRing[] = [];
+        let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
+        for (const rs of s.r.split("|")) {
+          const rg = decodeRing(rs, Q);
+          if (rg) {
+            rings.push(rg);
+            if (rg.minLon < minLon) minLon = rg.minLon;
+            if (rg.maxLon > maxLon) maxLon = rg.maxLon;
+            if (rg.minLat < minLat) minLat = rg.minLat;
+            if (rg.maxLat > maxLat) maxLat = rg.maxLat;
+          }
+        }
+        const lam = s.lon * DEG, phi = s.lat * DEG, cp = Math.cos(phi);
+        const vx = cp * Math.sin(lam), vy = Math.sin(phi), vz = cp * Math.cos(lam);
+        let dvx: number | undefined, dvy: number | undefined, dvz: number | undefined;
+        if (s.dot) {
+          const dlam = (s.lon + s.dot[0]) * DEG, dphi = (s.lat + s.dot[1]) * DEG, dcp = Math.cos(dphi);
+          dvx = dcp * Math.sin(dlam); dvy = Math.sin(dphi); dvz = dcp * Math.cos(dlam);
+        }
+        return { i, code: s.code, name: s.name, i18n: s.i18n, cap: s.cap, nick: s.nick, year: s.year, pop: s.pop, fact: s.fact, c: s.c, lon: s.lon, lat: s.lat, area: s.area, dot: s.dot, rings, minLon, maxLon, minLat, maxLat, vx, vy, vz, dvx, dvy, dvz };
+      });
+      STATES_DATA = list;
+      STATES_HIT_ORDER = list.map((s) => s.i).sort((a, b) => list[a].area - list[b].area);
+      return list;
+    }).catch(() => null);
+  }
+  return STATES_PROM.then((d) => { if (d && cb) cb(); return d; });
+}
+
+const ST_UI: Record<Lang, {
+  tabStates: string; allStates: string; stateWest: string; stateMidwest: string; stateSouth: string; stateNortheast: string;
+  usState: string; statehood: string; popLabel: string; findState: string; statesProgress: string;
+}> = {
+  en: { tabStates: "States", allStates: "All 50 States", stateWest: "West", stateMidwest: "Midwest", stateSouth: "South", stateNortheast: "Northeast", usState: "U.S. State", statehood: "Statehood", popLabel: "Pop.", findState: "Find the state", statesProgress: "U.S. States" },
+  es: { tabStates: "Estados", allStates: "Los 50 Estados", stateWest: "Oeste", stateMidwest: "Medio Oeste", stateSouth: "Sur", stateNortheast: "Noreste", usState: "Estado de EE. UU.", statehood: "Ingreso", popLabel: "Pob.", findState: "Encuentra el estado", statesProgress: "Estados de EE. UU." },
+  pt: { tabStates: "Estados", allStates: "Todos os 50", stateWest: "Oeste", stateMidwest: "Centro-Oeste", stateSouth: "Sul", stateNortheast: "Nordeste", usState: "Estado dos EUA", statehood: "Adesão", popLabel: "Pop.", findState: "Encontre o estado", statesProgress: "Estados dos EUA" },
+  fr: { tabStates: "États", allStates: "Les 50 États", stateWest: "Ouest", stateMidwest: "Midwest", stateSouth: "Sud", stateNortheast: "Nord-Est", usState: "État américain", statehood: "Adhésion", popLabel: "Pop.", findState: "Trouvez l'État", statesProgress: "États américains" },
+  de: { tabStates: "Staaten", allStates: "Alle 50 Staaten", stateWest: "Westen", stateMidwest: "Mittlerer Westen", stateSouth: "Süden", stateNortheast: "Nordosten", usState: "US-Bundesstaat", statehood: "Beitritt", popLabel: "Einw.", findState: "Finde den Staat", statesProgress: "US-Bundesstaaten" },
+  zh: { tabStates: "美国州", allStates: "全部50州", stateWest: "西部", stateMidwest: "中西部", stateSouth: "南部", stateNortheast: "东北部", usState: "美国州", statehood: "建州", popLabel: "人口", findState: "找出该州", statesProgress: "美国各州" },
+};
+const stateRegionLabel = (r: StateRegion, lang: Lang) =>
+  r === "all" ? ST_UI[lang].allStates : r === "west" ? ST_UI[lang].stateWest : r === "midwest" ? ST_UI[lang].stateMidwest : r === "south" ? ST_UI[lang].stateSouth : ST_UI[lang].stateNortheast;
+const stateDisplayName = (st: StateEntry, lang: Lang) => {
+  if (lang === "en" || !st.i18n) return st.name;
+  const idx = lang === "es" ? 0 : lang === "pt" ? 1 : lang === "fr" ? 2 : lang === "de" ? 3 : 4;
+  return st.i18n[idx] || st.name;
+};
+const formatStatePop = (pop: number) => pop >= 1e6 ? (pop / 1e6).toFixed(2).replace(/.?0+$/, "") + "M" : Math.round(pop / 1e3) + "K";
+
+const STATES_MASTERY_KEY = "worldmap.states.mastery.v1";
+let STATES_MASTERY_MEM: MasteryMap | null = null;
+function loadStateMastery(): MasteryMap {
+  try {
+    const raw = window.localStorage.getItem(pkey(STATES_MASTERY_KEY));
+    if (!raw) return STATES_MASTERY_MEM ? STATES_MASTERY_MEM : {};
+    const parsed = JSON.parse(raw) as MasteryMap;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return STATES_MASTERY_MEM ? STATES_MASTERY_MEM : {}; }
+}
+function saveStateMastery(m: MasteryMap) {
+  STATES_MASTERY_MEM = m;
+  try { window.localStorage.setItem(pkey(STATES_MASTERY_KEY), JSON.stringify(m)); } catch { /* ignore */ }
+}
+function recordStateMasteryEntry(m: MasteryMap, code: string, firstTry: boolean): { next: MasteryMap; newlyMastered: boolean } {
+  const prev = m[code] || { streak: 0, mastered: false };
+  const streak = firstTry ? Math.min(MASTERY_TARGET, prev.streak + 1) : 0;
+  const newlyMastered = !prev.mastered && streak >= MASTERY_TARGET;
+  const mastered = prev.mastered || newlyMastered;
+  const next: MasteryMap = { ...m, [code]: { streak, mastered, masteredAt: newlyMastered ? todayLocalISO(0) : prev.masteredAt } };
+  return { next, newlyMastered };
+}
 
 const ISLAND_REGIONS: { id: Exclude<IslandRegion, "all">; color: string; view: { lon: number; lat: number; zoom: number }; codes: string[] }[] = [
   { id: "caribbean", color: "#2cc7a8", view: { lon: -68.5, lat: 17.5, zoom: 4.1 }, codes: ["ATG","BHS","BRB","CUB","DMA","DOM","GRD","HTI","JAM","KNA","LCA","VCT","TTO"] },
@@ -564,7 +670,7 @@ type FamPlayer = { id: string; name: string; av: string; col: string; slot: stri
 type FamData = { v: 1; active: string; players: FamPlayer[]; h2h: Record<string, { w: number; p: number }> };
 const FAM_AVATARS = ["🧭", "🦁", "🐬", "🦅", "🌋", "🚀", "🐼", "🦊", "🦉", "🐢", "⛵", "🌟", "🐘", "🦋", "🐙", "🏔️"];
 const FAM_COLORS = ["#d4a23a", "#2bb5a8", "#e0674f", "#8b6fd6", "#3d8fd6", "#d6578a", "#6fae3a", "#e08a2b", "#4f63c9"];
-const FAM_BASES = ["quiz.stats.v1", "mastery.v1", "daily.v1", "review.v1"];
+const FAM_BASES = ["quiz.stats.v1", "mastery.v1", "daily.v1", "review.v1", "states.mastery.v1"];
 let ACTIVE_SLOT = "legacy";
 let FAM_MEM: FamData | null = null;
 const pkey = (base: string) => (ACTIVE_SLOT === "legacy" ? base : "worldmap.p." + ACTIVE_SLOT + "." + base.slice(9));
@@ -658,6 +764,12 @@ function quizPool(mode: QuizMode, s: QuizStats): number[] {
   if (mode.kind === "missed") return missedCountries(s);
   if (mode.kind === "islands") return ISLAND_POOLS[mode.region].slice();
   if (mode.kind === "waters") return WATER_POOLS[mode.group].slice();
+  if (mode.kind === "states") {
+    if (!STATES_DATA) return [];
+    if (mode.region === "all") return STATES_DATA.map((st) => st.i);
+    const set = STATE_REGION_SETS[mode.region];
+    return STATES_DATA.filter((st) => set.has(st.code)).map((st) => st.i);
+  }
   return QUIZ_POOL.slice();
 }
 const QUIZ_POOL_SET = new Set<number>(QUIZ_POOL);
@@ -864,6 +976,7 @@ const modeLabel = (m: QuizMode, lang: Lang = "en") =>
   : m.kind === "daily" ? UI[lang].dailyFlight
   : m.kind === "islands" ? islandRegionLabel(m.region, lang)
   : m.kind === "waters" ? waterGroupLabel(m.group, lang)
+  : m.kind === "states" ? stateRegionLabel(m.region, lang)
   : CONTINENT_I18N[lang][m.c];
 const pct = (a: number, b: number) => (b > 0 ? Math.round((100 * a) / b) + "%" : "–");
 
@@ -6959,10 +7072,11 @@ type CompassProps = {
   open: boolean; setOpen: (o: boolean) => void;
   dial: DialSelection; dark: boolean; land: boolean;
   triggerLabel: string;
-  tabLabels: { continents: string; islands: string; waters: string };
+  tabLabels: { continents: string; islands: string; waters: string; states: string };
   contLabel: (c: number) => string;
   islandLabel: (r: IslandRegion) => string;
   waterLabel: (g: WaterGroup) => string;
+  stateLabel: (r: StateRegion) => string;
   allWorldLabel: string;
   title: string; fontFamily: string;
   onSelectDial: (d: DialSelection) => void;
@@ -7001,21 +7115,29 @@ function CompassSelector(p: CompassProps) {
           color: r.color,
           onPick: () => p.onSelectDial({ tab: "islands", sel: r.id }),
         }))
-      : WATER_GROUPS.map((g) => ({
-          key: "w_" + g.id,
-          label: p.waterLabel(g.id),
-          color: g.color,
-          onPick: () => p.onSelectDial({ tab: "waters", sel: g.id }),
-        }));
+      : viewTab === "waters"
+        ? WATER_GROUPS.map((g) => ({
+            key: "w_" + g.id,
+            label: p.waterLabel(g.id),
+            color: g.color,
+            onPick: () => p.onSelectDial({ tab: "waters", sel: g.id }),
+          }))
+        : STATE_REGIONS.map((r) => ({
+            key: "s_" + r.id,
+            label: p.stateLabel(r.id),
+            color: r.color,
+            onPick: () => p.onSelectDial({ tab: "states", sel: r.id }),
+          }));
 
   const N = sectors.length;
   const step = 360 / N;
-  const hubLabel = viewTab === "continents" ? p.allWorldLabel : viewTab === "islands" ? p.islandLabel("all") : p.waterLabel("all");
+  const hubLabel = viewTab === "continents" ? p.allWorldLabel : viewTab === "islands" ? p.islandLabel("all") : viewTab === "waters" ? p.waterLabel("all") : p.stateLabel("all");
   const activeSectorIdx = (() => {
     if (dial.tab !== viewTab) return -1;
     if (dial.tab === "continents") return dial.sel === null ? -1 : COMPASS_ORDER.indexOf(dial.sel);
     if (dial.tab === "islands") return dial.sel === "all" ? -1 : ISLAND_REGIONS.findIndex((r) => r.id === dial.sel);
-    return dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel);
+    if (dial.tab === "waters") return dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel);
+    return dial.sel === "all" ? -1 : STATE_REGIONS.findIndex((r) => r.id === dial.sel);
   })();
   const hubActive = dial.tab === viewTab && activeSectorIdx === -1;
 
@@ -7044,8 +7166,10 @@ function CompassSelector(p: CompassProps) {
       ? (dial.sel === null ? -1 : COMPASS_ORDER.indexOf(dial.sel))
       : dial.tab === "islands"
         ? (dial.sel === "all" ? -1 : ISLAND_REGIONS.findIndex((r) => r.id === dial.sel))
-        : (dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel));
-    const stp = dial.tab === "continents" ? 45 : dial.tab === "islands" ? 90 : 120;
+        : dial.tab === "waters"
+          ? (dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel))
+          : (dial.sel === "all" ? -1 : STATE_REGIONS.findIndex((r) => r.id === dial.sel));
+    const stp = dial.tab === "continents" ? 45 : dial.tab === "waters" ? 120 : 90;
     setR(idx >= 0 ? -idx * stp : 0);
     const t = window.setTimeout(() => wheelRef.current && wheelRef.current.focus({ preventScroll: true }), 30);
     return () => window.clearTimeout(t);
@@ -7061,9 +7185,11 @@ function CompassSelector(p: CompassProps) {
           ? (dial.sel === null ? -1 : COMPASS_ORDER.indexOf(dial.sel as number))
           : next === "islands"
             ? (dial.sel === "all" ? -1 : ISLAND_REGIONS.findIndex((r) => r.id === dial.sel))
-            : (dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel)))
+            : next === "waters"
+              ? (dial.sel === "all" ? -1 : WATER_GROUPS.findIndex((g) => g.id === dial.sel))
+              : (dial.sel === "all" ? -1 : STATE_REGIONS.findIndex((r) => r.id === dial.sel)))
       : -1;
-    const stp = next === "continents" ? 45 : next === "islands" ? 90 : 120;
+    const stp = next === "continents" ? 45 : next === "waters" ? 120 : 90;
     setR(idx >= 0 ? -idx * stp : 0);
   };
 
@@ -7073,7 +7199,8 @@ function CompassSelector(p: CompassProps) {
     p.haptic();
     if (viewTab === "continents") p.onSelectDial({ tab: "continents", sel: null });
     else if (viewTab === "islands") p.onSelectDial({ tab: "islands", sel: "all" });
-    else p.onSelectDial({ tab: "waters", sel: "all" });
+    else if (viewTab === "waters") p.onSelectDial({ tab: "waters", sel: "all" });
+    else p.onSelectDial({ tab: "states", sel: "all" });
     window.setTimeout(() => close(), 240);
   };
 
@@ -7267,7 +7394,7 @@ function CompassSelector(p: CompassProps) {
                 boxShadow: "0 6px 18px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,244,200,0.22)",
               }}
             >
-              {(["continents", "islands", "waters"] as DialTab[]).map((tabId) => {
+              {(["continents", "islands", "waters", "states"] as DialTab[]).map((tabId) => {
                 const on = viewTab === tabId;
                 return (
                   <button
@@ -7279,7 +7406,7 @@ function CompassSelector(p: CompassProps) {
                     onClick={() => switchTab(tabId)}
                     style={{
                       border: "none", borderRadius: 999, cursor: "pointer", touchAction: "manipulation",
-                      padding: "6px 13px", fontFamily: p.fontFamily, fontSize: 12.5,
+                      padding: "6px 10px", fontFamily: p.fontFamily, fontSize: 12,
                       fontWeight: on ? 800 : 600, letterSpacing: 0.2, whiteSpace: "nowrap",
                       background: on
                         ? "linear-gradient(180deg, #f9e3a4 0%, #d4a444 65%, #a77822 100%)"
@@ -7846,12 +7973,19 @@ export default function WorldMap() {
   selectedAnimalRef.current = selectedAnimal;
   selectedVolcanoRef.current = selectedVolcano;
   const [hoverWater, setHoverWater] = useState<number | null>(null);
+  const [selectedState, setSelectedState] = useState<number | null>(null);
+  const [hoverState, setHoverState] = useState<number | null>(null);
+  const [statesData, setStatesData] = useState<StateEntry[] | null>(STATES_DATA);
+  const [stateMastery, setStateMasteryState] = useState<MasteryMap>(loadStateMastery);
+  const stateMasteryRef = useRef<MasteryMap>(stateMastery);
+  const setStateMastery = (m: MasteryMap) => { stateMasteryRef.current = m; setStateMasteryState(m); saveStateMastery(m); };
   const [quizTipOpen, setQuizTipOpen] = useState(false);
   const [cData, setCData] = useState<CountriesPayload | null>(COUNTRIES_DATA);
   const [cardMore, setCardMore] = useState(false);
   useEffect(() => { if (selected === null) setCardMore(false); }, [selected]);
   useEffect(() => { loadCountries(() => setCData(COUNTRIES_DATA)); }, []);
   useEffect(() => { loadSummits(() => drawGlobeRef.current(0)); }, []);
+  useEffect(() => { loadStates(() => { setStatesData(STATES_DATA); drawGlobeRef.current(0); }); }, []);
   const waterName = (w: WaterFeature) => (lang === "en" ? w.name : w.i18n[li] || w.name);
   const waterKindLabel = (k: WaterKind) => (k === "ocean" ? T.waterOcean : k === "sea" ? T.waterSea : T.waterRiver);
   const continentRef = useRef<number | null>(null);
@@ -7947,6 +8081,7 @@ export default function WorldMap() {
     if (d1 !== d0) saveReview(d1);
     reviewRef.current = d1; setReviewState(d1);
     const myS = loadMysteryStats(); mysteryStatsRef.current = myS; setMysteryStats(myS);
+    const sm = loadStateMastery(); stateMasteryRef.current = sm; setStateMasteryState(sm);
   };
   const switchProfile = (id: string, keepQuiz = false) => {
     const d = famRef.current;
@@ -8219,8 +8354,14 @@ export default function WorldMap() {
     scheduleGlobeDraw();
   };
 
-  const triggerFlightArc = (fromIdx: number, toIdx: number, isWater = false) => {
+  const triggerFlightArc = (fromIdx: number, toIdx: number, isWater = false, isState = false) => {
     if (fromIdx === toIdx) return;
+    if (isState) {
+      if (!STATES_DATA) return;
+      const a = STATES_DATA[fromIdx], b = STATES_DATA[toIdx];
+      if (a && b) triggerFlightArcLL(a.lon, a.lat, b.lon, b.lat);
+      return;
+    }
     if (isWater) {
       const a = WATER_FEATURES[fromIdx], b = WATER_FEATURES[toIdx];
       if (a && b) triggerFlightArcLL(a.lon, a.lat, b.lon, b.lat);
@@ -8272,6 +8413,7 @@ export default function WorldMap() {
     setQuizTipOpen(false);
     if (prev && flightArcRef.current) fadeOutFlightArc();
     let prompt: QuizPromptMode = mode.kind === "waters" ? "name" : (prev && !fresh ? prev.prompt : promptModeRef.current);
+    if (mode.kind === "states" && prompt === "silhouette") prompt = "name";
 
     let target: number;
     let used: number[];
@@ -8324,8 +8466,10 @@ export default function WorldMap() {
       used = dailyList.slice(0, dailyIdx + 1);
     } else {
       let pool = quizPool(mode, statsRef.current);
-      if (prompt === "capital") pool = pool.filter((i) => !!ROWS[i].cap);
-      if (prompt === "silhouette") pool = pool.filter((i) => !!getCountryOutlinePath(i));
+      if (mode.kind !== "states") {
+        if (prompt === "capital") pool = pool.filter((i) => !!ROWS[i].cap);
+        if (prompt === "silhouette") pool = pool.filter((i) => !!getCountryOutlinePath(i));
+      }
       if (!pool.length) return;
       used = prev ? prev.used.filter((u) => pool.includes(u)) : [];
       let cand = pool.filter((i) => !used.includes(i));
@@ -8352,7 +8496,7 @@ export default function WorldMap() {
       q.wrongChoices = [];
     }
     setQuiz(q);
-    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
+    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null); setSelectedState(null); setHoverState(null);
     const revealed = !!prev && prev.phase === "revealed" && !fresh;
     if (mode.kind === "cont") {
       if (!prev || revealed || continentRef.current !== mode.c) goToContinent(mode.c);
@@ -8367,6 +8511,12 @@ export default function WorldMap() {
         const wg = WATER_GROUPS.find((g) => g.id === mode.group);
         if (wg) animateGlobeTo(quatFromLonLat(wg.view.lon, wg.view.lat), wg.view.zoom, 820);
         else goWorld();
+      }
+    } else if (mode.kind === "states") {
+      if (!prev || revealed) {
+        const sr = STATE_REGIONS.find((r) => r.id === mode.region);
+        const v = sr ? sr.view : US_STATES_VIEW;
+        animateGlobeTo(quatFromLonLat(v.lon, v.lat), v.zoom, 820);
       }
     } else if (!prev || revealed) {
       if (continentRef.current !== null || revealed) goWorld();
@@ -8391,6 +8541,7 @@ export default function WorldMap() {
   const modeForDial = (d: DialSelection): { mode: QuizMode; note: string | null } => {
     if (d.tab === "islands") return { mode: { kind: "islands", region: d.sel }, note: null };
     if (d.tab === "waters") return { mode: { kind: "waters", group: d.sel }, note: null };
+    if (d.tab === "states") return { mode: { kind: "states", region: d.sel }, note: null };
     const w = d.sel;
     if (w === null) return { mode: { kind: "all" }, note: null };
     if (w === COMPASS_MISSED) {
@@ -8495,7 +8646,7 @@ export default function WorldMap() {
 
   const onDialSelect = (d: DialSelection) => {
     setDial(d);
-    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null);
+    setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null); setSelectedState(null); setHoverState(null);
     const q = quizRef.current;
     if (d.tab === "continents") {
       if (d.sel === null || d.sel === COMPASS_MISSED) { if (!q) goWorld(); }
@@ -8505,11 +8656,17 @@ export default function WorldMap() {
       const reg = ISLAND_REGIONS.find((r) => r.id === d.sel);
       if (reg) animateGlobeTo(quatFromLonLat(reg.view.lon, reg.view.lat), reg.view.zoom, 840);
       else goWorld();
-    } else {
+    } else if (d.tab === "waters") {
       setContinent(null); continentRef.current = null;
       const wg = WATER_GROUPS.find((g) => g.id === d.sel);
       if (wg) animateGlobeTo(quatFromLonLat(wg.view.lon, wg.view.lat), wg.view.zoom, 840);
       else goWorld();
+    } else {
+      setContinent(null); continentRef.current = null;
+      loadStates(() => { setStatesData(STATES_DATA); drawGlobeRef.current(0); });
+      const sr = STATE_REGIONS.find((r) => r.id === d.sel);
+      const v = sr ? sr.view : US_STATES_VIEW;
+      animateGlobeTo(quatFromLonLat(v.lon, v.lat), v.zoom, 840);
     }
     if (!q) return;
     const { mode, note } = modeForDial(d);
@@ -8583,21 +8740,39 @@ export default function WorldMap() {
     return s;
   };
 
+  const focusState = (idx: number) => {
+    if (!STATES_DATA) return;
+    const st = STATES_DATA[idx];
+    if (!st) return;
+    const z = st.area < 2 ? 5.2 : st.area < 12 ? 3.8 : 3.0;
+    animateGlobeTo(quatFromLonLat(st.lon, st.lat), Math.max(globeRef.current.zoom, z), 720);
+  };
+
   const finishCorrect = () => {
     const q = quizRef.current;
     if (!q || q.phase !== "ask") return;
     const firstTry = q.tries === 0;
     const isWater = q.mode.kind === "waters";
-    fireHaptic("good", hapticsRef.current);
-    const nextStreak = isWater ? (firstTry ? q.streak + 1 : 0) : q.mode.kind === "h2h" ? 0 : recordResult(q.target, firstTry, q.tries, q.mode).streak;
+    const isState = q.mode.kind === "states";
+    if (isState && STATES_DATA) {
+      const st = STATES_DATA[q.target];
+      if (st) {
+        const { next, newlyMastered } = recordStateMasteryEntry(stateMasteryRef.current, st.code, firstTry);
+        setStateMastery(next);
+        fireHaptic(newlyMastered ? "stamp" : "good", hapticsRef.current);
+      } else fireHaptic("good", hapticsRef.current);
+    } else fireHaptic("good", hapticsRef.current);
+    const nextStreak = (isWater || isState) ? (firstTry ? q.streak + 1 : 0) : q.mode.kind === "h2h" ? 0 : recordResult(q.target, firstTry, q.tries, q.mode).streak;
     if (q.mode.kind === "h2h") recordH2H(firstTry, false);
     if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
-      triggerFlightArc(lastQuizStopRef.current, q.target, isWater);
+      triggerFlightArc(lastQuizStopRef.current, q.target, isWater, isState);
     }
     lastQuizStopRef.current = q.target;
     setQuiz({ ...q, phase: "correct", asked: q.asked + 1, correct: q.correct + (firstTry ? 1 : 0), streak: nextStreak });
-    if (isWater) setSelectedWater(q.target); else setSelected(q.target);
-    if (!isWater && (q.mode.kind === "review" || q.mode.kind === "learn")) focusCountry(q.target);
+    if (isState) setSelectedState(q.target);
+    else if (isWater) setSelectedWater(q.target);
+    else setSelected(q.target);
+    if (!isWater && !isState && (q.mode.kind === "review" || q.mode.kind === "learn")) focusCountry(q.target);
     setWrongFlash(null);
     if (nextTimer.current !== null) window.clearTimeout(nextTimer.current);
     nextTimer.current = window.setTimeout(() => { nextTimer.current = null; nextQuestion(); }, 2800);
@@ -8607,15 +8782,21 @@ export default function WorldMap() {
     const q = quizRef.current;
     if (!q || q.phase !== "ask") return;
     const isWater = q.mode.kind === "waters";
+    const isState = q.mode.kind === "states";
     const extra = q.tries === 0 ? 1 : 0;
-    const nextStreak = isWater ? 0 : q.mode.kind === "h2h" ? 0 : recordResult(q.target, false, q.tries + extra, q.mode, true).streak;
+    if (isState && STATES_DATA) {
+      const st = STATES_DATA[q.target];
+      if (st) setStateMastery(recordStateMasteryEntry(stateMasteryRef.current, st.code, false).next);
+    }
+    const nextStreak = (isWater || isState) ? 0 : q.mode.kind === "h2h" ? 0 : recordResult(q.target, false, q.tries + extra, q.mode, true).streak;
     if (q.mode.kind === "h2h") recordH2H(false, true);
     if (lastQuizStopRef.current !== null && lastQuizStopRef.current !== q.target) {
-      triggerFlightArc(lastQuizStopRef.current, q.target, isWater);
+      triggerFlightArc(lastQuizStopRef.current, q.target, isWater, isState);
     }
     lastQuizStopRef.current = q.target;
     setQuiz({ ...q, phase: "revealed", asked: q.asked + 1, streak: nextStreak });
-    if (isWater) { setSelectedWater(q.target); focusWater(q.target); }
+    if (isState) { setSelectedState(q.target); focusState(q.target); }
+    else if (isWater) { setSelectedWater(q.target); focusWater(q.target); }
     else { setSelected(q.target); focusCountry(q.target); }
     setWrongFlash(null);
   };
@@ -8641,7 +8822,7 @@ export default function WorldMap() {
     const q = quizRef.current;
     if (!q || q.phase !== "ask" || hit === null) return;
     if (q.prompt === "silhouette") return;
-    if (q.mode.kind !== "waters" && hit === FG_SEL) hit = FRANCE_IDX;
+    if (q.mode.kind !== "waters" && q.mode.kind !== "states" && hit === FG_SEL) hit = FRANCE_IDX;
     if (hit === q.target) { finishCorrect(); return; }
     fireHaptic("tap", hapticsRef.current, "miss");
     const tries = q.tries + 1;
@@ -8657,7 +8838,7 @@ export default function WorldMap() {
     if (h2hRef.current) { const og = h2hRef.current.origin; h2hRef.current = null; setH2hState(null); setH2hQuit(false); if (famRef.current.active !== og) { useSlot(slotOf(famRef.current, og)); const fd = famRef.current; famRef.current = { ...fd, active: og }; setFamState(famRef.current); saveFam(famRef.current); loadProfileIntoState(); } }
     clearQuizTimers();
     clearFlightArc(true);
-    setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null); setQuizNote(null); setQuizTipOpen(false); setCompassOpen(false);
+    setQuiz(null); setWrongFlash(null); setSelected(null); setHover(null); setSelectedWater(null); setHoverWater(null); setSelectedState(null); setHoverState(null); setQuizNote(null); setQuizTipOpen(false); setCompassOpen(false);
     if (dialRef.current.tab === "continents") {
       if (continentRef.current !== null) goWorld();
       setDial({ tab: "continents", sel: null });
@@ -8665,6 +8846,17 @@ export default function WorldMap() {
   };
 
   const takeMeSomewhere = () => {
+    if (dialRef.current.tab === "states" && STATES_DATA && STATES_DATA.length) {
+      const sm = stateMasteryRef.current;
+      let pool = STATES_DATA.filter((s) => !sm[s.code]?.mastered).map((s) => s.i);
+      if (!pool.length) pool = STATES_DATA.map((s) => s.i);
+      if (pool.length > 1 && selectedState !== null) pool = pool.filter((i) => i !== selectedState);
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      fireHaptic("tap", hapticsRef.current);
+      setSelectedState(pick); setHoverState(null);
+      focusState(pick);
+      return;
+    }
     const m = masteryRef.current;
     let pool = QUIZ_POOL.filter((i) => !m[ROWS[i].a3]?.mastered);
     if (!pool.length) pool = QUIZ_POOL.slice();
@@ -8786,6 +8978,86 @@ export default function WorldMap() {
     const q = quizRef.current;
     if (q) return q.mode.kind === "waters" ? q.mode.group : null;
     return dialRef.current.tab === "waters" ? dialRef.current.sel : null;
+  };
+
+  const activeStateRegion = (): StateRegion | null => {
+    const q = quizRef.current;
+    if (q) return q.mode.kind === "states" ? q.mode.region : null;
+    return dialRef.current.tab === "states" ? dialRef.current.sel : null;
+  };
+
+  const layoutTinyStates = (M: GlobeRot, cx: number, cy: number, R: number, zoom: number) => {
+    if (!STATES_DATA || zoom >= 8.0) return [] as { st: StateEntry; ax: number; ay: number; x: number; y: number; alpha: number }[];
+    const alpha = zoom <= 5.8 ? 1 : Math.max(0, (8.0 - zoom) / 2.2);
+    if (alpha <= 0.02) return [];
+    const out: { st: StateEntry; ax: number; ay: number; x: number; y: number; alpha: number }[] = [];
+    for (const st of STATES_DATA) {
+      if (!st.dot || st.dvx === undefined || st.dvy === undefined || st.dvz === undefined) continue;
+      const az = M.m20 * st.vx + M.m21 * st.vy + M.m22 * st.vz;
+      const dz = M.m20 * st.dvx + M.m21 * st.dvy + M.m22 * st.dvz;
+      if (az <= 0.08 || dz <= 0.05) continue;
+      const ax = cx + (M.m00 * st.vx + M.m01 * st.vy + M.m02 * st.vz) * R;
+      const ay = cy - (M.m10 * st.vx + M.m11 * st.vy + M.m12 * st.vz) * R;
+      const x = cx + (M.m00 * st.dvx + M.m01 * st.dvy + M.m02 * st.dvz) * R;
+      const y = cy - (M.m10 * st.dvx + M.m11 * st.dvy + M.m12 * st.dvz) * R;
+      out.push({ st, ax, ay, x, y, alpha });
+    }
+    return out;
+  };
+
+  const hitState = (clientX: number, clientY: number): number | null => {
+    if (!STATES_DATA) return null;
+    const lp = localPoint(clientX, clientY);
+    const { baseR, cx, cy } = globeGeom();
+    const g = globeRef.current;
+    const R = baseR * g.zoom;
+    const M = quatToMat(g.q);
+    // 1. Check tiny-state offset dots and pointer lines first
+    const marks = layoutTinyStates(M, cx, cy, R, g.zoom);
+    let bestMark = -1, bestD = 22;
+    for (const mk of marks) {
+      const d = Math.hypot(lp.x - mk.x, lp.y - mk.y);
+      if (d < bestD) { bestD = d; bestMark = mk.st.i; }
+    }
+    if (bestMark >= 0) return bestMark;
+    for (const mk of marks) {
+      const dx = mk.x - mk.ax, dy = mk.y - mk.ay, l2 = dx * dx + dy * dy;
+      if (l2 < 1) continue;
+      const t = Math.max(0, Math.min(1, ((lp.x - mk.ax) * dx + (lp.y - mk.ay) * dy) / l2));
+      const d = Math.hypot(lp.x - (mk.ax + t * dx), lp.y - (mk.ay + t * dy));
+      if (d < 9) return mk.st.i;
+    }
+    // 2. Inverse orthographic projection -> lon/lat -> point-in-polygon (smallest states first)
+    const nx = (lp.x - cx) / R, ny = -(lp.y - cy) / R, r2 = nx * nx + ny * ny;
+    if (r2 > 1) return null;
+    const nz = Math.sqrt(1 - r2);
+    const vx = M.m00 * nx + M.m10 * ny + M.m20 * nz;
+    const vy = M.m01 * nx + M.m11 * ny + M.m21 * nz;
+    const vz = M.m02 * nx + M.m12 * ny + M.m22 * nz;
+    const lat = Math.asin(Math.max(-1, Math.min(1, vy))) * RAD;
+    const lon = Math.atan2(vx, vz) * RAD;
+    for (let k = 0; k < STATES_HIT_ORDER.length; k++) {
+      const si = STATES_HIT_ORDER[k];
+      const st = STATES_DATA[si];
+      if (lon < st.minLon || lon > st.maxLon || lat < st.minLat || lat > st.maxLat) continue;
+      for (let j = 0; j < st.rings.length; j++) {
+        const rg = st.rings[j];
+        if (lon < rg.minLon || lon > rg.maxLon || lat < rg.minLat || lat > rg.maxLat) continue;
+        if (pointInRingLL(lon, lat, rg.ll, rg.n)) return si;
+      }
+    }
+    // 3. Generous tap fallback for tiny states (RI, DE, CT, HI)
+    let nearS = -1, nearDist = 16;
+    for (const st of STATES_DATA) {
+      if (st.area > 3) continue;
+      const rz = M.m20 * st.vx + M.m21 * st.vy + M.m22 * st.vz;
+      if (rz <= 0.05) continue;
+      const sx = cx + (M.m00 * st.vx + M.m01 * st.vy + M.m02 * st.vz) * R;
+      const sy = cy - (M.m10 * st.vx + M.m11 * st.vy + M.m12 * st.vz) * R;
+      const d = Math.hypot(lp.x - sx, lp.y - sy);
+      if (d < nearDist) { nearDist = d; nearS = st.i; }
+    }
+    return nearS >= 0 ? nearS : null;
   };
 
   const hitWater = (clientX: number, clientY: number): number | null => {
@@ -9120,6 +9392,37 @@ export default function WorldMap() {
     }
     if (fgPath) { ctx.fillStyle = myLook ? (dark ? "#5d7a4c" : "#86a566") : fgColor; ctx.fill(fgPath, "nonzero"); }
 
+    const stRegionActive = activeStateRegion();
+    const statesOn = !!stRegionActive && !!STATES_DATA && !myLook;
+    const statePal = SHADE_PALETTE[dark ? "dark" : "light"][3];
+    const statesBorderPath = statesOn ? new Path2D() : null;
+    if (statesOn && STATES_DATA && statesBorderPath) {
+      const wfS = qz && qz.mode.kind === "states" && wf ? wf.i : -1;
+      for (let i = 0; i < STATES_DATA.length; i++) {
+        const st = STATES_DATA[i];
+        const pz = new Path2D();
+        let any = false;
+        for (let j = 0; j < st.rings.length; j++) {
+          const rg = st.rings[j];
+          const bz = M.m20 * rg.bx + M.m21 * rg.by + M.m22 * rg.bz;
+          if (bz < -rg.sinR - 0.02) continue;
+          traceRingOnGlobe(pz, rg, M, cx, cy, R);
+          any = true;
+        }
+        if (!any) continue;
+        statesBorderPath.addPath(pz);
+        const baseCol = statePal[st.c % 6];
+        ctx.fillStyle = i === selectedState
+          ? (qz ? (qz.phase === "revealed" ? (dark ? "#5ee8d8" : "#14b8a6") : (dark ? "#5ee896" : "#22c55e")) : mix(baseCol, "#fffdf2", dark ? 0.54 : 0.44))
+          : i === wfS
+            ? (dark ? "#ff4d6d" : "#e0243f")
+            : i === hoverState
+              ? mix(baseCol, "#fffdf5", dark ? 0.22 : 0.18)
+              : baseCol;
+        ctx.fill(pz, "nonzero");
+      }
+    }
+
     // 8a-hi. Hover, wrong-flash, and selected country tint fills BEFORE the WebGL surface relief pass
     // so hovered and selected countries preserve 100% of their 3D normal-mapped mountain relief & grain!
     const fillCountryTint = (ci: number, fill: string) => {
@@ -9143,7 +9446,7 @@ export default function WorldMap() {
       ctx.fillStyle = fill;
       ctx.fill("nonzero");
     };
-    if (!myLook && hover !== null && hover !== selected && !(wf && wf.i === hover)) {
+    if (!myLook && !statesOn && hover !== null && hover !== selected && !(wf && wf.i === hover)) {
       fillCountryTint(hover, mix(hover === FG_SEL ? fgColor : landColors[hover], "#fffdf5", dark ? 0.22 : 0.18));
     }
     if (!myLook && wf && wf.i !== selected) {
@@ -9233,6 +9536,18 @@ export default function WorldMap() {
     ctx.lineWidth = borderW;
     ctx.stroke(allLand);
 
+    if (statesBorderPath) {
+      ctx.save();
+      ctx.translate(bevelOff, bevelOff);
+      ctx.strokeStyle = dark ? "rgba(255,250,236,0.22)" : "rgba(255,255,255,0.70)";
+      ctx.lineWidth = borderW * 0.8;
+      ctx.stroke(statesBorderPath);
+      ctx.restore();
+      ctx.strokeStyle = dark ? "rgba(4,12,26,0.78)" : "rgba(18,40,72,0.58)";
+      ctx.lineWidth = borderW * 0.95;
+      ctx.stroke(statesBorderPath);
+    }
+
     }
     // 9. Sculpted 3D spherical daylight & velvety limb-darkening terminator overlay
     const litGrad = ctx.createRadialGradient(lx, ly, R * 0.03, cx, cy, R);
@@ -9269,7 +9584,7 @@ export default function WorldMap() {
       ctx.stroke();
       ctx.restore();
     };
-    if (!myLook && hover !== null && hover !== selected && !(wf && wf.i === hover)) {
+    if (!myLook && !statesOn && hover !== null && hover !== selected && !(wf && wf.i === hover)) {
       drawHighlightStroke(hover, dark ? "rgba(255,255,255,0.90)" : "#1d2b44", null, borderW * 1.55);
     }
     if (!myLook && wf && wf.i !== selected) {
@@ -9280,6 +9595,33 @@ export default function WorldMap() {
         ? (qz.phase === "revealed" ? "rgba(127,245,230,0.92)" : "rgba(125,255,171,0.92)")
         : (dark ? "rgba(255,246,207,0.92)" : "rgba(29,43,68,0.48)");
       drawHighlightStroke(selected, P.selStroke, selGlow, borderW * 2.1);
+    }
+    if (statesOn && STATES_DATA) {
+      const drawStateStroke = (si: number, stroke: string, glow: string | null, lw: number) => {
+        const st = STATES_DATA![si];
+        if (!st) return;
+        ctx.save();
+        if (glow) { ctx.shadowColor = glow; ctx.shadowBlur = 13 + pulseVal * 9; }
+        ctx.beginPath();
+        for (let j = 0; j < st.rings.length; j++) traceRingOnGlobe(ctx, st.rings[j], M, cx, cy, R);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+        ctx.restore();
+      };
+      const wfS = qz && qz.mode.kind === "states" && wf ? wf.i : -1;
+      if (hoverState !== null && hoverState !== selectedState && hoverState !== wfS) {
+        drawStateStroke(hoverState, dark ? "rgba(255,255,255,0.90)" : "#1d2b44", null, borderW * 1.55);
+      }
+      if (wfS >= 0 && wfS !== selectedState) {
+        drawStateStroke(wfS, "#ffffff", "rgba(255,77,109,0.88)", borderW * 1.9);
+      }
+      if (selectedState !== null) {
+        const selGlow = qz
+          ? (qz.phase === "revealed" ? "rgba(127,245,230,0.92)" : "rgba(125,255,171,0.92)")
+          : (dark ? "rgba(255,246,207,0.92)" : "rgba(29,43,68,0.48)");
+        drawStateStroke(selectedState, P.selStroke, selGlow, borderW * 2.1);
+      }
     }
 
     if (lifeOn && drawAirLife(ctx, view)) airLive = true;
@@ -9657,9 +9999,40 @@ export default function WorldMap() {
 
     // 13. Non-crossing tiny-island tap dots on front hemisphere
     const dotR = Math.max(2.8, Math.min(4.4, 3.1 * Math.pow(g.zoom, 0.14)));
-    const globalTinyAlpha = myLook ? 0 : wgActive ? 0 : (g.zoom <= 1.25 ? 0 : g.zoom >= 1.65 ? 1 : (g.zoom - 1.25) / 0.4);
-    const activeIslSet = !wgActive && dialRef.current.tab === "islands" ? ISLAND_POOL_SETS[dialRef.current.sel] : null;
-    const wrongIdx = !!qz && qz.mode.kind !== "waters" && wf ? wf.i : -1;
+    const globalTinyAlpha = myLook ? 0 : (wgActive || statesOn) ? 0 : (g.zoom <= 1.25 ? 0 : g.zoom >= 1.65 ? 1 : (g.zoom - 1.25) / 0.4);
+    const activeIslSet = !wgActive && !statesOn && dialRef.current.tab === "islands" ? ISLAND_POOL_SETS[dialRef.current.sel] : null;
+    const wrongIdx = !!qz && qz.mode.kind !== "waters" && qz.mode.kind !== "states" && wf ? wf.i : -1;
+    if (statesOn) {
+      const wfS = qz && qz.mode.kind === "states" && wf ? wf.i : -1;
+      const sMarks = layoutTinyStates(M, cx, cy, R, g.zoom);
+      for (const mk of sMarks) {
+        const hot = selectedState === mk.st.i || wfS === mk.st.i;
+        ctx.globalAlpha = mk.alpha;
+        ctx.beginPath(); ctx.moveTo(mk.ax, mk.ay); ctx.lineTo(mk.x, mk.y);
+        ctx.strokeStyle = hot ? P.selStroke : (dark ? "rgba(225,238,250,0.62)" : "rgba(20,40,70,0.55)");
+        ctx.lineWidth = hot ? 1.3 : 0.9;
+        ctx.stroke();
+        ctx.beginPath(); ctx.arc(mk.ax, mk.ay, 1.3, 0, TAU);
+        ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      for (const mk of sMarks) {
+        const isSel = selectedState === mk.st.i;
+        const isWrong = wfS === mk.st.i && !isSel;
+        const dotFill = isWrong ? (dark ? "#ff4d6d" : "#e0243f") : isSel ? (qz ? (qz.phase === "revealed" ? (dark ? "#7ff5e6" : "#0fa394") : (dark ? "#7dffab" : "#22c55e")) : "#ffffff") : statePal[mk.st.c % 6];
+        ctx.save();
+        ctx.globalAlpha = mk.alpha * (isSel ? 0.38 : 0.24);
+        ctx.beginPath(); ctx.arc(mk.x, mk.y, dotR * (isSel ? 2.2 + pulseVal * 0.6 : 1.85), 0, TAU);
+        ctx.fillStyle = dotFill; ctx.fill();
+        ctx.globalAlpha = mk.alpha;
+        ctx.beginPath(); ctx.arc(mk.x, mk.y, isSel ? dotR * 1.25 : dotR * 1.05, 0, TAU);
+        ctx.fillStyle = dotFill; ctx.fill();
+        ctx.strokeStyle = isSel || isWrong ? P.selStroke : borderStroke;
+        ctx.lineWidth = isSel || isWrong ? 1.4 : 0.9;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     const marks = layoutTiny(M, cx, cy, R, g.zoom, globalTinyAlpha, selected, wrongIdx, activeIslSet);
     // Lines first, then dots on top, so no line ever covers a dot.
     for (const mk of marks) {
@@ -9824,7 +10197,7 @@ export default function WorldMap() {
   useEffect(() => {
     scheduleGlobeDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dark, size.w, size.h, selected, hover, selectedWater, hoverWater, dial, wrongFlash, quiz, clouds, dayNight, viva, starship]);
+  }, [dark, size.w, size.h, selected, hover, selectedWater, hoverWater, selectedState, hoverState, statesData, dial, wrongFlash, quiz, clouds, dayNight, viva, starship]);
 
   useEffect(() => {
     let tid = 0;
@@ -10096,8 +10469,18 @@ export default function WorldMap() {
       if (q) quizTap(wHit);
       else {
         if (wHit !== null) fireHaptic("tap", hapticsRef.current);
-        setSelected(null);
+        setSelected(null); setSelectedState(null);
         setSelectedWater((cur) => (cur === wHit ? null : wHit));
+      }
+      return;
+    }
+    if (activeStateRegion()) {
+      const sHit = hitState(e.clientX, e.clientY);
+      if (q) quizTap(sHit);
+      else {
+        if (sHit !== null) fireHaptic("tap", hapticsRef.current);
+        setSelected(null); setSelectedWater(null); setSelectedVolcano(null); setSelectedAnimal(null);
+        setSelectedState((cur) => (cur === sHit ? null : sHit));
       }
       return;
     }
@@ -10166,13 +10549,17 @@ export default function WorldMap() {
   });
   const pillBtn: CSSProperties = { ...btnStyle, width: "auto", padding: "0 14px", display: "flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 600, pointerEvents: "auto" };
   const missedList = missedCountries(stats);
+  const STU = ST_UI[lang];
   const dialTriggerLabel = dial.tab === "continents"
     ? (dial.sel === null ? T.allWorld : dial.sel === COMPASS_MISSED ? T.mostMissed : contName(dial.sel))
     : dial.tab === "islands"
       ? islandRegionLabel(dial.sel, lang)
-      : waterGroupLabel(dial.sel, lang);
+      : dial.tab === "waters"
+        ? waterGroupLabel(dial.sel, lang)
+        : stateRegionLabel(dial.sel, lang);
   const quizBtnLabel = (dial.tab === "continents" && dial.sel === null) ? T.quiz : T.quiz + " · " + dialTriggerLabel;
   const selWater = selectedWater !== null ? WATER_FEATURES[selectedWater] : null;
+  const selState = selectedState !== null && statesData ? statesData[selectedState] || null : null;
   const missedReady = missedList.length >= MISSED_MIN_COUNTRIES;
   const stop = (e: ReactPointerEvent<HTMLElement>) => e.stopPropagation();
 
@@ -10401,10 +10788,11 @@ export default function WorldMap() {
       dark={dark}
       land={land}
       triggerLabel={dialTriggerLabel}
-      tabLabels={{ continents: T.tabContinents, islands: T.tabIslands, waters: T.tabWaters }}
+      tabLabels={{ continents: T.tabContinents, islands: T.tabIslands, waters: T.tabWaters, states: STU.tabStates }}
       contLabel={(c) => (c === COMPASS_MISSED ? T.mostMissed : contName(c))}
       islandLabel={(r) => islandRegionLabel(r, lang)}
       waterLabel={(g) => waterGroupLabel(g, lang)}
+      stateLabel={(r) => stateRegionLabel(r, lang)}
       allWorldLabel={T.allWorld}
       title={T.chooseContinent}
       fontFamily={theme.font.family}
@@ -10415,10 +10803,11 @@ export default function WorldMap() {
   );
 
   const isWaterQuiz = !!quiz && quiz.mode.kind === "waters";
+  const isStatesQuiz = !!quiz && quiz.mode.kind === "states" && !!statesData;
   const isIslandsQuiz = !!quiz && quiz.mode.kind === "islands";
   const quizTargetTip = isIslandsQuiz && quiz ? ISLAND_TIPS[ROWS[quiz.target].a3] || null : null;
   const quizHeader = quiz && (
-    <div data-quiz-phase={quiz.phase} data-quiz-target={isWaterQuiz ? WATER_FEATURES[quiz.target].id : ROWS[quiz.target].a3} data-quiz-mode={quiz.mode.kind === "cont" ? "cont" + quiz.mode.c : quiz.mode.kind === "islands" ? "islands_" + quiz.mode.region : quiz.mode.kind === "waters" ? "waters_" + quiz.mode.group : quiz.mode.kind}
+    <div data-quiz-phase={quiz.phase} data-quiz-target={isStatesQuiz ? "us-" + statesData![quiz.target].code : isWaterQuiz ? WATER_FEATURES[quiz.target].id : ROWS[quiz.target].a3} data-quiz-mode={quiz.mode.kind === "cont" ? "cont" + quiz.mode.c : quiz.mode.kind === "islands" ? "islands_" + quiz.mode.region : quiz.mode.kind === "waters" ? "waters_" + quiz.mode.group : quiz.mode.kind === "states" ? "states_" + quiz.mode.region : quiz.mode.kind}
       style={{ position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none",
         padding: "calc(" + safeTop + " + 10px) calc(env(safe-area-inset-right, 0px) + 12px) 0 calc(env(safe-area-inset-left, 0px) + 12px)",
         display: "grid", alignItems: "start", gap: 8, gridTemplateColumns: land ? "auto minmax(0, 1fr) auto" : "minmax(0, 1fr) auto" }}>
@@ -10442,19 +10831,19 @@ export default function WorldMap() {
           {!isWaterQuiz && quiz.prompt === "flag" ? (
             <div data-quiz-prompt="flag" style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 3, marginBottom: 2 }}>
               <span style={{ fontSize: land ? 17 : 15, fontWeight: 650 as unknown as number, color: P.pillText }}>{T.findFlag}</span>
-              <FlagPicture code={ROWS[quiz.target].flag} name={T.findFlag} alt={T.findFlag} h={land ? 36 : 32} dark={dark} />
+              <FlagPicture code={isStatesQuiz ? "us-" + statesData![quiz.target].code : ROWS[quiz.target].flag} name={T.findFlag} alt={T.findFlag} h={land ? 36 : 32} dark={dark} />
             </div>
           ) : !isWaterQuiz && quiz.prompt === "capital" ? (
             <div data-quiz-prompt="capital" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
-              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.capitalPrompt + " "}</span>{capName(ROWS[quiz.target].cap)}
+              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.capitalPrompt + " "}</span>{isStatesQuiz ? statesData![quiz.target].cap : capName(ROWS[quiz.target].cap)}
             </div>
-          ) : !isWaterQuiz && quiz.prompt === "silhouette" ? (
+          ) : !isWaterQuiz && !isStatesQuiz && quiz.prompt === "silhouette" ? (
             <div data-quiz-prompt="silhouette" style={{ fontSize: land ? 19 : 16.5, fontWeight: 700, letterSpacing: -0.2, color: P.pillText, lineHeight: 1.2, textAlign: "center" }}>
               {KT.qShape}
             </div>
           ) : (
             <div data-quiz-prompt="name" style={{ fontSize: land ? 21 : 18, fontWeight: 700, letterSpacing: -0.3, color: P.pillText, lineHeight: 1.2, textAlign: "center", overflowWrap: "anywhere" }}>
-              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.find + " "}</span>{isWaterQuiz ? waterName(WATER_FEATURES[quiz.target]) : cname(ROWS[quiz.target])}
+              <span style={{ color: P.pillSub, fontWeight: 500 }}>{T.find + " "}</span>{isStatesQuiz ? stateDisplayName(statesData![quiz.target], lang) : isWaterQuiz ? waterName(WATER_FEATURES[quiz.target]) : cname(ROWS[quiz.target])}
             </div>
           )}
           <div data-quiz-score style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>
@@ -10464,11 +10853,11 @@ export default function WorldMap() {
         </div>
         {!isWaterQuiz && quiz.mode.kind !== "review" && quiz.mode.kind !== "learn" && quiz.mode.kind !== "h2h" && (
         <div data-quiz-prompt-switch role="group" aria-label={T.quizPrompt} onPointerDown={stop} onPointerUp={stop} style={{
-          pointerEvents: "auto", display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", width: "100%", gap: 2, padding: 3, borderRadius: 16, maxWidth: 340, boxSizing: "border-box",
+          pointerEvents: "auto", display: "grid", gridTemplateColumns: isStatesQuiz ? "repeat(3, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", width: "100%", gap: 2, padding: 3, borderRadius: 16, maxWidth: isStatesQuiz ? 280 : 340, boxSizing: "border-box",
           background: dark ? "rgba(8,20,38,0.84)" : "rgba(255,255,255,0.92)", border: "1px solid " + (dark ? "rgba(226,184,92,0.38)" : "rgba(138,95,20,0.32)"),
           boxShadow: "0 4px 12px rgba(0,0,0,0.25)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
         }}>
-          {(["name", "flag", "capital", "silhouette"] as QuizPromptMode[]).map((pm) => {
+          {((isStatesQuiz ? ["name", "flag", "capital"] : ["name", "flag", "capital", "silhouette"]) as QuizPromptMode[]).map((pm) => {
             const active = quiz.prompt === pm;
             const lbl = pm === "name" ? T.promptName : pm === "flag" ? T.promptFlag : pm === "capital" ? T.promptCapital : KT.pShape;
             return (
@@ -10513,14 +10902,14 @@ export default function WorldMap() {
   );
 
   const wrongPill = quiz && wrongFlash && quiz.phase !== "correct" && (
-    <div key={"w" + wrongFlash.key} data-quiz-wrong={isWaterQuiz ? WATER_FEATURES[wrongFlash.i].id : ROWS[wrongFlash.i].a3} style={{
+    <div key={"w" + wrongFlash.key} data-quiz-wrong={isStatesQuiz ? "us-" + statesData![wrongFlash.i].code : isWaterQuiz ? WATER_FEATURES[wrongFlash.i].id : ROWS[wrongFlash.i].a3} style={{
       position: "absolute", left: "50%", top: "calc(" + safeTop + " + " + (land ? 92 : 104) + "px)", transform: "translateX(-50%)",
       pointerEvents: "none", display: "flex", alignItems: "center", gap: 8, padding: "7px 14px", borderRadius: 14,
       background: dark ? "rgba(70,12,24,0.92)" : "rgba(255,236,239,0.96)", color: dark ? "#ffd9de" : "#8c1226", border: "1px solid " + bad,
       boxShadow: "0 8px 22px rgba(0,0,0,0.35)", animation: "wmFadeIn 220ms ease both", fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", maxWidth: "90%",
     }}>
       <span style={{ color: bad, fontWeight: 800 }}>✕</span>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{isWaterQuiz ? waterName(WATER_FEATURES[wrongFlash.i]) : cname(ROWS[wrongFlash.i])}</span>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{isStatesQuiz ? stateDisplayName(statesData![wrongFlash.i], lang) : isWaterQuiz ? waterName(WATER_FEATURES[wrongFlash.i]) : cname(ROWS[wrongFlash.i])}</span>
       <span style={{ fontWeight: 500, opacity: 0.85, fontSize: 13 }}>{quiz.tries >= 3 ? T.revealing : T.notIt}</span>
     </div>
   );
@@ -10598,6 +10987,38 @@ export default function WorldMap() {
   const resultCard = quiz && quiz.phase !== "ask" && (() => {
     const ok = quiz.phase === "correct";
     const firstTry = ok && quiz.tries === 0;
+    if (quiz.mode.kind === "states" && statesData) {
+      const st = statesData[quiz.target];
+      const me = getMastery(stateMastery, st.code);
+      return (
+        <div key={"rs" + st.code + quiz.asked} data-quiz-result={ok ? "correct" : "revealed"} style={{
+          position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 14px)", transform: "translateX(-50%)",
+          animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px 10px 10px",
+          maxWidth: Math.max(260, Math.min(size.w - 28, 520)), boxSizing: "border-box",
+          background: P.pill, color: P.pillText, border: "1.5px solid " + (ok ? good : accent), borderRadius: 18,
+          boxShadow: "0 12px 32px rgba(0,0,0,0.4)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+        }}>
+          <FlagPicture code={"us-" + st.code} name={stateDisplayName(st, lang)} alt={fmt(T.flagOf, { name: stateDisplayName(st, lang) })} h={land ? 52 : 46} dark={dark} />
+          <div style={{ minWidth: 0, textAlign: "left" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: ok ? good : accent, textTransform: "uppercase" }}>
+              {ok ? (firstTry ? T.correct : T.foundIt) : T.answer}
+            </div>
+            <div style={{ fontSize: 19, fontWeight: 650 as unknown as number, letterSpacing: -0.2, lineHeight: 1.18 }}>{stateDisplayName(st, lang)}</div>
+            <div style={{ fontSize: 13, color: P.pillSub, marginTop: 2 }}>{T.capital + (lang === "zh" ? "：" : ": ") + st.cap}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
+              <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6.5} />
+              <span style={{ fontSize: 11, fontWeight: 600, color: me.mastered ? (dark ? "#f5c96b" : "#b87c10") : P.pillSub }}>
+                {me.mastered ? T.mastered : (me.streak + "/5")}
+              </span>
+            </div>
+            {ok && !firstTry && <div style={{ fontSize: 12, color: P.pillSub, marginTop: 1 }}>{quiz.tries + " " + (quiz.tries === 1 ? T.wrongTry : T.wrongTries)}</div>}
+          </div>
+          <button aria-label={T.nextQuestion} className="wm-ctl" onClick={nextQuestion} style={{ ...overlayBtn(ok ? good : accent, dark ? "#06121f" : "#ffffff"), height: 42, marginLeft: 4, flex: "0 0 auto" }}>
+            {T.next}
+          </button>
+        </div>
+      );
+    }
     if (quiz.mode.kind === "waters") {
       const wfItem = WATER_FEATURES[quiz.target];
       return (
@@ -11806,6 +12227,55 @@ export default function WorldMap() {
           </div>
           );
         })()}
+        {selState && !quiz && (() => {
+          const me = getMastery(stateMastery, selState.code);
+          const sName = stateDisplayName(selState, lang);
+          return (
+            <div key={"scard" + selState.code} data-state-card={selState.code} onPointerDown={stop} onPointerUp={stop} style={{
+              position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
+              transform: "translateX(-50%)", animation: "wmCardIn 320ms cubic-bezier(.2,.8,.2,1) both", pointerEvents: "auto",
+              display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px",
+              width: size.h > size.w ? Math.min(size.w - 28, 372) : undefined,
+              maxWidth: Math.max(260, Math.min(size.w - (size.h > size.w ? 28 : 170), 460)), boxSizing: "border-box",
+              background: P.pill, color: P.pillText,
+              border: "1px solid " + (dark ? "rgba(79,209,197,0.34)" : "rgba(15,143,134,0.28)"), borderRadius: 18,
+              boxShadow: "0 12px 32px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.08)",
+              backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <FlagPicture code={"us-" + selState.code} name={sName} alt={fmt(T.flagOf, { name: sName })} h={land ? 56 : 50} dark={dark} />
+                <div style={{ minWidth: 0, flex: "1 1 auto", textAlign: "left" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 19, fontWeight: 700, letterSpacing: -0.25, lineHeight: 1.15 }}>{sName}</span>
+                    <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 7px", borderRadius: 999, background: dark ? "rgba(79,209,197,0.16)" : "rgba(15,143,134,0.12)", color: accent }}>
+                      {STU.usState}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 13.5, color: P.pillSub, marginTop: 2 }}>
+                    {T.capital + (lang === "zh" ? "：" : ": ")}<strong style={{ color: P.pillText, fontWeight: 600 }}>{selState.cap}</strong>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: dark ? "#f5cb6c" : "#9c6406", fontStyle: "italic", marginTop: 1 }}>{selState.nick}</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 11.5, color: P.pillSub }}>{STU.statehood}: <strong style={{ color: P.pillText, fontWeight: 600 }}>{selState.year}</strong></span>
+                    <span style={{ fontSize: 11.5, color: P.pillSub }}>{STU.popLabel}: <strong style={{ color: P.pillText, fontWeight: 600 }}>{formatStatePop(selState.pop)}</strong></span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                      <MasteryDots entry={me} dark={dark} label={fmt(T.masteryDots, { n: me.streak })} size={6} />
+                      <span style={{ fontSize: 11, fontWeight: 600, color: me.mastered ? (dark ? "#f5c96b" : "#b87c10") : P.pillSub }}>
+                        {me.mastered ? T.mastered : (me.streak + "/5")}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div style={{
+                fontSize: 12.5, color: P.pillSub, lineHeight: 1.38, textAlign: "left",
+                paddingTop: 7, borderTop: "1px solid " + (dark ? "rgba(255,255,255,0.09)" : "rgba(20,40,70,0.09)"),
+              }}>
+                <span style={{ fontWeight: 700, marginRight: 5 }}>💡</span>{selState.fact}
+              </div>
+            </div>
+          );
+        })()}
         {selWater && !quiz && (
           <div key={"wcard" + selWater.id} data-water-card={selWater.id} style={{
             position: "absolute", left: "50%", bottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
@@ -11968,6 +12438,41 @@ export default function WorldMap() {
 
           <div style={{ display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}>
             {famButton}
+            {dial.tab === "states" ? (() => {
+              const stMastered = Object.values(stateMastery).filter((e) => e && e.mastered).length;
+              return (
+                <div
+                  data-states-progress
+                  aria-label={STU.statesProgress + " · " + fmt(T.masteredOf, { n: stMastered, total: 50 })}
+                  style={{
+                    pointerEvents: "auto", display: "flex", alignItems: "center", gap: 8,
+                    width: land ? 286 : "100%", maxWidth: land ? 300 : "100%", height: 28, padding: "0 11px 0 9px",
+                    borderRadius: 999, fontFamily: theme.font.family, boxSizing: "border-box",
+                    border: "1px solid " + (dark ? "rgba(79,209,197,0.34)" : "rgba(15,143,134,0.24)"),
+                    background: dark ? "rgba(8,20,38,0.78)" : "rgba(255,255,255,0.86)",
+                    color: P.btnText, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+                    boxShadow: "0 3px 10px rgba(0,0,0,0.18)",
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill={dark ? "#4fd1c5" : "#0f8f86"} aria-hidden="true" style={{ flex: "0 0 auto" }}>
+                    <path d="M12 2.5l2.8 5.7 6.3.9-4.5 4.4 1.1 6.3L12 16.8l-5.7 3 1.1-6.3-4.5-4.4 6.3-.9z" />
+                  </svg>
+                  <span style={{ flex: 1, height: 5, borderRadius: 999, background: dark ? "rgba(255,255,255,0.12)" : "rgba(20,40,70,0.12)", overflow: "hidden" }}>
+                    <span style={{
+                      display: "block", height: "100%", borderRadius: 999,
+                      width: ((stMastered / 50) * 100) + "%",
+                      background: stMastered === 50
+                        ? (dark ? "#f5cb6c" : "#b87c10")
+                        : (dark ? "linear-gradient(90deg, #4fd1c5, #8ff0cf)" : "linear-gradient(90deg, #0f8f86, #22c55e)"),
+                      transition: "width 420ms cubic-bezier(.2,.8,.2,1)",
+                    }} />
+                  </span>
+                  <span data-states-progress-count style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 0.1, whiteSpace: "nowrap", color: P.btnText }}>
+                    {stMastered} / 50
+                  </span>
+                </div>
+              );
+            })() : (
             <button
               data-progress-bar
               aria-label={T.travelPassport + " · " + fmt(T.masteredOf, { n: totalMastered, total: totalSovereign })}
@@ -12005,6 +12510,7 @@ export default function WorldMap() {
               </span>
               <span style={{ fontSize: 13, opacity: 0.55, lineHeight: 1 }}>›</span>
             </button>
+            )}
           </div>
 
           <div data-dial-daily-row style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, pointerEvents: "none" }}>
@@ -12022,9 +12528,10 @@ export default function WorldMap() {
 
       <div ref={controlStackRef} data-bottom-right-stack style={{
         position: "absolute", right: "calc(env(safe-area-inset-right, 0px) + 14px)",
-        bottom: (sel || selWater || selectedVolcano !== null || selectedAnimal !== null || (quiz && (quiz.phase !== "ask" || quiz.prompt === "silhouette"))) && size.w < 640
+        bottom: (sel || selWater || selState || selectedVolcano !== null || selectedAnimal !== null || (quiz && (quiz.phase !== "ask" || quiz.prompt === "silhouette"))) && size.w < 640
           ? (selectedVolcano !== null && selectedVolcano >= SUMMIT_BASE ? "calc(env(safe-area-inset-bottom, 0px) + 270px)"
               : quiz && (quiz.prompt === "silhouette") ? "calc(env(safe-area-inset-bottom, 0px) + 310px)"
+              : selState && !quiz ? "calc(env(safe-area-inset-bottom, 0px) + 218px)"
               : sel && !quiz && cData?.d[sel.a3] ? ("calc(env(safe-area-inset-bottom, 0px) + " + (cardMore ? 360 : 235) + "px)")
               : sel && ISLAND_TIPS[sel.a3] ? "calc(env(safe-area-inset-bottom, 0px) + 196px)"
               : "calc(env(safe-area-inset-bottom, 0px) + 166px)")
@@ -12123,7 +12630,7 @@ export default function WorldMap() {
         <button aria-label={T.zoomIn} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom >= 6 ? 2.4 : 1.8, true)}>+</button>
         <button aria-label={T.zoomOut} className="wm-ctl" style={btnStyle} onClick={() => zoomAt(globeRef.current.zoom > 8 ? 1 / 2.4 : 1 / 1.8, true)}>−</button>
       </div>
-      {!quiz && !mystery && !sel && !selWater && (
+      {!quiz && !mystery && !sel && !selWater && !selState && (
         <div style={{ position: "absolute", left: "calc(env(safe-area-inset-left, 0px) + 14px)", bottom: "calc(env(safe-area-inset-bottom, 0px) + 18px)", display: "flex", alignItems: "center", gap: 8, zIndex: 12 }}>
           <button aria-label={quizBtnLabel} data-quiz-open className="wm-ctl" onClick={startWheelQuiz} style={{ ...pillBtn, height: 42, maxWidth: "calc(100vw - 132px)", background: dark ? "rgba(20,120,112,0.85)" : "rgba(15,143,134,0.92)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.22)" }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "0 0 auto" }}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="0.8" fill="currentColor" /></svg>
